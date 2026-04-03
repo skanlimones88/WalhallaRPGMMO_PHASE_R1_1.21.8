@@ -1,0 +1,49 @@
+CONTRACTO: CONTRACT_ECONOMY_SECURITY_v1
+ESTADO: CANÓNICO PROPUESTO (BLOQUEADO HASTA ECONOMÍA)
+
+OBJETIVO
+  Definir los mecanismos de seguridad necesarios para operar la economía de WalhallaMMO cuando se
+  habilite. Se enfoca en la autenticación de transacciones, prevención de fraudes y protección de
+  balances.
+
+ALCANCE
+  • Aplica a todas las transacciones económicas (depósitos, retiros, compras, ventas, transferencias).
+  • Está bloqueado hasta que la economía esté habilitada según CANON_ECONOMY_DRIFT_STATUS_v1.
+
+DEFINICIONES
+  • Transacción: Operación que modifica el saldo de una cuenta (jugador, guild o NPC).
+  • Firma digital: Método de autenticación que asegura que una transacción fue autorizada por el
+    propietario de la cuenta.
+  • Anti‑replay: Protección contra reejecución de la misma transacción.
+
+REGLAS
+  ES-1 Autenticación
+    a) Toda transacción debe ser firmada con una clave privada asociada al jugador o la entidad
+       propietaria de los fondos.
+    b) La firma debe ser verificada en el servidor antes de aplicar cualquier cambio al ledger.
+
+  ES-2 Idempotencia y anti‑replay
+    a) Las transacciones deben tener un identificador único (nonce) para evitar ejecuciones
+       duplicadas.
+    b) Si el servidor detecta un nonce duplicado, debe rechazar la transacción con un código de error
+       específico.
+
+  ES-3 Trazabilidad
+    a) Todas las transacciones deben registrarse en un ledger append‑only con datos de origen,
+       destino, cantidad, timestamp y firma.
+    b) El ledger debe ser auditable y replicarse en al menos dos ubicaciones para asegurar
+       disponibilidad.
+
+  ES-4 Política de permisos
+    a) Sólo los sistemas autorizados (Core y Economy) pueden ejecutar transacciones; la UI no
+       interactúa directamente con la base de datos económica.
+    b) Las transferencias entre jugadores deben respetar límites y reglas definidas en
+       CONTRACT_ECONOMY_COSTS_v1 y otros contratos relacionados.
+
+  ES-5 Alertas y revisión
+    a) El sistema debe generar alertas ante patrones inusuales (grandes montos, alta frecuencia) para
+       revisión manual.
+
+NOTAS
+  • Este contrato no habilita la economía; solamente define sus requisitos de seguridad para cuando
+    se active.

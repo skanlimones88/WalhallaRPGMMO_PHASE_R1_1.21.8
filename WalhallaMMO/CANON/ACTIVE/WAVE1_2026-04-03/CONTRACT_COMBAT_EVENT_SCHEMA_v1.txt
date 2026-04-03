@@ -1,0 +1,35 @@
+CONTRACTO: CONTRACT_COMBAT_EVENT_SCHEMA_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir un esquema unificado para todos los eventos de combate emitidos por el sistema. Esto
+  permite que módulos como XP_DISTRIBUTION, REWARDS_EXECUTION o UI consuman eventos de manera
+  coherente.
+
+ALCANCE
+  • Incluye eventos de daño, status, muerte, contribución y fin de combate.
+  • No aborda eventos de profesiones, economía o UI (que tienen sus propios esquemas).
+
+DEFINICIONES Y CAMPOS
+  • event_type: STRING — Identificador del tipo de evento (DAMAGE_APPLIED, STATUS_APPLIED, etc.).
+  • event_id: STRING — Identificador único del evento.
+  • timestamp: INT — Tiempo canónico de emisión.
+  • attacker_id: STRING — ID del actor que inició el evento (puede ser null si no aplica).
+  • target_id: STRING — ID del actor afectado (puede ser null para AoE o ausencia de objetivo).
+  • attack_id: STRING — ID del ataque o habilidad, si aplica.
+  • damage: OBJECT — Desglose de daño aplicado (base, mitigado, final), si aplica.
+  • status_id: STRING — ID del estado aplicado o removido, si aplica.
+  • additional_data: MAP — Campo extensible para datos específicos (como location, direction,
+    weapon_id).
+
+REGLAS
+  ES-1 Validación
+    a) Todo evento debe cumplir el esquema anterior; campos obligatorios no pueden ser nulos sin
+       justificación.
+    b) Campos adicionales sólo pueden incluir información documentada en contratos específicos.
+
+  ES-2 Extensibilidad
+    a) Para nuevos tipos de eventos se debe ampliar este contrato o definir un esquema compatible.
+
+NOTAS
+  • Este contrato se complementa con CONTRACT_CORE_EVENT_BUS_v1.

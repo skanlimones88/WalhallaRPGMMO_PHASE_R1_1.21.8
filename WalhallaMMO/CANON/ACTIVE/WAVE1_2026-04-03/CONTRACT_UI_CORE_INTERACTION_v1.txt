@@ -1,0 +1,239 @@
+============================================================
+CONTRACT_UI_CORE_INTERACTION_v1.txt
+CONTRATO TÉCNICO CANÓNICO
+WalhallaMMOonline
+============================================================
+
+Estado: ACTIVO
+Compatibilidad: CANON_v3
+Aplica a:
+- Todas las UIs canónicas
+- Todos los plugins con interfaz de usuario
+
+============================================================
+OBJETIVO
+============================================================
+
+Definir el patrón CANÓNICO y OBLIGATORIO de interacción entre
+cualquier interfaz de usuario (UI) y WalhallaCore.
+
+Este contrato garantiza:
+- Coherencia global
+- Ausencia de decisiones en la UI
+- Seguridad de estado
+- Escalabilidad del proyecto
+
+Este contrato NO define gameplay.
+Este contrato NO define lógica de validación.
+Este contrato NO define implementación técnica concreta.
+
+============================================================
+1. PRINCIPIO FUNDAMENTAL
+============================================================
+
+La UI NUNCA decide reglas de juego.
+
+La UI:
+- Visualiza información
+- Recoge intención del jugador
+- Solicita acciones al Core
+- Muestra feedback
+
+WalhallaCore:
+- Valida solicitudes
+- Decide resultados
+- Ejecuta consecuencias
+- Persiste estado
+
+Si una acción se ejecuta sin aprobación explícita del Core,
+el diseño es incorrecto.
+
+============================================================
+2. MODELO GENERAL UI → CORE
+============================================================
+
+Toda interacción significativa sigue este patrón obligatorio:
+
+1) El jugador interactúa con la UI
+2) La UI construye una REQUEST
+3) La UI envía la REQUEST al Core
+4) El Core valida la REQUEST
+5) El Core responde con un RESULTADO explícito
+6) La UI refleja el resultado al jugador
+
+La UI NO puede asumir éxito.
+La UI NO puede ejecutar consecuencias finales.
+
+============================================================
+3. REQUESTS
+============================================================
+
+Una REQUEST es una solicitud explícita al Core.
+
+Características obligatorias:
+- Contiene intención del jugador
+- No contiene lógica de validación
+- No ejecuta efectos
+
+Ejemplos canónicos de REQUEST:
+- InitialBranchesConfirmRequest
+- AttackUseRequest
+- SpellCastRequest
+- EconomyWithdrawRequest
+- GuildCreateRequest
+- DungeonEnterRequest
+
+La UI SOLO puede emitir REQUESTS documentadas
+por contratos canónicos.
+
+============================================================
+4. RESPUESTA DEL CORE
+============================================================
+
+WalhallaCore responde SIEMPRE con un resultado explícito:
+
+- APPROVED
+- DENIED + reason
+
+Reglas:
+- APPROVED es necesario para cualquier acción efectiva
+- DENIED DEBE incluir siempre un reason
+- El Core nunca responde de forma implícita
+
+La ausencia de respuesta equivale a DENIED.
+
+============================================================
+5. RESPONSABILIDAD DE LA UI
+============================================================
+
+La UI DEBE:
+
+- Esperar la respuesta del Core
+- Mostrar feedback claro al jugador
+- Mantener consistencia visual con el estado real
+- Permitir corrección de la acción si fue DENIED
+
+La UI NO DEBE:
+
+- Reintentar automáticamente una acción
+- Alterar estado local para simular éxito
+- Persistir datos de gameplay
+- Cambiar PlayerState
+- Aplicar recompensas o penalizaciones
+
+============================================================
+6. MANEJO DE DENIED
+============================================================
+
+Cuando una REQUEST es DENIED:
+
+- La UI:
+  - NO ejecuta la acción
+  - NO cierra forzosamente el menú
+  - Muestra el reason devuelto por el Core
+  - Permite al jugador ajustar su decisión
+
+La UI NO interpreta el reason.
+La UI NO traduce reglas.
+La UI SOLO muestra el feedback.
+
+============================================================
+7. MANEJO DE APPROVED
+============================================================
+
+Cuando una REQUEST es APPROVED:
+
+- La UI:
+  - Refleja el resultado
+  - Actualiza su estado visual
+  - Puede cerrar el menú si el flujo lo requiere
+
+La UI NO:
+- Ejecuta efectos finales
+- Aplica cambios de estado
+- Duplica lógica del Core
+
+============================================================
+8. CONSULTAS DE ESTADO (LECTURA)
+============================================================
+
+La UI puede realizar consultas de estado al Core
+EXCLUSIVAMENTE para:
+
+- Mostrar información
+- Decidir disponibilidad visual
+- Mostrar estados LOCKED / AVAILABLE / MISSING
+
+Las consultas:
+- No modifican estado
+- No requieren aprobación
+- No ejecutan consecuencias
+
+============================================================
+9. ERRORES Y FALLAS
+============================================================
+
+Si el Core devuelve un error interno
+o no puede procesar una REQUEST:
+
+- La acción se considera DENIED
+- La UI muestra un mensaje genérico de error
+- No se ejecuta ninguna consecuencia
+
+Nunca se permite:
+- Estados intermedios invisibles
+- Acciones parcialmente ejecutadas
+- Suposiciones optimistas en la UI
+
+============================================================
+10. PROHIBICIONES ABSOLUTAS
+============================================================
+
+Queda terminantemente prohibido que una UI:
+
+- Cambie PlayerState
+- Modifique PlayerData
+- Aplique recompensas
+- Aplique penalizaciones
+- Valide reglas de juego
+- Ignore respuestas del Core
+- Bypassee solicitudes canónicas
+- Ejecute gameplay directo
+
+============================================================
+11. ALCANCE DEL CONTRATO
+============================================================
+
+Este contrato aplica a:
+- WalhallaRPGMenu
+- WalhallaMenu (menú principal)
+- UIs de Economy, Guilds, Dungeons, Zones, Market
+- Cualquier UI futura del proyecto
+
+Cualquier UI que no siga este contrato
+es considerada NO CANÓNICA.
+
+============================================================
+12. FILOSOFÍA DE SEGURIDAD
+============================================================
+
+- Toda acción es explícita
+- Todo resultado es validado
+- No existe gameplay silencioso
+- No existe decisión en la UI
+- El Core es la única autoridad
+
+============================================================
+CIERRE
+============================================================
+
+Este contrato es vinculante.
+
+Cualquier implementación que permita a una UI
+decidir, ejecutar o persistir consecuencias de juego
+sin aprobación del Core
+debe ser refactorizada.
+
+============================================================
+FIN DEL CONTRATO
+============================================================

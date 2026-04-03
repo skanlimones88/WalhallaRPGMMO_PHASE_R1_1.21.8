@@ -1,0 +1,35 @@
+CONTRACTO: CONTRACT_XP_APPLICATION_RULES_v2
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Ampliar y reemplazar parcialmente la versión anterior de XP Application Rules para incluir
+  mecanismos más granulares de asignación de XP, caps de experiencia por nivel y reglas anti‑leech.
+
+ALCANCE
+  • Aplica a la aplicación de XP a ramas, sub‑ramas, especializaciones y profesiones.
+  • No modifica CR-G1/CR-G2; sigue dependiendo del EVENT_DEATH_VALIDATED y eventos de profesiones.
+
+REGLAS
+  XA-1 Caps de XP
+    a) Se define un máximo de XP que un jugador puede obtener por nivel o periodo de tiempo para
+       prevenir grinding excesivo. Estos caps se almacenan en tablas de balance.
+
+  XA-2 Bonus de grupo
+    a) Los jugadores en party pueden recibir bonificaciones de XP por colaborar activamente; sin
+       embargo, se establece un mínimo de contribución para recibir full XP.
+
+  XA-3 Penalizaciones por diferencia de nivel
+    a) Si el nivel del enemigo es significativamente inferior al del jugador, se reduce la XP
+       obtenida según una curva de penalización.
+
+  XA-4 Reglas de aplicación de XP
+    a) XP obtenida se distribuye en tres pools: rama (branch), sub‑rama (subbranch) y jugador.
+    b) La distribución porcentual se define en tablas y puede variar por rama o tipo de contenido.
+
+  XA-5 Antileech (v2)
+    a) Se integran controles adicionales para evitar que jugadores pasivos reciban XP sin aportar
+       significativamente; se enlaza con CONTRACT_COMBAT_CONTRIBUTION_TRACKING_v1.
+
+NOTAS
+  • Esta versión reemplaza a la anterior una vez adoptada; no obstante, se debe mantener compatibilidad
+    retroactiva para migraciones.

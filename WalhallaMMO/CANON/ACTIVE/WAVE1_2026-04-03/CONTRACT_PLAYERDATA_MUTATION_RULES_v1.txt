@@ -1,0 +1,250 @@
+CONTRACT_PLAYERDATA_MUTATION_RULES_v1.txt
+========================================
+
+PROYECTO
+--------
+WalhallaMMOonline
+
+VERSION CANON
+-------------
+CANON_v3
+
+TIPO DE DOCUMENTO
+-----------------
+CONTRATO FUNCIONAL CANÓNICO (LEY DE MUTACIÓN DE ESTADO)
+
+ESTADO
+------
+ABIERTO — EN DEFINICIÓN
+NO IMPLEMENTADO (solo reglas)
+
+FASE RELACIONADA
+----------------
+FASE F — ACTIVACIÓN DE CONSECUENCIAS
+
+CONTEXTO
+--------
+El proyecto ya contiene módulos que realizan mutaciones persistentes
+de estado (onboarding, progresión, economía y guilds). Este contrato
+establece la “ley superior” que gobierna TODA mutación de estado a partir
+de ahora, sin eliminar ni truncar código existente.
+
+Este contrato:
+- NO implementa nada
+- NO refactoriza módulos existentes
+- NO cambia PlayerData directamente
+- Define reglas y garantías obligatorias para cualquier mutación futura
+
+OBJETIVO DEL CONTRATO
+---------------------
+Definir reglas inmutables y trazables sobre:
+
+- Quién puede mutar estado persistente
+- Qué tipos de estado existen (ámbitos)
+- Cuándo una mutación es válida
+- Cómo se garantiza atomicidad y consistencia
+- Qué debe registrarse (audit trail mínimo)
+- Cómo se manejan fallos (no mutación parcial)
+- Cómo convivir con “legacy” ya existente sin romper el CANON
+
+PRINCIPIOS CANÓNICOS
+--------------------
+P1) No deducir: toda mutación debe estar definida en contrato.
+P2) No truncar: lo existente se respeta; se gobierna por reglas.
+P3) Determinismo: misma entrada => mismo resultado.
+P4) No estados intermedios persistidos.
+P5) Separación UI vs consecuencias: la UI nunca decide consecuencias.
+
+ÁMBITOS DE ESTADO (SCOPE)
+-------------------------
+Toda mutación debe declarar su ámbito.
+
+SCOPE_PLAYER:
+- Estado persistente ligado a un jugador (perfil, progreso, balances personales).
+
+SCOPE_GUILD:
+- Estado persistente ligado a una guild (identidad, miembros, recursos colectivos).
+
+SCOPE_RELATION (PLAYER<->GUILD):
+- Estado persistente de relación (membresía, rol, permisos, contribuciones).
+
+Regla:
+- Una operación puede tocar 1 o varios scopes, pero DEBE declararlos explícitamente.
+
+FUENTES AUTORIZADAS DE MUTACIÓN (AUTHORS)
+-----------------------------------------
+Una mutación persistente solo puede ser iniciada por:
+
+A1) Servicios de dominio (lógica de servidor) definidos por contrato.
+A2) Comandos administrativos explícitos (fuera del alcance gameplay).
+A3) Flujos de sistema (migración, reparación) definidos por contrato.
+
+Prohibiciones:
+- La UI (menus) no puede mutar por sí misma.
+- Los listeners UI solo disparan “intención” hacia un servicio autorizado.
+- Ninguna mutación “oculta” en render UI.
+
+TIPOS DE MUTACIÓN (MUTATION TYPES)
+----------------------------------
+Toda mutación debe declarar su tipo.
+
+MUT_CREATE:
+- Creación inicial de estado (ej. completar onboarding).
+
+MUT_UPDATE:
+- Actualización incremental (ej. sumar balance, añadir XP, marcar unlock).
+
+MUT_CONSUME:
+- Consumo de recurso (ej. restar moneda, gastar puntos).
+
+MUT_LINK / MUT_UNLINK:
+- Vincular o desvincular relación (ej. unir jugador a guild).
+
+MUT_GRANT:
+- Concesión irreversible (ej. desbloqueo).
+
+MUT_REVOKE:
+- Revocación (solo si existe contrato explícito; por defecto NO permitido).
+
+VALIDACIONES OBLIGATORIAS (PRECONDITIONS)
+-----------------------------------------
+Antes de aplicar cualquier mutación persistente, el sistema DEBE validar:
+
+V1) Fase activa permite consecuencias (phase gating):
+    - En FASE E: toda mutación persistente de gameplay está BLOQUEADA.
+    - En FASE F: permitida según contratos de dominio.
+
+V2) Entidad objetivo existe:
+    - PLAYER: perfil válido
+    - GUILD: guild válida
+    - RELATION: ambos extremos existen
+
+V3) Idempotencia / no duplicado:
+    - si la mutación ya fue aplicada, debe rechazar o ser no-op controlado
+      (definido por contrato de dominio).
+
+V4) Consistencia de dependencias:
+    - onboarding completado cuando la mutación lo requiera
+    - dependencias de unlock cumplidas cuando aplique
+
+Si alguna validación falla:
+- NO se muta nada
+- Se devuelve respuesta de rechazo controlada
+
+ATOMICIDAD Y CONSISTENCIA
+-------------------------
+Regla ATO-1 (Atomicidad):
+- Una mutación es “todo o nada”.
+- Prohibido persistir estados parciales.
+
+Regla ATO-2 (Orden):
+- Si una operación afecta múltiples scopes, debe definirse un orden canónico
+  dentro del servicio autorizado para evitar inconsistencias.
+- El orden exacto de cada operación multi-scope debe estar definido por el
+  contrato de dominio correspondiente (no por este documento).
+
+Regla ATO-3 (Consumo + efecto):
+- Si hay consumo (MUT_CONSUME) asociado a un grant/unlock, deben ser atómicos:
+  no puede existir consumo sin efecto, ni efecto sin consumo (si aplica).
+
+Regla ATO-4 (Rollback):
+- Si ocurre error antes de persistir, no se persiste nada.
+- Si ocurre error durante persistencia, el sistema debe garantizar que no queda
+  un estado inconsistente. El mecanismo concreto (transacción/compensación)
+  es de implementación y se definirá cuando se implemente.
+
+AUDITORÍA MÍNIMA (AUDIT TRAIL)
+------------------------------
+Toda mutación persistente de gameplay debe generar un registro mínimo lógico
+(aunque el almacenamiento exacto se decidirá en implementación):
+
+Campos mínimos:
+- mutation_id (único)
+- timestamp
+- scope(s)
+- actor (PLAYER / SYSTEM / ADMIN)
+- target_id(s) (playerId, guildId si aplica)
+- mutation_type
+- reason_code (código contractual, no texto libre)
+- result (APPLIED / REJECTED)
+
+Este registro es obligatorio para:
+- onboarding confirm
+- unlocks / grants
+- cambios de balance
+- joins/leaves de guild (si son persistentes de gameplay)
+
+REGLAS ESPECÍFICAS PARA ECONOMÍA (MARCO)
+----------------------------------------
+La economía se modela como mutaciones persistentes dentro de:
+
+- SCOPE_PLAYER (balance personal)
+- SCOPE_GUILD (balance colectivo) [PREVISTO]
+- SCOPE_RELATION (contribuciones, permisos) [PREVISTO]
+
+Reglas:
+ECO-1) Toda operación monetaria debe ser atómica.
+ECO-2) No existen “balances negativos” salvo contrato explícito de deuda.
+ECO-3) La economía de guild está prevista como contenedor SCOPE_GUILD, pero:
+       - NO se activa automáticamente por este contrato
+       - requiere contrato dedicado (CONTRACT_GUILD_ECONOMY_v1 o similar)
+ECO-4) Permisos de gasto en SCOPE_GUILD requieren contrato dedicado
+       (roles/permisos), no se deduce aquí.
+
+REGLAS ESPECÍFICAS PARA GUILDS (MARCO)
+--------------------------------------
+Guilds implica mutaciones en:
+
+- SCOPE_GUILD (estado de la guild)
+- SCOPE_RELATION (membresía y rol)
+
+Reglas:
+G-1) Join/leave es persistente y debe ser auditable.
+G-2) Cambios de rol/permisos son mutaciones persistentes y requieren contrato
+     dedicado si afectan economía o progresión.
+G-3) Ninguna guild puede acceder o modificar SCOPE_PLAYER salvo reglas explícitas
+     en contratos de dominio.
+
+CONVIVENCIA CON LEGACY (LO YA EXISTENTE)
+----------------------------------------
+Dado que ya existen módulos “hardened/canon” que mutan estado con reglas locales:
+
+L-1) No se elimina ni trunca código existente.
+L-2) A partir del cierre de este contrato, cualquier NUEVA mutación o NUEVO flujo
+     debe ajustarse a estas reglas.
+L-3) Las mutaciones existentes se consideran “legacy compliant by tolerance”
+     hasta que se definan planes de alineación (contratos de migración/refactor),
+     sin detener el proyecto.
+
+DEPENDENCIAS
+------------
+Este contrato depende de:
+- CANON_v3
+- CONTRACT_PHASE_GATING_v1
+- CONTRACT_ONBOARDING_FINAL_v1
+- CONTRACT_PROGRESSION_UNLOCKS_v1
+
+CONTRATOS DERIVADOS (REQUERIDOS PARA ACTIVAR SISTEMAS)
+------------------------------------------------------
+Este contrato habilita la apertura de:
+
+- CONTRACT_ECONOMY_CORE_v1
+- CONTRACT_ECONOMY_COSTS_v1
+- CONTRACT_GUILD_ECONOMY_v1 (economía colectiva)
+- CONTRACT_GUILD_PERMISSIONS_v1 (roles/permisos)
+- CONTRACT_PROFILE_MIGRATION_v1 (alineación legacy)
+- CONTRACT_ADMIN_RESET_v1 (excepciones administrativas)
+
+CRITERIO DE CIERRE
+------------------
+Este contrato se considera CERRADO cuando:
+
+- Los scopes están aprobados (PLAYER/GUILD/RELATION)
+- Las reglas de atomicidad/auditoría están aprobadas
+- Se acepta formalmente la convivencia legacy (L-1..L-3)
+- No existen ambigüedades semánticas
+
+Hasta que este contrato esté CERRADO:
+- No se implementa FASE F (activación de consecuencias)
+
+FIN DEL DOCUMENTO

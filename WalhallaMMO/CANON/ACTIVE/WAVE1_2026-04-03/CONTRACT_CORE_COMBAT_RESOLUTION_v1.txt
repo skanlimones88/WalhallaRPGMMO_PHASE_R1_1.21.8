@@ -1,0 +1,148 @@
+PROYECTO: WalhallaMMOonline
+NOMBRE: CONTRACT_CORE_COMBAT_RESOLUTION_v1
+ESTADO: CANÓNICO PROPUESTO (REQUERIDO PHASE B)
+
+------------------------------------------------------------
+0) PROPÓSITO
+------------------------------------------------------------
+Este contrato define cómo el módulo **Core** resuelve un combate tanto físico como mágico de forma determinista,
+atómica y canónica. Cubre las responsabilidades del Core al aplicar daño, estados (status),
+validar muertes y emitir eventos canónicos de combate. Su fin es eliminar ambigüedades
+y asegurar que todos los resultados de combate provienen de un único lugar de verdad.
+
+------------------------------------------------------------
+1) ALCANCE
+------------------------------------------------------------
+- Se aplica a la resolución de ataques físicos y mágicos enviados a través de los pipelines
+  validados (ver contratos de ejecución de rama y Annex de ataque físico/mágico).
+- Cubre la actualización de los atributos temporales de combate (HP, estados activos, recursos)
+  y la generación de eventos de daño, estado y muerte.
+- No cubre la validación inicial del intento de ataque (que pertenece a `Core.validateAttack`)
+  ni la aplicación de WeaponMods (que ocurre antes de la resolución según el pipeline canónico).
+- No define tablas de balance; donde son necesarias se hace referencia a **BALANCE_TABLE_REQUIRED**.
+- No cubre economía ni recompensas (existen contratos separados).
+
+------------------------------------------------------------
+2) ENTRADAS
+------------------------------------------------------------
+La función canónica de resolución se invoca como:
+
+```
+Core.resolveCombat(CombatContext context)
+```
+
+Donde `CombatContext` es una estructura compuesta que incluye:
+
+* `actorProfile` – perfil de combate del atacante, ya validado.
+* `weaponProfile` – perfil del arma/herramienta/spell utilizado.
+* `targets` – lista de perfiles de combate de los objetivos.
+* `zoneContext` – contexto de zona y reglas aplicables.
+* `intent` – `AttackIntent` válido, con tiempo canónico y hash de cliente.
+* `weaponMods` – lista de WeaponMods aplicados al contexto.
+* `runtime` – timestamp canónico y seed determinista (si se requiere).
+
+Todos los componentes deben provenir de `Core.validateAttack` o del pipeline mágico,
+y deben considerarse **inmutables** dentro de `resolveCombat` salvo las modificaciones
+controladas en este contrato.
+
+------------------------------------------------------------
+3) RESPONSABILIDADES DEL CORE
+------------------------------------------------------------
+El Core debe:
+
+1. **Calcular el daño y estados** de acuerdo con el modelo definido en los Annex de ataque
+   (físico/mágico) y los WeaponMods aplicados. Esto incluye:
+   - Determinar si cada objetivo es golpeado (hit) según reglas de alcance, evasión y bloqueos.
+   - Calcular `damage_breakdown` paso a paso (base, modificadores, mitigación por armadura,
+     bloqueo, etc.) sin RNG en Z7; cualquier variación debe provenir únicamente del contexto.
+   - Determinar estados a aplicar (bleed, knockdown, etc.) según el tipo de ataque y las
+     reglas de CC e inmunidades.
+
+2. **Aplicar el daño** de forma atómica:
+   - Restar HP del target (`HP_CURRENT -= FINAL_DAMAGE`), sin permitir valores negativos (piso 0).
+   - Actualizar cualquier recurso asociado al atacante (stamina, barra especial) según el contrato de la rama.
+   - Registrar contribuciones a efectos de XP (contributor tracking) para cada daño exitoso.
+
+3. **Validar la muerte**:
+   - Si al finalizar la aplicación de daño un target queda con `HP_CURRENT <= 0`, se dispara
+     inmediatamente la validación de muerte. Ésta incluye:
+       * Verificación de reglas de zona (`death_rules`) para confirmar si la muerte es válida.
+       * Emisión de un `EVENT_DEATH_VALIDATED` con los datos requeridos.
+       * Apertura del proceso de distribución de XP a través de `CONTRACT_XP_DISTRIBUTION_v1`.
+
+4. **Generar eventos canónicos**:
+   - Para cada daño aplicado, generar `EVENT_DAMAGE_APPLIED` con detalle completo.
+   - Para cada estado aplicado, generar `EVENT_STATUS_APPLIED`.
+   - Para cada muerte validada, generar `EVENT_DEATH_VALIDATED`.
+   Todos los eventos deben emitirse en orden determinista y en una transacción única.
+
+5. **Garantizar atomicidad**:
+   - Si en cualquier punto de la ejecución ocurre un error interno o una violación de
+     invariantes, se debe revertir todo cambio de estado (HP, recursos, estados) y no se
+     deben emitir eventos parciales. Se debe devolver un código de error explícito.
+
+------------------------------------------------------------
+4) ORDEN Y ATOMICIDAD
+------------------------------------------------------------
+El Core debe respetar el siguiente orden canónico por cada intento:
+
+1. Preparar el contexto de cálculo (`compute damage_breakdown`, `determine states`).
+2. Aplicar daño al target principal y secundarios (si existen).
+3. Actualizar recursos del atacante (stamina, bar especial, afinidad) según corresponda.
+4. Aplicar estados (status) en objetivos golpeados.
+5. Validar muertes y, de ser el caso, emitir `EVENT_DEATH_VALIDATED`.
+6. Emitir todos los eventos (`EVENT_DAMAGE_APPLIED`, `EVENT_STATUS_APPLIED`, `EVENT_DEATH_VALIDATED`) de forma transaccional.
+
+Si cualquier paso falla, ninguno de los cambios se debe materializar; el contexto debe
+quedar como antes de la resolución. El método debe devolver un error canónico.
+
+------------------------------------------------------------
+5) PRODUCCIÓN DE EVENTOS
+------------------------------------------------------------
+Todos los eventos deben seguir el esquema definido en `CONTRACT_COMBAT_EVENT_SCHEMA_v1`:
+
+- `EVENT_DAMAGE_APPLIED` incluye: `event_id`, `timestamp`, `attacker_id`, `target_id`,
+  `attack_type`, `attack_id`, `damage_final`, `damage_breakdown`, `target_hp_before`,
+  `target_hp_after`.
+
+- `EVENT_STATUS_APPLIED` incluye: `event_id`, `timestamp`, `source_id`, `target_id`,
+  `status_id`, `duration_ms`, `stack_policy`, `reason`.
+
+- `EVENT_DEATH_VALIDATED` incluye: `event_id`, `timestamp`, `victim_id`, `killer_id`,
+  `contributors` (lista con actor_id, tipo de contribución, valor abstracto, flag de XP),
+  `zone_id`, `death_rules_id`.
+
+La emisión de eventos debe realizarse a través del Event Bus canónico definido en
+`CONTRACT_CORE_EVENT_BUS_v1`, que garantiza orden, idempotencia y trazabilidad.
+
+------------------------------------------------------------
+6) ERRORES CANÓNICOS
+------------------------------------------------------------
+La resolución de combate debe devolver explícitamente un código de error canónico en caso de fallo.
+Los códigos predefinidos incluyen:
+
+- `CCR_ERR_INVALID_CONTEXT` – se recibe un contexto incompleto o corrupto.
+- `CCR_ERR_WEAPONMODS_NOT_APPLIED` – los WeaponMods modernos no fueron aplicados antes de la llamada.
+- `CCR_ERR_ZONE_RULES_VIOLATION` – la zona no permite el combate o se violan reglas de PvP.
+- `CCR_ERR_NONDETERMINISTIC_INPUT` – se detecta un cambio inesperado en el contexto (semillas o timestamps inconsistentes).
+- `CCR_ERR_ATOMIC_WRITE_FAILED` – falla en la persistencia al intentar realizar la transacción canónica.
+
+Cada error debe loguearse con suficiente detalle para auditoría y pruebas de conformidad.
+
+------------------------------------------------------------
+7) INVARIANTES Y NOTAS
+------------------------------------------------------------
+* **Determinismo**: A igualdad de entrada y contexto canónico, la salida (daño, estados y eventos)
+  debe ser idéntica. No se permite RNG en Z7 para físicos ni mágicos.
+* **No side-effects**: `resolveCombat` no puede emitir recompensas ni XP directamente. Debe delegar a
+  `CONTRACT_REWARDS_EXECUTION_v1` y `CONTRACT_XP_DISTRIBUTION_v1`.
+* **Un solo origen de verdad**: Ningún otro módulo puede modificar HP ni estados como resultado de
+  un ataque sin pasar por este contrato.
+
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.

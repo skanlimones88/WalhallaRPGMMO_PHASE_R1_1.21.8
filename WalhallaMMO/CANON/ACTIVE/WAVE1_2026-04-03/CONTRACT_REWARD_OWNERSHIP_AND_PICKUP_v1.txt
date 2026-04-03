@@ -1,0 +1,56 @@
+CONTRACTO: CONTRACT_REWARD_OWNERSHIP_AND_PICKUP_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir el modelo de propiedad y recogida de recompensas (loot drops) en WalhallaMMOonline.
+  Este contrato asegura que los jugadores reciban los botines de forma justa y controlada,
+  evitando robo, griefing y duplicación.
+
+ALCANCE
+  • Aplica a todas las recompensas físicas generadas en el mundo (items, cofres, botines)
+    procedentes de eventos de muerte, profesiones, instancias o cofres.
+  • No cubre recompensas directas al inventario, como XP o afinidad.
+  • Complementa CONTRACT_LOOT_TABLE_RESOLUTION_v1 y CONTRACT_REWARDS_EXECUTION_v1.
+
+DEFINICIONES
+  • LootDrop: Entidad en el mundo que contiene uno o varios objetos que pueden recogerse.
+  • Owner list: Conjunto de actor_id que tienen derecho prioritario de recoger el loot.
+  • Pickup window: Periodo de tiempo durante el cual solo los owners pueden recoger el loot.
+
+REGLAS
+  RP-1 Asignación de propiedad
+    a) Tras la generación de un LootDrop, se asigna un owner list basado en la contribución
+       (killer, contribuyentes significativos o rol de quest). El orden y la inclusión se
+       definen en CONTRACT_XP_DISTRIBUTION_v1.
+    b) Si el evento es de profesión, el actor que ejecutó la acción es el único owner.
+
+  RP-2 Ventana de recogida
+    a) Se define un tiempo de exclusividad (pickup window) durante el cual solo los owners
+       pueden recoger el LootDrop.
+    b) Al vencer la ventana, el botín pasa a ser de acceso libre (free for all) o desaparece
+       según reglas de zona.
+
+  RP-3 Proceso de recogida
+    a) Al interactuar con un LootDrop, el sistema valida si el actor está en el owner list
+       (dentro de la ventana) o si la ventana ha expirado.
+    b) Al recoger los objetos, se trasladan al inventario del actor y el LootDrop se marca
+       como “opened”.
+    c) Si un actor no autorizado intenta recoger durante la ventana, la acción se rechaza con
+       error “NOT_OWNER”.
+
+  RP-4 Evitar duplicaciones
+    a) Cada LootDrop tiene un identificador único y un estado (closed/opened). El estado se
+       actualiza de forma atómica al recoger.
+    b) Intentos simultáneos de recoger deben resolverse mediante bloqueo optimista para evitar
+       duplicación de objetos.
+
+  RP-5 Expiración y limpieza
+    a) Los LootDrop deben tener un tiempo máximo en el mundo; al expirar se eliminan.
+    b) Si se quedan items sin recoger, se destruyen o se transfieren a un sistema de
+       reciclaje según reglas de economía (bloqueadas por el momento).
+
+NOTAS
+  • Las reglas de propiedad pueden variar por modo de juego (p.ej. en PVP puede que no haya
+    ventana de exclusividad). Esto debe definirse en CONTRACT_ZONE_RULESETS_v1.
+  • Las interacciones de UI para mostrar LootDrop deben evitar spam y deben ser coherentes con
+    las reglas de ownership.

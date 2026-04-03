@@ -1,0 +1,189 @@
+CONTRACT_ONBOARDING_FINAL_v1.txt
+===============================
+
+PROYECTO
+--------
+WalhallaMMOonline
+
+VERSION CANON
+-------------
+CANON_v3
+
+TIPO DE DOCUMENTO
+-----------------
+CONTRATO FUNCIONAL CANÓNICO
+
+ESTADO
+------
+ABIERTO — EN DEFINICIÓN
+NO IMPLEMENTADO
+
+FASE RELACIONADA
+----------------
+FASE F — ACTIVACIÓN DE CONSECUENCIAS
+
+CONTEXTO
+--------
+El onboarding define el momento más crítico del juego:
+la creación efectiva del perfil del jugador y la activación
+de sus primeras decisiones irreversibles.
+
+Este contrato establece las reglas INMUTABLES que gobiernan:
+- la selección inicial de ramas
+- su confirmación
+- su persistencia
+- sus consecuencias
+
+Sin este contrato cerrado, FASE F NO puede implementarse.
+
+OBJETIVO DEL CONTRATO
+---------------------
+Definir de forma explícita, trazable y no ambigua:
+
+- qué ocurre cuando un jugador confirma su onboarding
+- qué datos se escriben en PlayerData
+- qué decisiones son irreversibles
+- qué validaciones son obligatorias
+- qué garantías ofrece el sistema
+
+Este contrato NO describe UI.
+Este contrato NO describe implementación técnica.
+Este contrato describe CONSECUENCIAS.
+
+DEFINICIÓN DE ONBOARDING
+-----------------------
+El onboarding es el proceso único mediante el cual un jugador:
+
+1. Selecciona sus ramas iniciales
+2. Confirma dichas ramas
+3. Crea su perfil de progresión inicial
+4. Queda habilitado para el gameplay completo
+
+El onboarding se ejecuta UNA SOLA VEZ por perfil.
+
+REGLA DE UNICIDAD
+-----------------
+- Un jugador SOLO puede confirmar onboarding una vez.
+- No existe "re-onboarding" automático.
+- Cualquier reset requiere intervención administrativa
+  (fuera del alcance de este contrato).
+
+ESTADO PRE-ONBOARDING
+---------------------
+Antes de confirmar onboarding:
+
+- El jugador NO tiene ramas activas
+- El jugador está en estado de exploración
+- La UI permite navegación (FASE E)
+- No existe mutación persistente
+
+ESTADO POST-ONBOARDING
+----------------------
+Tras confirmar onboarding:
+
+- Las ramas seleccionadas quedan PERMANENTEMENTE activas
+- El perfil del jugador pasa a estado ACTIVO
+- El jugador queda habilitado para progresión real
+- Se habilitan sistemas dependientes (economía, XP, etc.)
+
+IRREVERSIBILIDAD
+----------------
+Las siguientes acciones son IRREVERSIBLES:
+
+- Confirmación de ramas iniciales
+- Activación del perfil de progresión
+
+Este contrato NO contempla:
+- cambios posteriores
+- reelección de ramas
+- reembolsos
+
+Cualquier excepción requiere contrato adicional.
+
+VALIDACIONES OBLIGATORIAS
+-------------------------
+Antes de aceptar la confirmación de onboarding, el sistema DEBE validar:
+
+- El número de ramas seleccionadas es válido
+- Las ramas seleccionadas existen en el CANON
+- No hay duplicados
+- El jugador no ha confirmado onboarding previamente
+- El sistema está en FASE F
+
+Si alguna validación falla:
+- La confirmación es rechazada
+- No se muta ningún dato
+
+ESCRITURA EN PlayerData
+-----------------------
+En el momento de confirmación, el sistema DEBE escribir:
+
+- Ramas iniciales activas
+- Estado de onboarding = COMPLETADO
+- Timestamp de confirmación
+
+No se permite escritura parcial.
+La operación es atómica.
+
+GARANTÍAS
+---------
+Este contrato garantiza que:
+
+- No existen perfiles a medio crear
+- No existen estados inconsistentes
+- El onboarding es determinista
+- El mismo input produce el mismo resultado
+
+RELACIÓN CON UI
+---------------
+La UI es responsable únicamente de:
+
+- Permitir selección
+- Solicitar confirmación
+
+La UI NO decide:
+- validez
+- consecuencias
+- persistencia
+
+Todas las decisiones finales pertenecen a la lógica de onboarding.
+
+RELACIÓN CON PHASE GATING
+-------------------------
+- En FASE E:
+  * La confirmación está BLOQUEADA
+  * No se muta PlayerData
+
+- En FASE F:
+  * La confirmación está PERMITIDA
+  * Se aplican las reglas de este contrato
+
+DEPENDENCIAS
+------------
+Este contrato depende de:
+
+- CONTRACT_PHASE_GATING_v1
+- CANON_v3
+- Definición canónica de ramas iniciales
+
+CONTRATOS DERIVADOS FUTUROS
+---------------------------
+Este contrato habilita la creación futura de:
+
+- CONTRACT_REONBOARDING_ADMIN_v1
+- CONTRACT_BRANCH_RESET_RULES_v1
+- CONTRACT_PROFILE_MIGRATION_v1
+
+Estos NO forman parte de este documento.
+
+CRITERIO DE CIERRE
+------------------
+Este contrato se considera CERRADO cuando:
+
+- Todas las reglas aquí descritas estén aprobadas
+- No existan ambigüedades semánticas
+- Se valide que cubre todos los casos de onboarding
+
+Hasta entonces, FASE F NO puede implementarse.
+
+FIN DEL DOCUMENTO

@@ -1,0 +1,256 @@
+CONTRACT_SPELL_EXECUTION_PIPELINE_v1.txt
+=======================================
+
+DOCUMENTO
+---------
+CONTRATO CANÓNICO DE PIPELINE DE EJECUCIÓN DE SPELLS
+
+CANON ACTIVO
+------------
+CANON_UNIFICADO_WALHALLAMMO_v3
+
+ÁMBITO
+------
+Gameplay (post-Z7)
+
+DEPENDENCIAS
+------------
+- CONTRACT_STATUS_INDEX_v1
+- CONTRACT_STATUS_INTERACTIONS_v1
+- CONTRACT_MAGIC_DAMAGE_MODEL_v1
+- CONTRACT_SPELL_GAMEPLAY_EFFECT_v1
+- CONTRACT_SPELL_VISUAL_FEEDBACK_v1
+
+
+1. PROPÓSITO
+------------
+Definir de forma canónica el pipeline de ejecución de spells
+en WalhallaMMO, estableciendo el orden, responsabilidades y
+puntos de evaluación necesarios para que los poderes mágicos
+sean jugables, verificables y coherentes en gameplay.
+
+Este contrato establece:
+- el orden exacto de ejecución de un spell
+- qué hace cada fase
+- dónde se evalúan estados e interacciones
+- cómo se garantiza feedback jugable
+
+Este contrato NO define:
+- valores numéricos
+- balance
+- diseño de spells
+- creación de estados o interacciones nuevas
+
+
+2. PRINCIPIOS FUNDAMENTALES
+--------------------------
+- El Core es la única autoridad de ejecución.
+- El loadout de spells está ligado al bastón (weapon-bound).
+- La UI solo propone; nunca ejecuta.
+- El pipeline es determinista.
+- El comportamiento concreto lo define el YML.
+- No existe ejecución parcial: o se ejecuta el pipeline o se aborta.
+
+
+3. INPUT CANÓNICO Y VALIDACIÓN
+------------------------------
+
+3.1 Recepción de input
+El pipeline comienza con un input canónico:
+- PRIMARY
+- SECONDARY
+- ULTIMATE
+
+3.2 Validación Core
+Antes de cualquier ejecución, el Core debe validar:
+- que el slot existe en el bastón
+- que el spell está definido
+- que el cooldown ha finalizado
+- que los recursos requeridos están disponibles
+- que se cumplen las reglas PRIMARY / SECONDARY / ULTIMATE
+
+Si alguna validación falla:
+- el pipeline se aborta
+- se emite feedback claro al jugador
+- no se ejecuta ningún efecto
+
+
+4. RESOLUCIÓN DEL SPELL (CONTEXTO)
+---------------------------------
+
+4.1 Identificación del spell
+El Core identifica el spell desde:
+- el ItemStack del bastón
+- su PersistentDataContainer
+- la definición YML correspondiente
+
+4.2 Lectura de flags YML
+En esta fase se leen, sin ejecutar:
+- tipo de spell (proyectil, área, aura, terreno, instantáneo)
+- tipo de target (entidad, zona, self)
+- elementos implicados
+- daño base declarado
+- estados que puede aplicar
+- flags de interacción
+
+En esta fase NO se aplica daño ni estados.
+
+
+5. RESOLUCIÓN DE IMPACTO
+-----------------------
+
+5.1 Determinación de impacto
+Si el spell requiere impacto:
+- se resuelve colisión de proyectil
+- entrada en área
+- tick de aura
+- contacto con terreno
+
+5.2 Determinación de objetivos
+El Core determina:
+- entidades afectadas
+- bloques o zona afectada
+- contexto exacto del impacto
+
+Si no hay objetivos válidos:
+- el pipeline puede finalizar sin efectos
+- o continuar si el YML lo define
+
+
+6. APLICACIÓN DE DAÑO BASE
+-------------------------
+
+6.1 Daño del spell
+Si el spell declara daño:
+- se aplica daño propio del spell
+- nunca daño vanilla
+- se respetan tipos de daño definidos en YML
+
+6.2 Registro de daño
+El daño aplicado:
+- se registra para interacciones posteriores
+- queda disponible para evaluación de estados e interacciones
+
+Si el spell no hace daño:
+- esta fase se omite
+
+
+7. APLICACIÓN DE ESTADOS
+-----------------------
+
+7.1 Estados declarados
+El Core aplica los estados definidos en el YML:
+- duración
+- stacking
+- flags (propagable, persistente, etc.)
+
+7.2 Alcance
+Los estados pueden aplicarse a:
+- entidades
+- zona
+- terreno
+
+En esta fase:
+- NO se evalúan interacciones
+- NO se crean efectos resultantes
+
+
+8. EVALUACIÓN DE INTERACCIONES
+-----------------------------
+
+8.1 Contexto completo
+El Core evalúa:
+- estados preexistentes
+- estados recién aplicados
+- orden de aplicación
+- flags del spell y del estado
+
+8.2 Interacciones permitidas
+Según CONTRACT_STATUS_INTERACTIONS_v1, el Core puede ejecutar:
+- anulación de estados
+- amplificación de efectos
+- transformación de efecto
+- ajuste de duración
+- modificación de terreno
+- propagación (si está autorizada)
+
+8.3 Restricciones
+En esta fase:
+- no se crean estados nuevos
+- no se ejecutan interacciones no declaradas en YML
+
+
+9. EJECUCIÓN DE EFECTOS RESULTANTES
+----------------------------------
+
+9.1 Tipos de efectos
+Las interacciones pueden producir:
+- daño adicional
+- daño en el tiempo
+- control (empuje, caída, root)
+- efectos de terreno (lava, vapor, niebla, muros)
+- propagación de efectos
+
+9.2 Persistencia
+Los efectos:
+- pueden ser instantáneos
+- persistentes
+- o permanentes si el YML y la zona lo permiten
+
+
+10. FEEDBACK VISUAL Y DEBUG
+--------------------------
+
+10.1 Feedback obligatorio
+Tras la ejecución, el Core debe emitir:
+- partículas del spell
+- indicadores visuales de estados aplicados
+- visuales especiales de interacción (hervir, shatter, etc.)
+
+10.2 Feedback de daño
+Para testing y gameplay:
+- debe existir feedback visible del daño del spell
+- diferenciable del daño vanilla
+
+Este feedback no altera el gameplay.
+
+
+11. POST-EJECUCIÓN
+------------------
+
+11.1 Costes y cooldowns
+Al finalizar el pipeline:
+- se consumen recursos
+- se inicia el cooldown
+- se registran eventos internos
+
+11.2 Cierre
+El pipeline se considera cerrado cuando:
+- todos los pasos aplicables han sido evaluados
+- no quedan efectos pendientes inmediatos
+
+
+12. CASOS PROHIBIDOS
+-------------------
+- Aplicar daño antes de validar el spell
+- Ejecutar interacciones antes de aplicar estados
+- Crear estados nuevos desde interacciones
+- Ejecutar efectos sin feedback visible
+- Saltarse fases del pipeline sin justificación YML
+
+
+13. CONCLUSIÓN CANÓNICA
+----------------------
+Este pipeline convierte el sistema mágico de WalhallaMMO
+en jugable, verificable y extensible.
+
+Todo el diseño previo de estados e interacciones
+se ejecuta de forma coherente y controlada,
+permitiendo gameplay tipo Warframe sin ambigüedad.
+
+
+14. ESTADO DEL DOCUMENTO
+-----------------------
+Versión: v1
+Estado: CANÓNICO — CERRADO
+Bloquea: orden oficial de ejecución de spells

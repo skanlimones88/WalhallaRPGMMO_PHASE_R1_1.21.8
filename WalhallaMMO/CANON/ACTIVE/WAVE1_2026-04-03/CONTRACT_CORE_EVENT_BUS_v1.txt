@@ -1,0 +1,43 @@
+CONTRACTO: CONTRACT_CORE_EVENT_BUS_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir el bus de eventos central que interconecta los distintos módulos (Combat, Professions,
+  Rewards, UI, etc.) con el Core. El bus es responsable de recibir, colar y despachar eventos
+  canónicos para garantizar orden y determinismo.
+
+ALCANCE
+  • Aplica a todos los sistemas que generen o consuman eventos canónicos (daño, status, muerte,
+    profesión, recompensa, XP, economía).
+  • No incluye eventos de log o telemetry que no afecten gameplay (ver CONTRACT_TELEMETRY_AND_AUDIT_LOGS_v1).
+
+DEFINICIONES
+  • Evento canónico: Mensaje estructurado emitido por un módulo y validado por el Core, como
+    EVENT_DAMAGE_APPLIED o EVENT_DEATH_VALIDATED.
+  • Cola (queue): Lista de eventos pendientes por procesar en orden temporal.
+
+REGLAS
+  EB-1 Integridad y orden
+    a) Los eventos se insertan en la cola en el orden en que son emitidos y con un timestamp
+       canónico.
+    b) El bus de eventos garantiza FIFO (first in, first out); no se reordena a menos que exista
+       prioridad documentada (p. ej. muerte antes de distribución de XP).
+
+  EB-2 Validación
+    a) Todo evento que ingrese al bus debe pasar por un validador que asegura que su schema
+       corresponde a CONTRACT_COMBAT_EVENT_SCHEMA_v1 u otro contrato correspondiente.
+    b) Eventos inválidos se rechazan con códigos de error definidos en CONTRACT_CORE_ERROR_CODES_v1.
+
+  EB-3 Consumo
+    a) Los módulos suscriptores (p. ej. XP_DISTRIBUTION, REWARDS_EXECUTION) escuchan eventos y los
+       consumen en orden, produciendo sus propias acciones en respuesta.
+    b) Un evento debe declararse consumido o leído por cada suscriptor para garantizar que no se
+       pierdan acciones.
+
+  EB-4 Durabilidad
+    a) El bus debe persistir eventos no procesados en memoria estable o disco para tolerar
+       reinicios; no se descartan eventos hasta su confirmación.
+
+NOTAS
+  • El diseño del bus puede basarse en colas de mensajes distribuidas, pero este contrato se centra
+    en la interfaz y las reglas lógicas, no en la implementación técnica.

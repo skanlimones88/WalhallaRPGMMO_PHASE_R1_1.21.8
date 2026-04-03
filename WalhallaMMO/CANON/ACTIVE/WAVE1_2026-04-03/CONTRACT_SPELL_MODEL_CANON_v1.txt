@@ -1,0 +1,42 @@
+CONTRACTO: CONTRACT_SPELL_MODEL_CANON_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir el modelo canónico de un hechizo (spell) en su representación declarativa (por ejemplo,
+  archivos YAML) y las reglas que debe cumplir para integrarse al sistema de ejecución de magia.
+
+ALCANCE
+  • Aplica a todos los hechizos de ramas mágicas y mixtas.
+  • No dicta las mecánicas de cada hechizo (esto corresponde a sus contratos específicos de gameplay).
+
+DEFINICIONES
+  • Spell Definition: Objeto declarativo que describe un hechizo (id, nombre, descripción, costos,
+    tiempo de casteo, enfriamiento, efectos) y se almacena en ANNEX_SPELL_DEFINITION_YML_v1.
+  • School: Categoría de magia (Fuego, Agua, Aire, Tierra, Luz, Oscuridad, etc.).
+  • Cost: Recurso consumido para lanzar el hechizo (mana, stamina, especial, etc.).
+
+REGLAS
+  SM-1 Campos obligatorios
+    a) Cada definición de hechizo debe contener al menos los siguientes campos: spell_id, name,
+       branch_id, school, cast_time_ms, cooldown_ms, cost_type, cost_value, description, effect_ids.
+    b) Los campos opcionales (visuals, sound, fx_intensity) deben documentarse en el anexo de spells.
+
+  SM-2 Consistencia con canon
+    a) El branch_id declarado debe existir en el canon y estar permitido para el tipo de hechizo.
+    b) Las escuelas deben corresponder a las reconocidas por ANNEX_COMBO_CATALOG_CANON_TO_CODE_v1.
+
+  SM-3 Validación de costos y tiempos
+    a) Los tiempos de casteo y enfriamiento deben ser no negativos y coherentes con la rama (p. ej.
+       hechizos instantáneos pueden tener cast_time_ms = 0).
+    b) El tipo de coste debe corresponder a un recurso válido (mana, stamina, especial_bar, etc.) y
+       no entrar en conflicto con contratos de recursos (p. ej. no consumir barra especial si la rama
+       prohíbe que spells rellenen o consuman esta barra).
+
+  SM-4 Referencias a efectos de juego
+    a) El campo effect_ids lista identificadores de efectos (daño, curación, buff) que se deberán
+       implementar mediante un contrato de gameplay de magia específico.
+    b) No se permite definir efectos complejos directamente en la definición de hechizo; se deben
+       referenciar contratos existentes (p. ej. CONTRACT_SPELL_GAMEPLAY_EFFECT_v1 cuando exista).
+
+NOTAS
+  • Este contrato se complementa con ANNEX_SPELL_DEFINITION_YML_v1 y CONTRACT_Z7_MAGIC_EXECUTION_v1.

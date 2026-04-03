@@ -1,0 +1,56 @@
+CONTRACTO: CONTRACT_TELEMETRY_AND_AUDIT_LOGS_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir las políticas de registro de telemetría y logs de auditoría para WalhallaMMOonline.
+  La telemetría permite analizar el comportamiento del juego para balance y depuración,
+  mientras que los logs de auditoría registran acciones críticas para trazabilidad y
+  cumplimiento.
+
+ALCANCE
+  • Incluye todos los sistemas que emiten eventos o realizan cambios persistentes: combate,
+    profesiones, economía, inventario, UI sensible, administración.
+  • Excluye logs de debug y desarrollo interno que no estén relacionados con gameplay.
+
+DEFINICIONES
+  • Telemetría: Datos agregados y anonimizados acerca de cómo se utilizan las funciones del
+    juego (e.g. número de veces que se ejecuta un ataque).
+  • Log de auditoría: Registro detallado de una acción o evento canónico, con timestamp,
+    actor_id, contexto y resultado.
+
+REGLAS
+  TL-1 Qué registrar
+    a) Se deben registrar las siguientes categorías de eventos:
+       – Inicio y fin de transacciones (ver CONTRACT_PERSISTENCE_TRANSACTION_MODEL_v1)
+       – Emisión y consumo de eventos canónicos (ver CONTRACT_CORE_EVENT_BUS_v1)
+       – Ejecuciones de profesiones y crafting
+       – Incrementos de afinidad significativos (alcance de umbral)
+       – Resolución de loot tables y asignación de propiedades de botín
+       – Cambios de reglas de zona y respawn
+       – Acciones administrativas (resets, migraciones, bans)
+
+  TL-2 Formato de log
+    a) Cada entrada de log debe contener como mínimo: timestamp, categoría, actor_id,
+       detalle, resultado, metadata opcional (ids de transacción, seed, etc.).
+    b) Los logs deben ser estructurados (por ejemplo, JSON) para facilitar su análisis.
+
+  TL-3 Privacidad y anonimización
+    a) Los datos de telemetría deben anonimizar actor_id salvo que se requiera para
+       investigación de fraude.
+    b) Se deben cumplir las leyes de protección de datos aplicables; la telemetría debe
+       agregarse y no revelar identificadores personales.
+
+  TL-4 Almacenamiento y acceso
+    a) Los logs de auditoría deben almacenarse en un sistema seguro y con control de acceso.
+    b) El acceso a los logs debe ser sólo para personal autorizado; se deben registrar los
+       accesos.
+
+  TL-5 Retención
+    a) Se debe definir una política de retención de telemetría y logs basada en su utilidad,
+       requisitos legales y capacidad de almacenamiento.
+
+NOTAS
+  • Este contrato no describe herramientas específicas de logging ni dashboards. Se centra en
+    qué se debe registrar y con qué nivel de detalle.
+  • Los logs y la telemetría son críticos para detectar abusos, exploits y para balancear
+    contenido; su correcta implementación es esencial.

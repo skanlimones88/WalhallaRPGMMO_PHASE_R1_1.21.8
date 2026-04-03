@@ -1,0 +1,57 @@
+CONTRACTO: CONTRACT_ZONE_RULESETS_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir qué reglas pueden variar entre zonas en WalhallaMMOonline y cómo se describen
+  formalmente mediante “rulesets”. Los rulesets determinan aspectos fundamentales como PVP,
+  profesiones permitidas, penalizaciones por muerte, acceso a estaciones y más.
+
+ALCANCE
+  • Aplica a todas las zonas del mundo (instanciadas o persistentes).
+  • No define las zonas específicas ni sus valores; solo establece la estructura y las
+    posibilidades.
+  • Complementa CONTRACT_ZONES_v1 y CONTRACT_ZONES_SERVICE_v1.
+
+DEFINICIONES
+  • Ruleset de zona: Colección de flags y parámetros que define el comportamiento de una zona.
+  • Flag: Atributo booleano que habilita o deshabilita una característica (ej. PVP_ON).
+  • Parámetro: Valor numérico o enumerado que modifica la intensidad o duración de un efecto
+    (ej. dura_respawn_protection = 30 segundos).
+
+ESTRUCTURA DE RULESET
+  Cada ruleset debe incluir al menos los siguientes campos:
+    – ruleset_id: Identificador único.
+    – name: Nombre legible.
+    – pvp_enabled (bool)
+    – friendly_fire_enabled (bool)
+    – professions_allowed (lista de ids de profesiones)
+    – combat_allowed (bool)
+    – death_penalty (enum: NONE, XP_ONLY, XP_AND_GEAR_DURABILITY, DROP_ITEMS)
+    – respawn_protection_duration (ms)
+    – cc_ruleset_id (ref a un ruleset de CC)
+    – economy_enabled (bool; debe estar false hasta habilitar economy)
+    – allowed_tools (lista de tipos de herramienta; vacío = sin restricción)
+    – zone_specific_flags (mapa<string,bool>) para extensiones futuras.
+
+REGLAS
+  ZR-1 Consistencia y herencia
+    a) Las zonas pueden heredar un ruleset base y sobrescribir únicamente los campos
+       necesarios. Si no se define un campo, se aplica el valor del parent ruleset.
+    b) Los rulesets deben mantenerse inmutables una vez asignados a una zona en producción.
+
+  ZR-2 Validación
+    a) Cada zona debe tener exactamente un ruleset asociado a la vez.
+    b) Los cambios de ruleset requieren procedimiento administrativo y migración de datos
+       asociados (p.ej. ajustar protecciones de respawn).
+
+  ZR-3 Flags obligatorios
+    a) El campo economy_enabled debe ser false hasta que se cree un puente de economía
+       (ver CONTRACT_ECONOMY_PERSISTENCE_v1).
+    b) Las listas professions_allowed y allowed_tools deben ser explícitas; si están vacías
+       indican que todas las profesiones/herramientas están permitidas.
+
+NOTAS
+  • Las penalizaciones de muerte definidas aquí solo afectan XP y durabilidad; el drop de
+    monedas u objetos se rige por economía y loot (y está bloqueado hasta futuros contratos).
+  • Un ruleset puede restringir incluso el uso de ciertas habilidades o estados especiales; si
+    se requiere, estos campos deben añadirse en futuras versiones.

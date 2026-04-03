@@ -1,0 +1,30 @@
+CONTRACTO: CONTRACT_CORE_ERROR_CODES_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Proporcionar un catálogo de códigos de error estándar para el Core y módulos relacionados, a fin
+  de unificar la comunicación de fallos hacia la UI y los logs. Cada código tiene un nombre
+  simbólico, un valor numérico y una descripción.
+
+ALCANCE
+  • Utilizado por todas las funciones y contratos que requieran errores (combat, economy, xp, etc.).
+
+ESTRUCTURA
+  • Cada error se define como:
+      - CODE_NAME: STRING (por ejemplo, ERR_INVALID_ATTACK)
+      - CODE_VALUE: INT (por ejemplo, 1001)
+      - DESCRIPCIÓN: TEXTO
+
+EJEMPLOS DE CÓDIGOS
+  - ERR_INVALID_COMMAND (1000): El comando recibido no cumple el esquema esperado.
+  - ERR_COOLDOWN_ACTIVE (1001): El jugador intenta ejecutar una habilidad cuyo cooldown no ha
+    terminado.
+  - ERR_INSUFFICIENT_STAMINA (1002): Recursos insuficientes para ejecutar la acción.
+  - ERR_TARGET_OUT_OF_RANGE (1003): El objetivo está fuera de alcance.
+  - ERR_DUPLICATE_REQUEST (1004): Se recibió un comando duplicado (ver idempotencia).
+  - ERR_ECONOMY_DISABLED (2000): La economía está inactiva o bloqueada.
+  - ERR_UNAUTHORIZED (3000): El actor no tiene permisos para realizar la acción.
+
+NOTAS
+  • Los rangos de números pueden reservarse por módulo (1000–1999 para Combat, 2000–2999 para
+    Economy, etc.).

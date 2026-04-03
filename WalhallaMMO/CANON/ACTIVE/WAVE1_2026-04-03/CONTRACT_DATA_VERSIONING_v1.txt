@@ -1,0 +1,52 @@
+CONTRACTO: CONTRACT_DATA_VERSIONING_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir un sistema de versionado de datos y esquemas para WalhallaMMOonline. El objetivo
+  es permitir la evolución de las estructuras de datos sin comprometer la integridad del
+  juego ni los perfiles de los jugadores.
+
+ALCANCE
+  • Abarca PlayerData, WorldState, EconomyLedger, ZoneDefinitions y cualquier otra
+    estructura persistente.
+  • Complementa CONTRACT_PROFILE_MIGRATION_v1 y CONTRACT_SNAPSHOT_AND_RECOVERY_v1.
+
+DEFINICIONES
+  • Versión de esquema (schema version): Identificador numérico incremental que se asigna
+    cada vez que se cambia la estructura de datos.
+  • Migración de datos: Proceso de transformar datos de una versión de esquema a otra,
+    asegurando compatibilidad.
+
+REGLAS
+  DV-1 Declaración de versión
+    a) Cada documento de esquema (por ejemplo, ANNEX_PLAYERDATA_SCHEMA) debe declarar un
+       `schema_version` entero.
+    b) Las implementaciones deben incluir la versión en los metadatos de cada registro.
+
+  DV-2 Cambios de versión
+    a) Toda modificación que afecte la estructura o semántica de los datos debe incrementar
+       el schema_version.
+    b) Los cambios menores que no impactan la estructura (comentarios, reordenamiento) no
+       requieren incrementar la versión.
+
+  DV-3 Migraciones
+    a) Antes de actualizar el esquema en producción, se debe preparar una función de
+       migración que convierta datos de la versión N a la versión N+1.
+    b) Las migraciones deben ser idempotentes y reversibles en la medida de lo posible. Las
+       reversiones deben documentarse en CONTRACT_PROFILE_MIGRATION_v1.
+
+  DV-4 Compatibilidad
+    a) El código del juego debe ser capaz de reconocer y rechazar datos con schema_version
+       superior si no soporta dicho esquema, produciendo un error “SCHEMA_TOO_NEW”.
+    b) Debe existir un procedimiento de fallback que impida que se apliquen cambios en tiempo
+       de ejecución si la migración falla.
+
+  DV-5 Telemetría
+    a) Cada migración ejecutada debe registrarse con su identificador, versiones implicadas,
+       duración y resultado (éxito o error).
+
+NOTAS
+  • El versionado de datos es fundamental para mantener la coherencia durante la expansión
+    del juego (nuevas ramas, oficios, economía, etc.).
+  • Este contrato no define cómo escribir scripts de migración; esto se especifica en
+    CONTRACT_PROFILE_MIGRATION_v1.
