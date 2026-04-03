@@ -1,5 +1,10 @@
 name: WalhallaCombat
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.combat.WalhallaCombatPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+commands:
+  wcombat:
+    description: "Walhalla combat admin tools"
+    usage: "/wcombat"
+    permission: walhalla.admin

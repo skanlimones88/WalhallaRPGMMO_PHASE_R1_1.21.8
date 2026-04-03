@@ -31,3 +31,18 @@ messages:
   prefix: "&b[Party]&r "
   join-message: "&b{player} &rjoined the party"
   leave-message: "&b{player} &rleft the party"
+
+integration:
+  mob-kill:
+    party-bonus:
+      enabled: true
+      radius: 48
+      per-member: 0.05
+      cap-multiplier: 1.25
+    share-xp:
+      enabled: true
+      ratio: 0.35
+      radius: 48
+    share-wcoin:
+      enabled: true
+      ratio: 0.20

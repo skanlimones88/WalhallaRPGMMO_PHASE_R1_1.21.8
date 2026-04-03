@@ -1,0 +1,182 @@
+ANNEX_WEAPON_CONFIGURATION_UI_MODEL_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Anexo canónico (UI / Configuración de Armas mediante WeaponMods)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad:
+- CONTRACT_RPG_MENU_ARCHITECTURE_v1
+- CONTRACT_WEAPONMODS_EFFECT_MODEL_v1
+- CONTRACT_Z8_WEAPONMODS_EQUIP_FLOW_v1
+- CONTRACT_Z8_WEAPON_SLOTS_v1
+
+==================================================
+1. PROPÓSITO DEL ANEXO
+==================================================
+
+Este anexo define de manera exhaustiva cómo debe representarse
+en la UI la configuración activa de un arma mediante WeaponMods.
+
+Su objetivo es:
+- exponer claramente la configuración actual del arma
+- permitir modificación controlada de WeaponMods
+- respetar estrictamente las reglas ya definidas en el canon
+- evitar conceptos no definidos como presets o builds múltiples
+
+Este documento NO introduce nuevas mecánicas.
+Formaliza cómo se representa lo que ya existe.
+
+Los WeaponMods y sus efectos están definidos exclusivamente
+en archivos de datos (por ejemplo, YML de WeaponMods).
+
+El RPGMenu no define ni modifica efectos.
+Únicamente representa la información existente y solicita
+al Core la aplicación de cambios cuando corresponda.
+
+==================================================
+2. PRINCIPIO FUNDAMENTAL
+==================================================
+
+Cada arma posee UNA única configuración activa de WeaponMods.
+
+No existen:
+- múltiples builds guardadas
+- presets intercambiables
+- configuraciones paralelas
+
+El estado persistido del arma es el único estado válido.
+
+==================================================
+3. NATURALEZA DE LA CONFIGURACIÓN
+==================================================
+
+La configuración del arma:
+
+- pertenece al ÍTEM
+- no pertenece al personaje
+- no altera ramas ni subramas
+- no genera progresión directa
+
+La progresión del arma sigue dependiendo:
+- del uso
+- de la afinidad
+- de las reglas definidas en el canon
+
+==================================================
+4. UBICACIÓN CANÓNICA EN LA UI
+==================================================
+
+La configuración de armas vive exclusivamente en:
+
+RPGMenu
+ → Sección ARMAS
+   → Sub-sección CONFIGURACIÓN
+
+Está prohibido:
+- configurar WeaponMods desde el menú principal
+- configurar WeaponMods desde menús de ramas
+- mezclar configuración con crafteo o profesiones
+
+==================================================
+5. CONTENIDO OBLIGATORIO DE LA UI
+==================================================
+
+La UI de configuración de armas debe mostrar:
+
+- el arma concreta seleccionada
+- los slots definidos por el canon
+- los WeaponMods actualmente equipados
+- los WeaponMods disponibles para el arma
+- requisitos de cada WeaponMod
+- incompatibilidades entre WeaponMods
+
+La UI debe reflejar:
+- estados válidos
+- estados bloqueados
+- motivos del bloqueo
+
+==================================================
+6. INTERACCIONES PERMITIDAS
+==================================================
+
+Está permitido:
+
+- equipar WeaponMods en slots válidos
+- desequipar WeaponMods
+- sustituir WeaponMods existentes
+
+Todas las acciones están sujetas a:
+- validación del Core
+- reglas de WeaponMods
+- condiciones de estado (por ejemplo, fuera de combate)
+
+--------------------------------------------------
+
+Está prohibido:
+
+- guardar configuraciones alternativas
+- activar múltiples configuraciones
+- modificar WeaponMods en combate si el canon lo prohíbe
+- saltarse validaciones de slot o compatibilidad
+
+==================================================
+7. VALIDACIONES Y AUTORIDAD
+==================================================
+
+Todas las validaciones provienen del Core:
+
+- número de slots
+- tipos de slot
+- compatibilidad
+- requisitos de afinidad
+- restricciones de estado
+
+La UI:
+- nunca fuerza cambios
+- nunca decide reglas
+- solo solicita acciones y representa resultados
+
+==================================================
+8. PLANIFICACIÓN Y VISUALIZACIÓN
+==================================================
+
+La UI debe permitir al jugador:
+
+- entender cómo afecta cada WeaponMod
+- visualizar requisitos futuros
+- planificar cambios antes de aplicarlos
+
+Sin ejecutar automáticamente ninguna acción irreversible.
+
+==================================================
+9. ESCALABILIDAD
+==================================================
+
+Este modelo soporta sin rediseño:
+
+- nuevos WeaponMods
+- nuevos tipos de slot
+- nuevas restricciones
+- futuras extensiones del sistema WeaponMods
+
+Siempre que dichas extensiones respeten el canon base.
+
+==================================================
+10. EXCLUSIONES EXPLÍCITAS
+==================================================
+
+Está prohibido:
+
+- introducir presets o builds múltiples sin contrato previo
+- mezclar WeaponMods con ramas del personaje
+- permitir configuraciones paralelas del arma
+- aplicar efectos de WeaponMods fuera del arma equipada
+
+==================================================
+11. CARÁCTER VINCULANTE
+==================================================
+
+Cualquier implementación de UI de configuración de armas
+que contradiga este anexo se considera no canónica.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

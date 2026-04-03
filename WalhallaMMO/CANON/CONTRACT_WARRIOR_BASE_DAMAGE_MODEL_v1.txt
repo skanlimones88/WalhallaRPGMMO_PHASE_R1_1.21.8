@@ -1,0 +1,187 @@
+CONTRACT_WARRIOR_BASE_DAMAGE_MODEL_v1
+
+PROPÓSITO DEL CONTRATO
+
+Este contrato define el modelo canónico de daño base del Guerrero en WalhallaMMO.
+
+Su objetivo es:
+
+Establecer de forma explícita qué se considera “daño base”.
+
+Definir de dónde proviene el daño base y qué sistemas lo afectan.
+
+Separar claramente daño base, modificadores y balance contextual.
+
+Evitar ambigüedades que provoquen implementaciones inventadas.
+
+Este documento no define valores numéricos ni fórmulas concretas.
+Define únicamente el modelo lógico y las responsabilidades de cada sistema.
+
+DEFINICIÓN DE DAÑO BASE
+
+El daño base es el valor de daño físico calculado para un ataque del Guerrero
+antes de aplicar:
+
+críticos
+
+estados
+
+modificadores contextuales (PvP/PvE)
+
+reducciones defensivas
+
+efectos temporales
+
+El daño base existe como una fase independiente dentro del CombatEngine.
+
+FUENTES DEL DAÑO BASE
+
+El daño base del Guerrero proviene de una combinación explícita de:
+
+El ataque equipado (acción activa)
+
+La rama y subrama del Guerrero (pasivas y progresión)
+
+El arma NO es la fuente principal del daño base.
+
+ROL DEL ATAQUE
+
+El ataque es la unidad funcional del daño.
+
+Cada ataque define:
+
+su identidad
+
+su categoría
+
+su interacción con la subrama
+
+El ataque aporta una parte activa al daño base.
+
+ROL DE LA RAMA Y SUBRAMA
+
+La rama y subrama del Guerrero modifican el daño base.
+
+Esta modificación puede provenir de:
+
+pasivas desbloqueadas
+
+progresión estructural de la subrama
+
+La subrama es un elemento autoritativo en el cálculo del daño base.
+
+ROL DEL ARMA
+
+El arma NO define el daño base.
+
+El arma puede:
+
+habilitar ataques
+
+aportar modificadores posteriores
+
+influir en críticos y suerte crítica
+
+El arma no sustituye ni anula la identidad del Guerrero.
+
+INFLUENCIA DEL NIVEL
+
+El nivel del jugador influye en el daño base de dos formas:
+
+Por tramos o hitos de progresión
+
+Mediante desbloqueos estructurales
+
+El nivel NO escala el daño base de forma continua y directa.
+
+DETERMINISMO DEL DAÑO BASE
+
+El daño base es determinista.
+
+Un mismo ataque, en las mismas condiciones estructurales,
+produce el mismo daño base.
+
+La variabilidad se introduce únicamente en fases posteriores
+(críticos, modificadores, estados).
+
+CRÍTICOS Y SUERTE CRÍTICA
+
+Los críticos físicos existen.
+
+Los críticos y la suerte crítica funcionan como en Warframe:
+
+Son modificadores posteriores al daño base
+
+Están asociados principalmente al arma
+
+El daño base nunca incluye críticos.
+
+ESTADOS Y DAÑO
+
+Los estados (buffs/debuffs) NO modifican el daño base.
+
+Los estados solo afectan al daño final.
+
+El daño base se calcula antes de aplicar cualquier estado.
+
+CONTEXTO PvE / PvP
+
+El daño base es único y compartido.
+
+En contexto PvP:
+
+Se aplica un coeficiente global de ajuste al daño resultante
+
+En contexto PvE:
+
+No se aplica dicho coeficiente
+
+El daño base NO se redefine ni se duplica por modo de juego.
+
+AUTORIDAD DEL CÁLCULO
+
+El cálculo del daño base es responsabilidad exclusiva del CombatEngine.
+
+Ningún sistema externo puede redefinir el daño base.
+
+Los sistemas externos solo pueden aplicar modificadores posteriores
+según contratos específicos.
+
+ALCANCE DEL CONTRATO
+
+Este contrato afecta a los siguientes módulos:
+
+Combat
+
+Core
+
+XP (conceptual)
+
+RPGMenu (selección de ataques)
+
+Sistemas de estados
+
+Este contrato no autoriza:
+
+Balance numérico
+
+Ajustes visuales
+
+Cambios en estamina
+
+Redefiniciones PvP locales
+
+ESTADO DEL CONTRATO
+
+Estado: CANON CERRADO
+Implementación: NO incluida
+
+Este contrato habilita la implementación del daño base del Guerrero
+sin invención de reglas ni ambigüedades.
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.

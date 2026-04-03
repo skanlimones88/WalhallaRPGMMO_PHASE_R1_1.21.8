@@ -1,5 +1,12 @@
 name: WalhallaProfessions
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.professions.WalhallaProfessionsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+commands:
+  repair:
+    description: Repair item in main hand (costs WCRAFT)
+    usage: /repair [check]
+  prof:
+    description: Show profession XP
+    usage: /prof [player]

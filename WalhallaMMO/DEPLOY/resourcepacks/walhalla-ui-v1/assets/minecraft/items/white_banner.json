@@ -1,0 +1,24 @@
+{
+  "model": {
+    "type": "minecraft:range_dispatch",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "fallback": {
+      "type": "minecraft:special",
+      "base": "minecraft:item/template_banner",
+      "model": {
+        "type": "minecraft:banner",
+        "color": "white"
+      }
+    },
+    "entries": [
+      {
+        "threshold": 9104.0,
+        "model": {
+          "type": "minecraft:model",
+          "model": "walhalla:item/ui/guild"
+        }
+      }
+    ]
+  }
+}

@@ -9,8 +9,16 @@
 
   <artifactId>walhalla-skills</artifactId>
   <name>WalhallaSkills</name>
+  <packaging>jar</packaging>
 
   <dependencies>
+    <!-- triumph-gui: shaded with separate relocation (independent from WalhallaMenu) -->
+    <dependency>
+      <groupId>dev.triumphteam</groupId>
+      <artifactId>triumph-gui</artifactId>
+      <version>3.1.13</version>
+    </dependency>
+
     <dependency>
       <groupId>io.papermc.paper</groupId>
       <artifactId>paper-api</artifactId>
@@ -22,5 +30,52 @@
       <version>${project.version}</version>
       <scope>provided</scope>
     </dependency>
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-combat</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.xerial</groupId>
+      <artifactId>sqlite-jdbc</artifactId>
+      <version>3.47.1.0</version>
+      <scope>compile</scope>
+    </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals><goal>shade</goal></goals>
+            <configuration>
+              <artifactSet>
+                <includes>
+                  <include>dev.triumphteam:*</include>
+                  <include>org.xerial:sqlite-jdbc</include>
+                </includes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>org.sqlite</pattern>
+                  <shadedPattern>walhalla.mmo.skills.libs.sqlite</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>dev.triumphteam</pattern>
+                  <shadedPattern>walhalla.mmo.skills.libs.triumphteam</shadedPattern>
+                </relocation>
+              </relocations>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

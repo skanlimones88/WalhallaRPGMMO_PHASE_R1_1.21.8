@@ -11,17 +11,29 @@
   <name>WalhallaBosses</name>
 
   <dependencies>
-    
-      <dependency>
-        <groupId>io.papermc.paper</groupId>
-        <artifactId>paper-api</artifactId>
-        <scope>provided</scope>
-      </dependency>
-      <dependency>
-        <groupId>walhalla.mmo</groupId>
-        <artifactId>walhalla-core</artifactId>
-        <version>${project.version}</version>
-        <scope>provided</scope>
-      </dependency>
+    <dependency>
+      <groupId>io.papermc.paper</groupId>
+      <artifactId>paper-api</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-core</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <!-- Soft-deps for loot distribution -->
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-weapons</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-combat</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
   </dependencies>
 </project>

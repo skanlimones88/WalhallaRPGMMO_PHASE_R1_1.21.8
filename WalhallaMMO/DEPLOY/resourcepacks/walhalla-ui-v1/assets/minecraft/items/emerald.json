@@ -1,0 +1,27 @@
+{
+  "model": {
+    "type": "minecraft:range_dispatch",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "minecraft:item/emerald"
+    },
+    "entries": [
+      {
+        "threshold": 9105.0,
+        "model": {
+          "type": "minecraft:model",
+          "model": "walhalla:item/ui/party"
+        }
+      },
+      {
+        "threshold": 9114.0,
+        "model": {
+          "type": "minecraft:model",
+          "model": "walhalla:item/ui/claim"
+        }
+      }
+    ]
+  }
+}

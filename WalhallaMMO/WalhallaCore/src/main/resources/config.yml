@@ -19,3 +19,33 @@ xp:
   points:
     rpg:
       perGlobalLevel: 1
+
+integration:
+  debug:
+    mob-kill: false
+
+integrations:
+  placeholders:
+    enabled: true
+  betonquest:
+    enabled: true
+    debug-log: false
+    # Commands executed as console on WalhallaMobKillEvent.
+    # Tokens: %player% %player_uuid% %mob_type% %weapon_key% %branch% %zone_id% %zone_name% %zone_type% %branch_xp% %wcoin% %world%
+    mob-kill-commands:
+      - "q event %player% walhalla_core.mob_kill"
+    # Commands executed as console on QuestProgressEvent.
+    # Tokens: %player% %player_uuid% %type% %target% %amount%
+    quest-progress-commands:
+      - "q event %player% walhalla_core.quest_progress"
+  citizens:
+    enabled: true
+    auto-bootstrap-on-enable: true
+    auto-bootstrap-delay-ticks: 80
+    skip-if-citizens-has-npcs: true
+    bootstrap-world: "world"
+    # Executed by /walhalla citizenssetup and optionally on startup if auto-bootstrap-on-enable=true.
+    # Tokens: %player% %player_uuid% %world% %x% %y% %z% %yaw% %pitch%
+    bootstrap-commands:
+      - "npc create WalhallaGuide --type player --at %x%:%y%:%z%:%world%"
+      - "citizens save"

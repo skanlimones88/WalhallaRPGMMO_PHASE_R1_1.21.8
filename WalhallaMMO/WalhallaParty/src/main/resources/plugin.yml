@@ -1,5 +1,5 @@
 name: WalhallaParty
-version: 1.5.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.party.WalhallaPartyPlugin
 api-version: "1.21"
 depend: [WalhallaCore]

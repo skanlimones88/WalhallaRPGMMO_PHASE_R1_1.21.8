@@ -1,0 +1,76 @@
+shop:
+  require-herbalist-branch: true
+
+buy-materials:
+  NETHER_WART: 8
+  GLASS_BOTTLE: 3
+  REDSTONE: 10
+  GLOWSTONE_DUST: 10
+  FERMENTED_SPIDER_EYE: 12
+  MAGMA_CREAM: 16
+  GHAST_TEAR: 18
+  BLAZE_POWDER: 12
+  SPIDER_EYE: 8
+  SUGAR: 5
+
+sell-materials:
+  NETHER_WART: 3
+  REDSTONE: 4
+  GLOWSTONE_DUST: 4
+  FERMENTED_SPIDER_EYE: 5
+  MAGMA_CREAM: 7
+  GHAST_TEAR: 8
+  BLAZE_POWDER: 5
+  SPIDER_EYE: 3
+  SUGAR: 2
+  DANDELION: 1
+  POPPY: 1
+  BLUE_ORCHID: 2
+  ALLIUM: 2
+  AZURE_BLUET: 2
+  OXEYE_DAISY: 2
+  CORNFLOWER: 2
+  LILY_OF_THE_VALLEY: 3
+  WITHER_ROSE: 10
+  CACTUS: 2
+  BROWN_MUSHROOM: 2
+  RED_MUSHROOM: 2
+  SWEET_BERRIES: 2
+  GLOW_BERRIES: 3
+
+potions:
+  healing_draught:
+    material: POTION
+    name: "&c&lPoción de Curación"
+    price: 50
+    base-potion-type: HEALING
+    description:
+      - "&7Recupera vida al instante."
+      - "&7Preparada para expediciones y combate."
+
+  regeneration_tonic:
+    material: POTION
+    name: "&d&lTónico de Regeneración"
+    price: 85
+    base-potion-type: REGENERATION
+    description:
+      - "&7Regenera salud durante un tiempo."
+      - "&7Ideal para exploración prolongada."
+
+  swiftness_elixir:
+    material: POTION
+    name: "&b&lElixir de Celeridad"
+    price: 70
+    base-potion-type: SWIFTNESS
+    description:
+      - "&7Aumenta tu velocidad de movimiento."
+      - "&7Útil para escapar o rotar rápido."
+
+  night_vision_brew:
+    material: POTION
+    name: "&9&lInfusión de Visión Nocturna"
+    price: 65
+    base-potion-type: NIGHT_VISION
+    description:
+      - "&7Mejora la visión en cuevas y de noche."
+      - "&7Muy útil para rutas de recolección."

@@ -1,0 +1,194 @@
+# CANON CERRADO — DON_HIERBAS
+
+Proyecto: WalhallaRPGMMO / ValhallaCraft
+Estado: PRE-FASE L
+
+Este documento cierra de forma canónica, explícita y sin ambigüedades la rama de oficio DON_HIERBAS. No contiene implementación, números finales ni diseño de FASE L. Su función es definir comportamiento, límites y contratos funcionales.
+
+---
+
+## 1. Naturaleza de la rama
+
+* DON_HIERBAS es una rama de OFICIO.
+* Forma parte del pool global de 9 ramas existentes:
+
+  * 4 ramas de combate
+  * 5 ramas de oficios
+* El jugador debe elegir exactamente 4 de esas 9 ramas.
+* DON_HIERBAS puede ser seleccionada como una de las 4 ramas iniciales.
+
+---
+
+## 2. Kit e ítems asociados
+
+### 2.1 Ítems válidos
+
+* TIJERAS
+
+  * Herramienta de profesión.
+  * Asociadas a la obtención de XP de DON_HIERBAS.
+  * No es arma.
+  * No interactúa con WeaponSystem.
+
+* PERLA DE ENDER
+
+  * Ítem de activación del Escáner Natural.
+  * Condición: basta con tenerla seleccionada en la mano (hotbar).
+  * No tiene posición fija en el hotbar.
+  * No consume stamina.
+  * No consume magia.
+  * No tiene duración, cooldown ni temporizador.
+
+### 2.2 Ítems excluidos
+
+* CUBO
+
+  * No forma parte del kit ni del diseño de DON_HIERBAS.
+
+---
+
+## 3. Escáner Natural — definición funcional
+
+### 3.1 Activación
+
+* El Escáner Natural está siempre activo mientras la Perla de Ender esté seleccionada.
+* No requiere input adicional.
+
+### 3.2 Modelo de detección
+
+* Cono de visión frontal.
+* Alcance:
+
+  * Nivel base: 20 bloques (modo ligero).
+  * Escala con el nivel de la rama.
+* Alcance máximo limitado por el renderizado del cliente.
+
+### 3.3 Frecuencia
+
+* Actualización en tiempo real.
+
+### 3.4 Presentación
+
+* No obstruye la pantalla.
+* Estilo limpio, minimalista, AAA.
+* El tamaño del texto refleja la distancia:
+
+  * Muy pequeño = lejos.
+  * A ~2 bloques = completamente legible.
+
+---
+
+## 4. Información detectada
+
+### 4.1 Nivel base
+
+* Entidades / mobs / jugadores:
+
+  * Nombre real.
+  * Nivel.
+
+* Ítems:
+
+  * Nombre.
+  * Rareza.
+
+### 4.2 Rareza vs Calidad
+
+* Rareza = Tier del objeto (T1–T8).
+* Calidad ≠ rareza.
+* La calidad se determina al recolectar el ítem.
+* La calidad depende del nivel de la rama y sistemas de suerte canónicos.
+* El Escáner Natural base solo muestra rareza, nunca calidad.
+
+---
+
+## 5. Jugadores, invisibilidad y jerarquía
+
+* DON_HIERBAS detecta jugadores siempre, incluso en zonas seguras.
+* Respeta invisibilidad y ocultación por defecto.
+
+### 5.1 Regla de jerarquía por nivel
+
+* Si DON_HIERBAS está maxeado:
+
+  * No puede detectar jugadores con PESCADOR maxeado o ASESINO maxeado cuando usan invisibilidad.
+* En cualquier otro caso:
+
+  * Gana el jugador con mayor nivel de rama.
+* Cuando hay detección:
+
+  * Siempre se muestra el nombre real.
+
+---
+
+## 6. Visibilidad de la información
+
+* La información del Escáner Natural es visible solo para el jugador que tiene la Perla de Ender en la mano.
+* No se comparte con grupo.
+* No se comparte con gremio.
+* No es pública.
+
+---
+
+## 7. Acciones activas y combate
+
+* DON_HIERBAS no tiene acciones activas de combate.
+* No dispone de Primary, Secondary ni Special.
+* El Escáner Natural es una habilidad pasiva utilitaria, no un ataque.
+
+Esta es una decisión canónica explícita.
+
+---
+
+## 8. Progresión de la rama
+
+* La rama dispone de pasivas y activas internas que mejoran:
+
+  * Alcance del Escáner Natural.
+  * Profundidad y calidad de la información detectada.
+* No se definen aquí números, nodos ni costes.
+* La definición detallada queda reservada para FASE L.
+
+---
+
+## 9. Obtención de XP — DON_HIERBAS
+
+### 9.1 XP por recolección (definido y cerrado)
+
+* DON_HIERBAS obtiene XP cuando rompe hierbas usando TIJERAS.
+* Aplica a:
+
+  * Plantas vanilla.
+  * Recursos custom.
+* El evento canónico es la rotura del bloque/planta.
+* No depende de:
+
+  * Recoger ítems del suelo.
+  * Crafting.
+  * Acciones pasivas.
+
+### 9.2 XP por crafteo (existente pero no definido en este documento)
+
+* DON_HIERBAS también obtiene XP mediante acciones de crafteo propias del oficio.
+* Este documento NO define:
+
+  * Qué recetas existen.
+  * Qué sistemas de crafteo aplican.
+  * Qué eventos exactos disparan XP de crafteo.
+* La obtención de XP por crafteo queda reconocida como canónica,
+  pero su definición técnica y de diseño se reserva explícitamente para FASE L.
+
+Regla general de profesiones (aplica a ambas fuentes):
+
+* La progresión es solo por acción directa.
+* Nunca pasiva.
+
+---
+
+## 10. Estado del documento
+
+* Documento canónico cerrado.
+* Sin código.
+* Sin YML.
+* Sin implementación.
+* Válido como referencia oficial previa a FASE L.

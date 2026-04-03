@@ -1,0 +1,70 @@
+CONTRACT_INTEGRATION_BUS_MOB_KILL_v1
+====================================
+
+Purpose
+-------
+Define the canonical cross-module kill event used to interconnect Combat, Quests,
+Events, Zones, Party, Economy, and Visual systems.
+
+Authoritative Types
+-------------------
+- Event: walhalla.mmo.core.api.events.WalhallaMobKillEvent
+- Bus:   walhalla.mmo.core.integration.IntegrationBus
+
+Emission Rules
+--------------
+1. Event is emitted from WalhallaCombat when a PLAYER kills a NON-PLAYER LivingEntity.
+2. Event is fired synchronously on the main thread through Bukkit PluginManager.
+3. Event is mutable and cancellable before rewards are applied to killer.
+4. Reward application happens after event dispatch returns.
+
+Payload Contract
+----------------
+Required:
+- killer (Player)
+- victim (LivingEntity)
+- victimType (EntityType)
+- deathLocation (Location)
+- weaponKey (String, nullable)
+- branch (Branch, nullable)
+- branchXpReward (long, >= 0)
+- wcoinReward (long, >= 0)
+
+Optional context (resolved by listeners):
+- zoneId (String, nullable)
+- zoneName (String, nullable)
+- zoneType (String, nullable)
+
+Listener Responsibilities
+-------------------------
+- Zones listener:
+  - resolve zone by deathLocation
+  - set zone context
+  - apply zone-based reward multipliers (BLACK bonus)
+
+- Quests listener:
+  - convert event to ObjectiveType.KILL_MOB progress
+
+- Daily listener:
+  - convert event to DailyObjectiveType.KILL_MOBS progress
+
+- Party listener:
+  - grant nearby party-share XP based on final event reward
+
+- Visuals listener:
+  - present event outcome to players (actionbar/particles/sounds)
+
+- Core debug listener (optional):
+  - trace full payload for integration verification
+
+Priority Guidance
+-----------------
+- Context/mutators: HIGH
+- Side-effect systems: MONITOR
+- Visual-only systems: MONITOR
+
+Safety Rules
+------------
+- Event listeners MUST NOT block or run database operations on main thread.
+- Reward values must remain non-negative.
+- Consumers should tolerate null branch/weapon/zone context.

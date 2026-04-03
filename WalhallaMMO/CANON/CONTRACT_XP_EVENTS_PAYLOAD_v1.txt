@@ -1,0 +1,294 @@
+CONTRACT_XP_EVENTS_PAYLOAD_v1
+
+PROPÓSITO DEL CONTRATO
+
+Este contrato define la forma canónica (payload), semántica y condiciones de validez
+de los eventos que pueden inyectar XP en WalhallaMMO.
+
+Su objetivo es:
+
+Unificar el formato de eventos de XP entre combate físico, magia y profesiones.
+
+Garantizar que la XP se conceda únicamente en condiciones válidas.
+
+Evitar dependencias rígidas a ramas, armas o profesiones concretas.
+
+Permitir la extensión futura del sistema sin refactors estructurales.
+
+Este contrato no define valores numéricos ni balance.
+Define únicamente estructura, significado y reglas de uso.
+
+PRINCIPIOS GENERALES
+
+La XP se concede exclusivamente en respuesta a eventos.
+
+No existe XP por intención, intento fallido o presencia pasiva.
+
+Un evento de XP representa una acción ejecutada con efecto válido.
+
+El sistema de XP es agnóstico de ramas, roles y profesiones concretas.
+
+INTERFAZ CANÓNICA DE EVENTO DE XP
+
+Todo evento que pueda inyectar XP debe cumplir el siguiente contrato lógico mínimo:
+
+Campos obligatorios conceptuales:
+
+actorId
+Identificador del jugador que ejecuta la acción.
+
+timestamp
+Momento en que la acción válida ocurrió.
+
+sourceType
+Origen de la acción. Valores canónicos:
+
+COMBAT
+
+MAGIC
+
+PROFESSION
+
+actionId
+Identificador lógico de la acción ejecutada
+(ataque, hechizo, acción de oficio, etc.).
+
+success
+Indica si la acción se ejecutó correctamente y tuvo efecto válido.
+Solo eventos con success = true pueden generar XP.
+
+CAMPOS CONTEXTUALES OPCIONALES
+
+Los siguientes campos pueden existir según el origen del evento:
+
+weaponType
+Tipo de arma o herramienta utilizada.
+
+elementType
+Elemento asociado a la acción (si aplica).
+
+subBranchId
+Subrama relacionada con la acción.
+
+targetType
+Tipo de objetivo afectado (entidad, bloque, área, ninguno).
+
+context
+Contexto de ejecución:
+
+PVE
+
+PVP
+
+participationData
+Información adicional para reparto cooperativo (equipos, contribución).
+
+La ausencia de estos campos no invalida el evento si no son relevantes.
+
+SEMÁNTICA DE SUCCESS
+
+success = true indica que:
+
+La acción se ejecutó correctamente
+
+El sistema aplicó al menos un efecto válido
+
+success = false indica:
+
+Bloqueo por recursos (estamina, mana)
+
+Fallo de validación
+
+Cancelación previa a ejecución
+
+Eventos con success = false:
+
+NO generan XP
+
+NO participan en anti-grind
+
+NO disparan XP mínima
+
+EVENTOS DE COMBATE FÍSICO
+
+Un evento de combate físico válido:
+
+Representa un ataque ejecutado con impacto efectivo
+
+El evento puede generar:
+
+XP de afinidad de arma
+
+XP de rama, subrama o perfil según reglas de XP
+
+Eventos de ataque fallido, bloqueado o sin impacto:
+
+No deben marcarse como success = true
+
+No generan XP
+
+Este contrato es compatible con:
+
+Guerrero
+
+Cazador
+
+Tanque
+
+Futuras ramas físicas
+
+EVENTOS DE MAGIA
+
+Un evento de magia válido:
+
+Representa un hechizo ejecutado correctamente
+
+El evento debe diferenciar explícitamente:
+
+Intento de ejecución
+
+Ejecución exitosa
+
+Regla canónica:
+
+Solo eventos de ejecución exitosa (success = true) pueden generar XP.
+
+Eventos mágicos pueden generar:
+
+XP mínima garantizada de subrama
+
+XP de afinidad elemental
+
+XP adicional si afectan entidades o causan muerte
+
+EVENTOS DE PROFESIÓN
+
+Un evento de profesión válido:
+
+Representa una acción de oficio ejecutada correctamente
+
+No requiere daño ni combate para ser válido
+
+Puede generar:
+
+XP de profesión
+
+XP de perfil si aplica
+
+Las profesiones no requieren reglas especiales en el payload;
+se integran mediante sourceType = PROFESSION.
+
+EVENTOS DE MUERTE
+
+La muerte de una entidad es un evento independiente.
+
+Puede generar XP adicional separada de la acción previa.
+
+La XP por muerte:
+
+Se reparte entre participantes válidos
+
+No se asigna únicamente al último golpe
+
+El reparto sigue un modelo cooperativo.
+
+El evento de muerte debe referenciar:
+
+actor(es) participantes
+
+contexto (PVE / PVP)
+
+ANTI-GRIND (BURST XP)
+
+El sistema de XP puede aplicar reglas de anti-grind
+basadas en ventanas temporales y repetición.
+
+La ventana temporal canónica es de 3 segundos.
+
+Las reglas de anti-grind:
+
+Aplican en PVE
+
+NO aplican en PVP
+
+NO aplican en bosses
+
+El anti-grind se evalúa únicamente sobre eventos con success = true.
+
+XP EN PVP
+
+En PVP se utiliza el mismo modelo de eventos que en PVE.
+
+El payload no cambia por contexto.
+
+Adicionalmente, el sistema puede conceder:
+
+XP de facción
+
+XP de clan
+
+Las reglas de facciones y clanes:
+
+No se definen en este contrato
+
+No afectan la validez del evento base
+
+EXTENSIBILIDAD FUTURA
+
+Este contrato está diseñado para soportar:
+
+Nuevas ramas de combate
+
+Nuevas profesiones
+
+Nuevos tipos de acciones
+
+Nuevos sistemas sociales
+
+Sin requerir cambios en:
+
+La estructura base del payload
+
+Las reglas fundamentales de validación
+
+ALCANCE DEL CONTRATO
+
+Este contrato afecta a:
+
+Core
+
+XP
+
+Combat
+
+Spells
+
+Profesiones
+
+Sistemas sociales (conceptual)
+
+Este contrato no autoriza:
+
+Balance numérico
+
+Fórmulas de XP
+
+Implementación técnica concreta
+
+Definición de ramas o profesiones
+
+ESTADO DEL CONTRATO
+
+Estado: CANON CERRADO
+Implementación: NO incluida
+
+Este contrato define la forma y semántica de los eventos de XP
+y habilita la integración del sistema de progresión
+sin contradicciones ni refactors futuros.
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.

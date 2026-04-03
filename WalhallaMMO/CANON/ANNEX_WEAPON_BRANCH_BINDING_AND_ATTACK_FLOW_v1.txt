@@ -1,0 +1,207 @@
+ANNEX_WEAPON_BRANCH_BINDING_AND_ATTACK_FLOW_v1.txt
+
+ANEXO CANÓNICO — ASIGNACIÓN DE RAMA POR HERRAMIENTA
+Y FLUJO DE ATAQUES EN RPG MENU
+
+VERSIÓN: v1
+ESTADO: ACTIVO
+FASE: L
+ÁMBITO: RPG MENU / COMBATE
+PROYECTO: WalhallaRPGMMO / ValhallaCraft
+
+--------------------------------------------------
+1. OBJETIVO DEL ANEXO
+--------------------------------------------------
+
+Definir de forma explícita y canónica cómo deben
+funcionar los ataques físicos en el RPG Menu cuando
+una herramienta puede pertenecer a más de una rama.
+
+Este anexo NO introduce nuevas mecánicas.
+Formaliza comportamiento ya implícito en el canon
+para evitar interpretaciones incorrectas en UI.
+
+--------------------------------------------------
+2. PRINCIPIOS GENERALES (OBLIGATORIOS)
+--------------------------------------------------
+
+- El RPG Menu NO ejecuta combate
+- El RPG Menu NO equipa armas
+- El RPG Menu NO equipa ataques de oficio manualmente
+- El RPG Menu solo configura identidad RPG
+
+Los ataques físicos:
+- NO se equipan individualmente en ramas de oficio
+- Se derivan automáticamente de:
+  • La herramienta
+  • La rama asignada a dicha herramienta
+
+--------------------------------------------------
+3. RAMAS Y HERRAMIENTAS AFECTADAS
+--------------------------------------------------
+
+3.1 RAMAS CON HERRAMIENTA REASIGNABLE
+
+LEÑADOR
+- Herramienta: Hacha
+- La hacha puede pertenecer a:
+  • Leñador
+  • Guerrero
+
+HERRERO
+- Herramienta: Mazo / Martillo
+- El mazo puede pertenecer a:
+  • Herrero
+  • Guerrero
+
+3.2 RAMAS SIN REASIGNACIÓN
+
+MINERO
+- Herramienta: Pico
+- El pico es exclusivo de Minero
+- No puede pertenecer a ninguna otra rama
+- No existe selector ni reasignación
+
+GUERRERO
+- Usa armas bélicas propias
+- No depende de herramientas de oficio
+
+--------------------------------------------------
+4. DETECCIÓN DE HERRAMIENTAS (REGLA CLAVE)
+--------------------------------------------------
+
+La asignación de rama por herramienta se realiza
+sobre herramientas que el jugador POSEE:
+
+- En el inventario
+- O en la hotbar
+
+NO es necesario:
+- Tener la herramienta equipada
+- Tenerla en la mano principal
+
+El RPG Menu solo inspecciona el inventario.
+No mueve, equipa ni modifica objetos.
+
+--------------------------------------------------
+5. COMPORTAMIENTO DEL RPG MENU — ATAQUES
+--------------------------------------------------
+
+5.1 MINERO
+
+- Los ataques de Minero se muestran
+- Son informativos
+- No son interactivos
+- No se pueden equipar
+- Tooltip recomendado:
+  “Ataques derivados del pico (rama Minero)”
+
+5.2 GUERRERO
+
+- Ataques equipables explícitamente
+- Comportamiento actual se mantiene
+
+5.3 LEÑADOR / HERRERO
+
+- NO se muestran ataques equipables
+- En su lugar, se muestra gestión de herramientas
+
+--------------------------------------------------
+6. FLUJO UI — SELECCIÓN DE HERRAMIENTA
+--------------------------------------------------
+
+Ubicación:
+RPG Menu → Ataques → Leñador / Herrero
+
+Si el jugador posee herramientas reasignables:
+- Se listan todas las herramientas válidas detectadas
+  en inventario/hotbar
+
+Ejemplo:
+- Hacha de hierro
+- Hacha de diamante
+- Mazo reforzado
+
+Cada herramienta es seleccionable.
+
+--------------------------------------------------
+7. FLUJO UI — ASIGNACIÓN DE RAMA
+--------------------------------------------------
+
+Al seleccionar una herramienta:
+
+Título del menú:
+“Asignar Rama — <Herramienta>”
+
+Opciones visibles según herramienta:
+
+Hacha:
+- Leñador
+- Guerrero
+
+Mazo / Martillo:
+- Herrero
+- Guerrero
+
+La rama activa:
+- Se resalta visualmente
+- Puede cambiarse en cualquier momento
+
+--------------------------------------------------
+8. EFECTOS DE LA ASIGNACIÓN
+--------------------------------------------------
+
+Cambiar la rama de una herramienta implica:
+
+- Cambio del set de ataques activos
+- Cambio de la XP obtenida
+- Cambio de sinergias de pasivas
+- Cambio de efectos derivados en combate
+
+No implica:
+- Crafting
+- Costes
+- Cooldowns
+- Simulación de sistemas inexistentes
+
+--------------------------------------------------
+9. PERSISTENCIA
+--------------------------------------------------
+
+- La asignación rama ↔ herramienta es persistente
+- Se guarda por instancia de objeto
+- Dos herramientas iguales pueden tener ramas distintas
+- El jugador puede revertir la asignación libremente
+
+--------------------------------------------------
+10. RELACIÓN CON CORE
+--------------------------------------------------
+
+El RPG Menu:
+- Solicita la asignación
+- El Core valida y aplica
+- El Core decide los ataques activos
+
+El RPG Menu no fuerza estados inválidos.
+
+--------------------------------------------------
+11. CIERRE CANÓNICO
+--------------------------------------------------
+
+Este anexo:
+
+- No redefine ramas
+- No redefine armas
+- No introduce sistemas nuevos
+- Cierra un vacío de interpretación en FASE L
+
+Su cumplimiento es obligatorio para considerar
+el RPG Menu funcionalmente cerrado a nivel gameplay.
+
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.

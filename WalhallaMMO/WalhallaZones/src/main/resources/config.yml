@@ -1,1 +1,85 @@
-# Config
+# Integration tuning
+integration:
+  mob-kill:
+    black-zone-reward-multiplier: 1.5
+  worldguard:
+    enabled: true
+    # Optional explicit mapping: <region-id>: <SAFE|CONTESTED|DANGEROUS|BLACK>
+    region-zone-overrides:
+      walhalla_safe: SAFE
+      walhalla_contested: CONTESTED
+      walhalla_dangerous: DANGEROUS
+      walhalla_black: BLACK
+
+# Dynamic elite encounters by zone.
+# These mobs are marked with elite metadata/tags so other modules can react
+# (key drops, quest objectives, daily goals, etc.).
+encounters:
+  enabled: true
+  tick-interval-ticks: 160
+  max-spawns-per-tick: 2
+  max-active-global: 36
+  encounter-lifetime-seconds: 300
+  announce-spawns: true
+  show-spawn-effects: true
+
+  zone-types:
+    contested:
+      enabled: true
+      spawn-chance-per-tick: 0.12
+      max-active-per-player: 2
+      max-active-zone: 12
+      min-distance: 12
+      max-distance: 28
+      health-multiplier: 1.9
+      damage-multiplier: 1.2
+      level-min: 15
+      level-max: 25
+      mob-pool:
+        ZOMBIE: 5
+        SKELETON: 4
+        SPIDER: 3
+        HUSK: 2
+
+    dangerous:
+      enabled: true
+      spawn-chance-per-tick: 0.15
+      max-active-per-player: 3
+      max-active-zone: 14
+      min-distance: 14
+      max-distance: 30
+      health-multiplier: 2.5
+      damage-multiplier: 1.45
+      level-min: 28
+      level-max: 40
+      mob-pool:
+        WITHER_SKELETON: 4
+        VINDICATOR: 3
+        PILLAGER: 4
+        CAVE_SPIDER: 3
+
+    black:
+      enabled: true
+      spawn-chance-per-tick: 0.2
+      max-active-per-player: 4
+      max-active-zone: 16
+      min-distance: 16
+      max-distance: 34
+      health-multiplier: 3.2
+      damage-multiplier: 1.7
+      level-min: 45
+      level-max: 65
+      mob-pool:
+        WITHER_SKELETON: 5
+        BLAZE: 4
+        EVOKER: 2
+        VINDICATOR: 3
+
+
+world-defaults:
+  # Overworld outside all configured cities resolves to DANGEROUS.
+  extra-black-worlds: []
+
+
+# Optional managed player spawn. Set with /whzones spawn set
+player-spawn: {}

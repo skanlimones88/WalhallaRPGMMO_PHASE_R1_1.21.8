@@ -1,0 +1,80 @@
+ANNEX — MARKET & TRADE IMPLEMENTATION (ITERATION G.6)
+WalhallaMMO / ValhallaCraft
+
+STATUS: CANONICAL ANEXO (NO GAMEPLAY CHANGE)
+
+1. PURPOSE
+This annex documents the technical implementation and alignment of:
+- WalhallaMarket (Auction House system)
+- WalhallaTrade (Direct Player-to-Player Trade system)
+
+It does NOT introduce new gameplay rules.
+It only reflects the current canonical implementation state.
+
+2. SYSTEM SEPARATION (CANON CONFIRMED)
+
+2.1 WalhallaMarket
+Role:
+- Auction House (Albion-like concept)
+
+Responsibilities:
+- Public listings
+- Asynchronous purchases
+- Escrow-based transactions
+- Light configurable fees (economy sinks)
+
+Restrictions:
+- NO direct player-to-player trade
+- NO economy authority
+- NO currency definition
+
+Economic Authority:
+- WalhallaCore via CoreAPI.processEconomyRequest(...)
+
+2.2 WalhallaTrade
+Role:
+- Direct Player-to-Player Trade (Warframe-like concept)
+
+Responsibilities:
+- Trade invitation
+- Double confirmation UI
+- Item and currency exchange
+
+Characteristics:
+- Near-zero or zero fees
+- Social, synchronous interaction
+- No listing or auction features
+
+Economic Authority:
+- WalhallaCore via CoreAPI.processEconomyRequest(...)
+
+3. CORE AUTHORITY MODEL
+
+All economic mutations (withdraw, deposit, transfer):
+- MUST be validated and executed by WalhallaCore
+- Plugins act strictly as requesters
+
+No plugin may:
+- Mutate balances directly
+- Define currencies
+- Bypass Core validation
+
+4. CONTRACT STATUS UPDATE
+
+CONTRACT_MARKET_TRADING_v1:
+- Status updated from: BLOCKED (Economy)
+- To: ACTIVE (Implemented)
+
+Reason:
+- Economy and Core alignment completed in Iteration G
+- Market and Trade responsibilities separated
+
+5. IMPLEMENTATION TRACEABILITY
+
+Iteration:
+- ITERATION G.4: WalhallaMarket realignment
+- ITERATION G.5: WalhallaTrade creation
+- ITERATION G.6: Canonical documentation alignment
+
+This annex ensures long-term traceability between:
+Canon ↔ Code ↔ Compilation state

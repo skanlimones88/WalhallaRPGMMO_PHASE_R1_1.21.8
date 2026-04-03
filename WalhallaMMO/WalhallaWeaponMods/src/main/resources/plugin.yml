@@ -1,5 +1,17 @@
 name: WalhallaWeaponMods
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.weaponmods.WalhallaWeaponModsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WalhallaWeapons, WalhallaSpells, WalhallaCombat]
+
+commands:
+  weaponmod:
+    description: Weapon modification system
+    usage: /weaponmod <list|info|inspect|give>
+    aliases: [wmod, mod]
+    permission: walhalla.weaponmods.use
+
+permissions:
+  walhalla.weaponmods.use:
+    default: true

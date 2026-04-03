@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/white_banner"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 9104
+      },
+      "model": "walhalla:item/ui/guild"
+    }
+  ]
+}

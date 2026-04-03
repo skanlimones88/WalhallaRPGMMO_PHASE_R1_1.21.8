@@ -1,6 +1,17 @@
 name: WalhallaSpells
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.spells.WalhallaSpellsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
 softdepend: [WalhallaCombat]
+
+commands:
+  spell:
+    description: View and use spells
+    usage: /spell [list <school>|info <id>|mana|give <id> [player]]
+    aliases: [spells, magic]
+    permission: walhalla.spells.use
+
+permissions:
+  walhalla.spells.use:
+    default: true

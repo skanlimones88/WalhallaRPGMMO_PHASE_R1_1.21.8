@@ -1,15 +1,13 @@
 name: WalhallaCore
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.core.ValhallaCorePlugin
 api-version: "1.21"
+softdepend: [PlaceholderAPI, BetonQuest, Citizens, WalhallaZones, WalhallaParty, WalhallaEvents]
 commands:
   walhalla:
     description: "Walhalla admin commands (OP only)"
     usage: "/walhalla"
     permission: walhalla.admin
-  daily:
-    description: "Claim daily rewards"
-    usage: "/daily [status]"
 permissions:
   walhalla.admin:
     description: "Walhalla admin permission"

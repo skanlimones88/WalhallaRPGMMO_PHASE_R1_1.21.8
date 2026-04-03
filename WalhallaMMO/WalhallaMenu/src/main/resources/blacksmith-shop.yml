@@ -1,0 +1,130 @@
+shop:
+  require-warrior-branch: true
+  allowed-weapon-keys:
+    - SWORD
+    - AXE
+    - HAMMER
+
+buy-prices:
+  iron_longsword: 120
+  steel_blade: 260
+  crimson_edge: 520
+  soul_reaper: 980
+  valkyrie_fang: 1800
+
+  iron_hatchet: 140
+  war_cleaver: 290
+  executioner_axe: 560
+  berserker_cleaver: 1040
+  ragnarok_axe: 1900
+
+  stone_maul: 160
+  iron_warhammer: 320
+  stonecrusher: 620
+  guardian_bulwark: 1120
+  mjolnir: 2200
+
+sell:
+  custom-weapon-multiplier: 0.45
+  material-values:
+    ROTTEN_FLESH: 1
+    BONE: 2
+    STRING: 2
+    SPIDER_EYE: 2
+    FEATHER: 1
+    LEATHER: 2
+    FLINT: 1
+    GUNPOWDER: 3
+    ARROW: 1
+    COPPER_INGOT: 2
+    IRON_INGOT: 5
+    GOLD_INGOT: 6
+    SHIELD: 8
+
+    WOODEN_SWORD: 2
+    STONE_SWORD: 3
+    GOLDEN_SWORD: 4
+    IRON_SWORD: 10
+    DIAMOND_SWORD: 22
+    NETHERITE_SWORD: 40
+
+    WOODEN_AXE: 2
+    STONE_AXE: 3
+    GOLDEN_AXE: 4
+    IRON_AXE: 10
+    DIAMOND_AXE: 22
+    NETHERITE_AXE: 40
+    MACE: 24
+
+    BOW: 8
+    CROSSBOW: 12
+
+    LEATHER_HELMET: 3
+    LEATHER_CHESTPLATE: 5
+    LEATHER_LEGGINGS: 4
+    LEATHER_BOOTS: 3
+
+    CHAINMAIL_HELMET: 6
+    CHAINMAIL_CHESTPLATE: 10
+    CHAINMAIL_LEGGINGS: 8
+    CHAINMAIL_BOOTS: 6
+
+    IRON_HELMET: 8
+    IRON_CHESTPLATE: 14
+    IRON_LEGGINGS: 12
+    IRON_BOOTS: 8
+
+    GOLDEN_HELMET: 8
+    GOLDEN_CHESTPLATE: 14
+    GOLDEN_LEGGINGS: 12
+    GOLDEN_BOOTS: 8
+
+    DIAMOND_HELMET: 18
+    DIAMOND_CHESTPLATE: 28
+    DIAMOND_LEGGINGS: 24
+    DIAMOND_BOOTS: 18
+
+    NETHERITE_HELMET: 36
+    NETHERITE_CHESTPLATE: 52
+    NETHERITE_LEGGINGS: 44
+    NETHERITE_BOOTS: 36
+
+repair:
+  enabled: true
+  minimum-cost: 1
+
+  # Modelo B: calidad/tier + desgaste real del objeto.
+  # Las bases custom usan la tier real de WalhallaWeapons.
+  custom-tier-bases:
+    COMMON: 18
+    UNCOMMON: 38
+    RARE: 78
+    EPIC: 150
+    LEGENDARY: 280
+
+  # Bases para equipo vanilla y otros reparables.
+  vanilla-quality-bases:
+    WOODEN: 4
+    LEATHER: 4
+    STONE: 7
+    GOLDEN: 6
+    CHAINMAIL: 8
+    IRON: 14
+    DIAMOND: 28
+    NETHERITE: 48
+    BOW: 10
+    CROSSBOW: 14
+    SHIELD: 12
+    MACE: 34
+    TRIDENT: 30
+
+  # Ajuste por tipo de pieza para que reparar un peto no cueste como unas botas.
+  category-multipliers:
+    HELMET: 0.85
+    CHESTPLATE: 1.35
+    LEGGINGS: 1.15
+    BOOTS: 0.85
+    WEAPON: 1.00
+    RANGED: 1.00
+    OFFHAND: 0.95
+    TOOL: 1.00

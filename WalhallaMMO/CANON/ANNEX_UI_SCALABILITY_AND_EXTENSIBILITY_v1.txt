@@ -1,0 +1,214 @@
+ANNEX_UI_SCALABILITY_AND_EXTENSIBILITY_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Anexo canónico (UI / Escalabilidad y Extensibilidad)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad:
+- CONTRACT_RPG_MENU_ARCHITECTURE_v1
+- ANNEX_RPG_MENU_NAVIGATION_FLOW_v1
+- ANNEX_WEAPON_PROGRESSION_UI_MODEL_v1
+- ANNEX_CRAFTING_TREE_UI_MODEL_v1
+- ANNEX_WEAPON_CONFIGURATION_UI_MODEL_v1
+
+==================================================
+1. PROPÓSITO DEL ANEXO
+==================================================
+
+Este anexo define las reglas canónicas que garantizan que
+la interfaz de usuario del proyecto WalhallaMMO pueda escalar
+y extenderse en el tiempo sin necesidad de rediseños estructurales.
+
+Su objetivo es evitar:
+- menús saturados
+- duplicación de secciones
+- refactorizaciones forzadas
+- deuda técnica en UI
+- incoherencias canónicas futuras
+
+Este documento NO define implementación técnica ni diseño visual.
+
+==================================================
+2. PRINCIPIO FUNDAMENTAL
+==================================================
+
+La UI debe poder crecer de forma incremental,
+sin romper la jerarquía existente ni modificar contratos previos.
+
+Cualquier extensión futura debe:
+- encajar en la arquitectura actual
+- respetar las secciones existentes
+- no introducir nuevas autoridades UI sin contrato previo
+
+==================================================
+3. ESCALABILIDAD HORIZONTAL
+==================================================
+
+3.1 Definición
+
+Escalabilidad horizontal es la capacidad de añadir
+nuevos contenidos dentro de una sección existente
+sin crear nuevas secciones raíz.
+
+--------------------------------------------------
+
+3.2 Casos soportados
+
+La UI debe soportar, sin rediseño:
+
+- nuevas armas
+- nuevas variantes de armas
+- nuevos WeaponMods
+- nuevas recetas de crafteo
+- nuevos nodos de profesión
+- nuevos hechizos
+- nuevos elementos mágicos
+
+Estos contenidos deben integrarse como:
+- entradas adicionales
+- ramas internas
+- nodos adicionales
+
+Nunca como nuevas secciones raíz del RPGMenu.
+
+==================================================
+4. ESCALABILIDAD VERTICAL
+==================================================
+
+4.1 Definición
+
+Escalabilidad vertical es la capacidad de añadir
+nuevos niveles de profundidad lógica
+sin aumentar la complejidad de navegación.
+
+--------------------------------------------------
+
+4.2 Reglas
+
+La escalabilidad vertical:
+- debe respetar la profundidad máxima definida en el flujo de navegación
+- no puede crear bucles
+- no puede ocultar opciones de retorno
+
+--------------------------------------------------
+
+4.3 Casos soportados
+
+La UI debe permitir, sin rediseño:
+
+- árboles más profundos
+- ramas avanzadas
+- endgame especializado
+- variantes de progresión
+
+==================================================
+5. EXTENSIÓN DE SISTEMAS EXISTENTES
+==================================================
+
+5.1 Nuevos sistemas derivados
+
+Un sistema nuevo puede añadirse si:
+- es una extensión directa de un sistema existente
+- encaja en una sección ya definida
+
+Ejemplos:
+- endgame de armas → Sección ARMAS
+- especialización avanzada de crafteo → Sección PROFESIONES
+- corrupción avanzada → Sección PERSONAJE
+
+--------------------------------------------------
+
+5.2 Prohibiciones
+
+Está prohibido:
+- crear una nueva sección raíz sin contrato
+- mezclar sistemas sin autoridad clara
+- duplicar visualizaciones existentes
+
+==================================================
+6. INTRODUCCIÓN DE NUEVOS SISTEMAS MAYORES
+==================================================
+
+6.1 Condición obligatoria
+
+La introducción de un sistema completamente nuevo
+requiere siempre:
+
+- un contrato canónico nuevo
+- definición de su autoridad UI
+- definición de su relación con el RPGMenu
+
+--------------------------------------------------
+
+6.2 Ejemplos de sistemas mayores
+
+- PvP competitivo estructurado
+- Endgame de raids
+- Sistema de reputaciones
+- Sistema de facciones
+
+Estos sistemas:
+- NO pueden añadirse por anexos menores
+- NO pueden reutilizar secciones existentes sin redefinición
+
+==================================================
+7. COMPATIBILIDAD HACIA ATRÁS
+==================================================
+
+Cualquier extensión futura debe garantizar:
+
+- compatibilidad con perfiles existentes
+- ausencia de reseteos forzados
+- preservación de progresión
+
+La UI debe adaptarse al nuevo contenido
+sin invalidar estados previos.
+
+==================================================
+8. PRINCIPIO DE NO REGRESIÓN
+==================================================
+
+Una vez una sección está definida y canonizada:
+
+- no se elimina
+- no se fusiona
+- no se fragmenta
+
+Cualquier cambio estructural requiere:
+- nuevo contrato
+- migración explícita
+- justificación canónica
+
+==================================================
+9. RELACIÓN CON IMPLEMENTACIÓN
+==================================================
+
+La implementación técnica:
+- debe respetar este anexo
+- no puede introducir shortcuts estructurales
+- no puede justificar violaciones por limitaciones técnicas
+
+La técnica se adapta al canon, no al revés.
+
+==================================================
+10. EXCLUSIONES EXPLÍCITAS
+==================================================
+
+Está prohibido:
+
+- añadir menús temporales sin canon
+- introducir soluciones provisionales permanentes
+- justificar deuda de UI como “temporal”
+- crear secciones ambiguas o híbridas
+
+==================================================
+11. CARÁCTER VINCULANTE
+==================================================
+
+Este anexo es vinculante para toda evolución futura
+de la UI del proyecto WalhallaMMO.
+
+Cualquier implementación que lo contradiga
+se considera no canónica.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

@@ -1,0 +1,23 @@
+ANNEX_BETA_CLOSED_ASSUMPTIONS_v1
+
+Este anexo existe para evitar retrocesos conceptuales
+en conversaciones futuras.
+
+AFIRMACIONES CANÓNICAS
+- Estamos en beta cerrada.
+- El onboarding debe funcionar end-to-end.
+- La UI no es decorativa.
+- Las decisiones del jugador tienen consecuencias reales.
+- No existen fases “de prueba” internas visibles al jugador.
+
+USO DEL ANEXO
+Si una implementación duda entre:
+- bloquear
+- permitir
+- testear
+- simular
+
+La respuesta correcta durante beta cerrada es:
+PERMITIR Y VALIDAR EN CORE.
+
+FIN DEL ANEXO

@@ -1,11 +1,74 @@
 name: WalhallaMenu
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.menu.WalhallaMenuPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
-softdepend: [WalhallaSpells]
+softdepend: [WalhallaSpells, WalhallaSkills, WalhallaGuilds, WalhallaParty, WalhallaEvents, WalhallaZones, WalhallaWeapons, WalhallaWeaponMods]
 
 commands:
   menu:
-    description: Open the main WalhallaMMO hub menu
+    description: Open the WalhallaMMO hub menu
     usage: /menu
+    aliases: [m, hub]
+    permission: walhalla.menu.use
+  rpg:
+    description: Open the RPG character sheet
+    usage: /rpg [skills|spells|branch]
+    aliases: [char, character, c]
+    permission: walhalla.rpg.use
+  branch:
+    description: Open the branch selection screen
+    usage: /branch
+    aliases: [ramas, class]
+    permission: walhalla.rpg.use
+  testkit:
+    description: "Give the full tester kit [admin]"
+    usage: /testkit [player]
+    permission: walhalla.admin
+  guide:
+    description: "Open the Walhalla welcome guide"
+    usage: /guide
+    aliases: [libro, tutorial]
+  shop:
+    description: Open NPC commerce menus
+    usage: /shop <herrero|mago|donhierbas|reload>
+    aliases: [tienda, commerce]
+    permission: walhalla.shop.use
+  herrero:
+    description: Open the warrior blacksmith shop
+    usage: /herrero
+    aliases: [blacksmith, smith]
+    permission: walhalla.shop.use
+  mago:
+    description: Open the mage arcane shop
+    usage: /mago
+    aliases: [mage, arcanista]
+    permission: walhalla.shop.use
+  donhierbas:
+    description: Open the Don Hierbas herbalist shop
+    usage: /donhierbas
+    aliases: [herbalist]
+    permission: walhalla.shop.use
+  hierbas:
+    description: Open the Don Hierbas herbalist shop
+    usage: /hierbas
+    aliases: [hierbero]
+    permission: walhalla.shop.use
+  boticario:
+    description: Open the Don Hierbas herbalist shop
+    usage: /boticario
+    aliases: [alquimista]
+    permission: walhalla.shop.use
+  nextstep:
+    description: "Show and execute your recommended next progression step"
+    usage: /nextstep [go|plan]
+    aliases: [next, step]
+    permission: walhalla.menu.use
+
+permissions:
+  walhalla.menu.use:
+    default: true
+  walhalla.rpg.use:
+    default: true
+  walhalla.shop.use:
+    default: true

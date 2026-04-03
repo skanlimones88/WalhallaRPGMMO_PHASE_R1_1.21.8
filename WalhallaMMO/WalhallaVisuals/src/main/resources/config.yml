@@ -1,0 +1,24 @@
+pulse-queue:
+  enabled: true
+  interval-ticks: 8
+  max-per-player: 6
+
+mob-kill:
+  actionbar: true
+  sound: true
+  black-zone-pulse: true
+  streak:
+    enabled: true
+    window-ms: 7000
+    milestone-effects: true
+    milestones: [3, 5, 10, 15]
+
+quest-progress:
+  enabled: true
+  actionbar: true
+  sound: true
+
+daily-progress:
+  enabled: true
+  actionbar: true
+  sound: true

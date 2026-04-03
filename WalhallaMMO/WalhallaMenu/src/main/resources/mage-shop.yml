@@ -1,0 +1,76 @@
+shop:
+  require-mage-branch: true
+  allowed-weapon-keys:
+    - STAFF
+
+buy-prices:
+  apprentice_staff: 100
+  channeling_rod: 220
+  arcane_focus: 430
+  void_scepter: 850
+  staff_of_ymir: 1600
+
+spell-prices:
+  fuego_bola: 90
+  fuego_muro: 180
+  fuego_meteoro: 360
+  fuego_inferno: 780
+
+  hielo_lanza: 90
+  hielo_ventisca: 180
+  hielo_tormenta: 360
+  hielo_glaciar: 780
+
+  rayo_descarga: 90
+  rayo_sobrecarga: 180
+  rayo_tormenta: 360
+  rayo_supernova: 780
+
+  arcano_escudo: 110
+  arcano_proyectil: 90
+  arcano_vision: 160
+  arcano_teletransporte: 420
+  arcano_tiempo: 820
+
+enchant:
+  offers:
+    arcane_edge:
+      icon: ENCHANTED_BOOK
+      name: "&dFilo Arcano"
+      price: 140
+      allowed-categories:
+        - WEAPON
+        - STAFF
+      enchantments:
+        SHARPNESS: 3
+        UNBREAKING: 2
+      description:
+        - "&7Potencia el filo o el canal mágico del arma."
+        - "&7Pensado para armas cuerpo a cuerpo y bastones."
+
+    guardian_ward:
+      icon: AMETHYST_CLUSTER
+      name: "&bGuardia Arcana"
+      price: 170
+      allowed-categories:
+        - ARMOR
+        - SHIELD
+      enchantments:
+        PROTECTION: 3
+        UNBREAKING: 2
+      description:
+        - "&7Tejido protector de energía sobre armaduras y escudos."
+        - "&7Refuerza la defensa sin pasar por la forja."
+
+    storm_sight:
+      icon: LIGHTNING_ROD
+      name: "&eVista de Tormenta"
+      price: 190
+      allowed-categories:
+        - RANGED
+      enchantments:
+        POWER: 3
+        UNBREAKING: 2
+      description:
+        - "&7Canaliza mejor los disparos a distancia."
+        - "&7Especial para arcos y ballestas."

@@ -1,0 +1,349 @@
+CONTRACT_RPG_MENU_ARCHITECTURE_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Contrato canónico estructural (UI / Gameplay)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad: Canon Unificado WalhallaMMO
+
+==================================================
+1. PROPÓSITO DEL DOCUMENTO
+==================================================
+
+Este contrato define de manera exhaustiva, vinculante y no ambigua
+la arquitectura funcional completa del RPGMenu.
+
+Su objetivo es eliminar cualquier vacío canónico relativo a:
+- estructura del RPGMenu
+- separación de responsabilidades
+- sistemas que deben o no aparecer
+- tipos de interacción permitidos
+- escalabilidad futura
+
+Este documento define QUÉ existe y POR QUÉ.
+No define implementación técnica ni diseño visual.
+
+==================================================
+2. DEFINICIÓN FORMAL DEL RPGMENU
+==================================================
+
+2.1 Qué ES el RPGMenu
+
+El RPGMenu es el panel central de gestión del personaje y de todos
+los sistemas progresivos asociados al jugador.
+
+Es el único punto autorizado para:
+- progresión del personaje
+- configuración de builds
+- planificación avanzada
+- visualización de árboles, nodos y afinidades
+
+El RPGMenu puede ser invocado desde el menú principal, pero no
+depende de él para su funcionamiento interno.
+
+--------------------------------------------------
+
+2.2 Qué NO ES el RPGMenu
+
+El RPGMenu NO es:
+- un menú global de servidor
+- un menú social
+- un menú económico
+- un menú de ajustes
+- un inventario visual genérico
+
+El RPGMenu NO contiene:
+- chat
+- mercado
+- trading
+- guilds
+- opciones gráficas
+- información técnica del servidor
+
+==================================================
+3. PRINCIPIOS CANÓNICOS FUNDAMENTALES
+==================================================
+
+3.1 Autoridad única
+
+Cada sistema tiene una sola autoridad UI dentro del RPGMenu.
+Está prohibida cualquier duplicación funcional.
+
+--------------------------------------------------
+
+3.2 Separación de identidades
+
+El canon distingue estrictamente entre:
+- identidad del personaje (ramas, nodos, especializaciones)
+- equipamiento progresivo (armas, afinidades)
+- producción económica (profesiones, crafteo)
+- configuración de ítems (builds tipo Warframe)
+
+Estos sistemas no pueden mezclarse en un mismo menú funcional.
+
+--------------------------------------------------
+
+3.3 Lectura vs Interacción
+
+Todo sistema del RPGMenu debe poder visualizarse en modo lectura.
+La interacción solo está permitida cuando el canon lo autoriza.
+
+--------------------------------------------------
+
+3.4 Autoridad del Core
+
+El RPGMenu no decide reglas.
+Todas las validaciones provienen del Core.
+El RPGMenu solo representa estados y resultados.
+
+==================================================
+4. ESTRUCTURA GLOBAL DEL RPGMENU
+==================================================
+
+El RPGMenu se compone de las siguientes secciones canónicas obligatorias:
+
+--------------------------------------------------
+SECCIÓN A — PERSONAJE (RAMAS Y NODOS)
+--------------------------------------------------
+
+A.1 Alcance
+
+Gestiona la identidad del personaje.
+
+Incluye:
+- ramas elegidas
+- subramas
+- nodos pasivos
+- nodos activos
+- especializaciones
+- modos especiales (corrupción u otros)
+
+--------------------------------------------------
+
+A.2 Interacciones permitidas
+
+- comprar nodos desbloqueados
+- activar y desactivar pasivas
+- equipar y desequipar activas
+- activar y desactivar modos especiales
+
+--------------------------------------------------
+
+A.3 Restricciones
+
+- no permite cambiar ramas base
+- no permite interactuar con ramas no elegidas
+- ramas no elegidas solo son informativas
+
+--------------------------------------------------
+SECCIÓN B — ÁRBOLES NO ELEGIDOS (PLANIFICACIÓN)
+--------------------------------------------------
+
+B.1 Propósito
+
+Permitir planificación estratégica y conocimiento completo del sistema.
+
+--------------------------------------------------
+
+B.2 Contenido
+
+- árboles completos de ramas no elegidas
+- nodos futuros
+- prerequisitos
+- relaciones entre ramas
+
+--------------------------------------------------
+
+B.3 Interacciones
+
+- solo lectura
+- prohibidas acciones irreversibles
+
+--------------------------------------------------
+SECCIÓN C — ARMAS (PROGRESIÓN TIPO ALBION)
+--------------------------------------------------
+
+C.1 Naturaleza
+
+Las armas son entidades progresivas independientes del personaje.
+
+--------------------------------------------------
+
+C.2 Contenido
+
+- listado completo de armas
+- nivel y afinidad por arma
+- progreso actual
+- caminos futuros
+- requisitos de avance
+
+--------------------------------------------------
+
+C.3 Interacciones
+
+- visualización de progreso
+- comparación
+- planificación
+
+--------------------------------------------------
+
+C.4 Restricciones
+
+- no desbloquea habilidades de personaje
+- no altera ramas
+- no interactúa con profesiones
+
+--------------------------------------------------
+SECCIÓN D — PROFESIONES Y CRAFTEO (ALBION-LIKE)
+--------------------------------------------------
+
+D.1 Naturaleza
+
+El crafteo pertenece a profesiones, no al combate ni al arma.
+
+--------------------------------------------------
+
+D.2 Contenido
+
+- profesiones activas
+- árboles de crafteo
+- recetas desbloqueadas y bloqueadas
+- requisitos económicos y de progreso
+
+--------------------------------------------------
+
+D.3 Interacciones
+
+- visualización
+- planificación
+- consulta de requisitos
+
+--------------------------------------------------
+
+D.4 Restricciones
+
+- no ejecuta crafteo
+- no consume recursos
+- no equipa ítems
+
+--------------------------------------------------
+SECCIÓN E — BUILDS DE ARMAS (WARFRAME-LIKE)
+--------------------------------------------------
+
+E.1 Naturaleza
+
+Configuración del ítem, no del personaje.
+
+--------------------------------------------------
+
+E.2 Contenido
+
+- arma concreta
+- slots
+- modificadores
+- configuraciones guardadas
+
+--------------------------------------------------
+
+E.3 Interacciones
+
+- equipar y desequipar modificadores
+- cambiar configuraciones
+- guardar builds
+
+--------------------------------------------------
+
+E.4 Restricciones
+
+- no altera ramas
+- no altera afinidad directamente
+- no desbloquea progresión
+
+--------------------------------------------------
+SECCIÓN F — MAGIA
+--------------------------------------------------
+
+F.1 Contenido
+
+- elementos
+- hechizos disponibles
+- loadout actual
+- slots (primary, secondary, ultimate)
+- costes y estados
+
+--------------------------------------------------
+
+F.2 Interacciones
+
+- equipar hechizos
+- cambiar slots
+- consultar costes
+
+--------------------------------------------------
+SECCIÓN G — XP Y PROGRESIÓN
+--------------------------------------------------
+
+G.1 Propósito
+
+Visualización clara del progreso del jugador.
+
+--------------------------------------------------
+
+G.2 Contenido
+
+- XP global
+- XP por rama
+- XP por subrama
+- XP de afinidad
+- XP de profesión
+
+--------------------------------------------------
+
+G.3 Interacciones
+
+- solo lectura
+- confirmaciones informativas
+
+==================================================
+5. REGLAS DE NAVEGACIÓN
+==================================================
+
+- el RPGMenu puede tener múltiples niveles
+- siempre debe existir retorno claro
+- ningún menú puede bloquear salida
+- no se permiten estados sin escape
+- no se permite anidación infinita de menús
+
+==================================================
+6. ESCALABILIDAD Y FUTURO
+==================================================
+
+Este contrato garantiza compatibilidad futura con:
+- nuevas armas
+- nuevas profesiones
+- nuevos árboles
+- endgame avanzado
+- especializaciones adicionales
+
+Sin necesidad de rehacer jerarquía ni duplicar menús.
+
+==================================================
+7. EXCLUSIONES EXPLÍCITAS
+==================================================
+
+Está prohibido:
+- habilidades en el menú principal
+- árboles fuera del RPGMenu
+- duplicación de progresión
+- menús híbridos sin autoridad clara
+- acciones irreversibles sin confirmación
+
+==================================================
+8. CARÁCTER VINCULANTE
+==================================================
+
+Este contrato prevalece sobre decisiones de implementación.
+Cualquier UI que lo contradiga es inválida.
+Debe actualizarse antes de modificar la arquitectura del RPGMenu.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

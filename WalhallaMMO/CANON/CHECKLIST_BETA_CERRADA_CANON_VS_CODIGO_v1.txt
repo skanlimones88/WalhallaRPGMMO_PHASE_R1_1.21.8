@@ -1,0 +1,315 @@
+CHECKLIST_BETA_CERRADA_CANON_VS_CODIGO_v1
+
+PROPÓSITO DEL DOCUMENTO
+
+Este documento sirve como checklist técnico-canónico para verificar, en cualquier conversación futura, si el código de WalhallaMMO está alineado con el canon necesario para una beta cerrada.
+
+Su función es:
+
+Verificar existencia real de ramas y subramas.
+
+Verificar progresión (XP) mínima funcional.
+
+Comparar implementación real vs requisitos de beta.
+
+Detectar bloqueos, ausencias o divergencias sin reinterpretar el canon.
+
+Este documento NO define gameplay nuevo.
+NO define balance.
+NO autoriza implementaciones.
+
+DEFINICIÓN DE “OK PARA BETA”
+
+Una rama está “OK para beta” si cumple TODAS estas condiciones:
+
+Existe en Core con ID canónico.
+
+Puede seleccionarse por el jugador.
+
+Tiene subramas registradas (si existen en canon).
+
+Progresa mediante XP.
+
+Es visible en UI (RPGMenu).
+
+No rompe sistemas existentes.
+
+No es obligatorio que tenga gameplay profundo o completo.
+
+CHECKLIST POR RAMA
+
+GUERRERO
+
+Estado esperado: OK PARA BETA
+
+Debe existir:
+
+Rama Guerrero registrada en Core.
+
+Subramas de Guerrero registradas.
+
+Selección de rama disponible.
+
+Ataques físicos equipables por slot.
+
+Sistema de estamina como gate.
+
+Daño base determinista.
+
+Críticos aplicados como modificador posterior.
+
+Feedback visual y sonoro de combate.
+
+Eventos emitidos:
+
+WarriorAttackEvent con success=true.
+
+XP activa:
+
+Afinidad de arma.
+
+XP de rama.
+
+XP de subrama.
+
+XP por muerte cooperativa.
+
+Puede faltar:
+
+Balance fino.
+
+Habilidades avanzadas.
+
+Ajustes PvP definitivos.
+
+MAGO
+
+Estado esperado: OK PARA BETA
+
+Debe existir:
+
+Rama Mago registrada en Core.
+
+Subramas elementales base.
+
+Subramas combinadas.
+
+Equipado de hechizos desde YML.
+
+Mana como recurso mágico.
+
+Cooldowns por hechizo.
+
+Targeting definido por spell.
+
+Daño mágico independiente del CombatEngine.
+
+Estados aplicables.
+
+Eventos emitidos:
+
+SpellCastEvent con success=true.
+
+XP activa:
+
+XP mínima de subrama elemental.
+
+XP de afinidad elemental.
+
+XP por muerte si impacta entidades.
+
+Puede faltar:
+
+Hechizos finales.
+
+Combinaciones avanzadas.
+
+Balance PvP.
+
+TANQUE
+
+Estado esperado: OK PARA BETA (estructural)
+
+Debe existir:
+
+Rama Tanque registrada en Core.
+
+Subramas de Tanque registradas.
+
+Selección de rama disponible.
+
+Integración con perfil del jugador.
+
+Visibilidad en RPGMenu.
+
+Participación en combate de grupo.
+
+Emisión de eventos de acción válida (aunque genéricos).
+
+XP activa:
+
+XP de rama.
+
+XP de subrama.
+
+XP por muerte cooperativa.
+
+No es obligatorio:
+
+Ataques propios complejos.
+
+Taunts.
+
+Mecánicas avanzadas de mitigación o threat.
+
+CAZADOR
+
+Estado esperado: OK PARA BETA
+
+Debe existir:
+
+Rama Cazador registrada en Core.
+
+Subramas de Cazador registradas.
+
+Selección de rama disponible.
+
+Uso de armas físicas existentes.
+
+Ataques físicos genéricos reutilizados.
+
+Eventos de ataque físico emitidos.
+
+XP activa:
+
+Afinidad de arma.
+
+XP de rama.
+
+XP de subrama.
+
+XP por muerte.
+
+Puede faltar:
+
+Sigilo avanzado.
+
+Trampas complejas.
+
+IA específica.
+
+RAMAS DE OFICIO (TODAS LAS CANÓNICAS)
+
+Estado esperado: OK PARA BETA (mínimo funcional)
+
+Para CADA oficio canonizado:
+
+Debe existir:
+
+Rama de oficio registrada en Core.
+
+Subramas registradas (si existen en canon).
+
+Selección de rama disponible.
+
+Visibilidad en RPGMenu.
+
+Al menos UNA acción válida mínima:
+
+interactuar
+
+recolectar
+
+usar estación
+
+Emisión de evento XP:
+
+sourceType = PROFESSION
+
+success = true
+
+XP activa:
+
+XP de rama.
+
+XP de subrama (si aplica).
+
+No es obligatorio:
+
+Sistemas económicos completos.
+
+Crafting profundo.
+
+Cadenas de producción.
+
+CHECKLIST GLOBAL DEL SISTEMA
+
+Core:
+
+Todas las ramas y subramas registradas.
+
+Perfil del jugador guarda progreso por rama y subrama.
+
+XPManager activo.
+
+Logs de XP habilitados.
+
+Eventos:
+
+Distinción clara entre intento y éxito (success flag).
+
+Eventos de combate físico válidos.
+
+Eventos de magia válidos.
+
+Eventos de muerte cooperativa.
+
+XP:
+
+XP de afinidad activa.
+
+XP de rama activa.
+
+XP de subrama activa.
+
+Anti-grind activo solo en PvE.
+
+Anti-grind desactivado en PvP y bosses.
+
+UI / RPGMenu:
+
+Todas las ramas visibles.
+
+Subramas visibles.
+
+Progreso visible (aunque sea básico).
+
+USO DEL DOCUMENTO
+
+Este checklist debe utilizarse:
+
+Antes de abrir la beta cerrada.
+
+Durante auditorías de código futuras.
+
+Al comparar implementaciones nuevas con el canon.
+
+Como referencia fija en conversaciones posteriores.
+
+Si un punto no se cumple:
+
+Se marca como BLOQUEANTE o NO BLOQUEANTE según contexto.
+
+No se asume intención.
+
+No se inventa solución sin canon.
+
+ESTADO DEL DOCUMENTO
+
+Estado: DOCUMENTO DE VERIFICACIÓN
+Versión: v1
+Alcance: Beta cerrada
+Implementación: NO incluida
+
+Este documento no caduca y puede reutilizarse
+para auditorías futuras del proyecto.

@@ -1,5 +1,16 @@
 name: WalhallaBosses
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.bosses.WalhallaBossesPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WalhallaWeapons, WalhallaEvents, WalhallaCombat]
+
+commands:
+  boss:
+    description: Dungeon boss management
+    usage: /boss <list|spawn|active|kill>
+    permission: walhalla.bosses.use
+
+permissions:
+  walhalla.bosses.use:
+    default: true

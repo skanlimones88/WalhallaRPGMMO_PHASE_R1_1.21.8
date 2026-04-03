@@ -1,0 +1,239 @@
+ANNEX_XP_INJECTION_POINTS_v1
+
+PROPÓSITO DEL ANEXO
+
+Este anexo define los puntos canónicos de inyección de XP en WalhallaMMO.
+
+Su objetivo es:
+
+Establecer de forma explícita en qué eventos se concede XP.
+
+Determinar las condiciones mínimas para que la XP sea válida.
+
+Unificar el comportamiento de XP entre combate físico, magia y profesiones.
+
+Evitar concesiones de XP implícitas o inventadas durante la implementación.
+
+Este documento no define valores numéricos ni fórmulas.
+Define únicamente eventos, condiciones y tipos de XP afectados.
+
+PRINCIPIOS GENERALES DE XP
+
+La XP se concede únicamente en respuesta a eventos.
+
+No existe concesión de XP por tiempo, ticks o presencia pasiva.
+
+La XP está estratificada en múltiples capas:
+
+XP de perfil global
+
+XP de rama
+
+XP de subrama
+
+XP de afinidad de arma
+
+XP de profesión
+
+La XP y el feedback visual están completamente desacoplados.
+
+CONDICIÓN MÍNIMA PARA INYECTAR XP
+
+La XP solo se concede cuando una acción:
+
+Se ejecuta correctamente
+
+Tiene efecto válido en el sistema
+
+Acciones bloqueadas (por estamina, falta de mana o validaciones):
+
+No generan ningún tipo de XP
+
+La intención del jugador no es suficiente para conceder XP.
+
+XP POR EJECUCIÓN DE ACCIONES
+
+4.1 Combate físico
+
+La ejecución de un ataque físico certero puede generar:
+
+XP de afinidad de arma
+
+La concesión de:
+
+XP de rama
+
+XP de subrama
+
+XP de perfil
+está sujeta a reglas de repetición y ventana ya definidas en el canon unificado.
+
+4.2 Magia
+
+La ejecución correcta de un hechizo puede generar:
+
+XP mínima garantizada de subrama mágica
+
+XP de afinidad elemental (bastones, elementos combinados si aplica)
+
+Si el hechizo impacta una entidad:
+
+Puede habilitar XP adicional ligada a combate o muerte.
+
+4.3 Profesiones
+
+La ejecución correcta de una acción de profesión:
+
+Puede generar XP de profesión
+
+Las reglas específicas se rigen por los anexos propios de cada profesión.
+
+XP POR MUERTE DE ENTIDADES
+
+La muerte de una entidad es un evento independiente de la acción previa.
+
+La XP por muerte:
+
+Se reparte entre los miembros del equipo que participaron válidamente
+
+No se asigna únicamente al último golpe
+
+El reparto sigue un modelo cooperativo tipo Warframe.
+
+La participación válida no requiere daño directo exclusivo.
+
+XP MÍNIMA GARANTIZADA
+
+Existe una XP mínima garantizada por acción válida.
+
+Esta XP mínima se aplica especialmente a:
+
+Afinidad de armas
+
+Subramas mágicas
+
+Esta regla garantiza progresión para roles no orientados al daño
+(tanque, soporte, control).
+
+INFLUENCIA DEL OBJETIVO EN LA XP
+
+La XP concedida puede depender simultáneamente de:
+
+La acción realizada (afinidad)
+
+El nivel del objetivo
+
+La diferencia de nivel entre jugador y objetivo
+
+Estas tres dimensiones son compatibles y acumulables.
+
+El canon autoriza modificadores suplementarios por riesgo,
+sin definir valores ni escalados concretos.
+
+XP EN PvP
+
+En PvP se aplica el mismo modelo de XP que en PvE.
+
+Adicionalmente, el canon autoriza:
+
+XP de facción
+
+XP de clan
+
+Excepción importante:
+
+Las reglas de Anti-grind (Burst XP):
+
+NO aplican en PvP
+
+NO aplican en bosses
+
+Las facciones y clanes:
+
+No se definen en este anexo
+
+Se consideran sistemas futuros
+
+No bloquean la concesión básica de XP en PvP.
+
+XP Y REPETICIÓN DE ACCIONES (ANTI-GRIND)
+
+La XP por acciones repetidas está sujeta a:
+
+Ventanas temporales
+
+Límites por número de ejecuciones
+
+A partir de umbrales definidos en el canon unificado:
+
+Se aplican rendimientos decrecientes
+
+La ventana temporal canónica del sistema anti-grind es de 3 segundos.
+
+Este anexo no redefine porcentajes ni curvas,
+solo reconoce su existencia y autoridad.
+
+XP Y FALLO CONTROLADO
+
+Acciones que no se ejecutan correctamente:
+
+No generan XP
+
+Ejemplos:
+
+Ataque bloqueado por estamina
+
+Hechizo fallido por falta de mana
+
+No existe XP por intento fallido.
+
+EVENTOS CANÓNICOS DE INYECCIÓN
+
+Este anexo autoriza la inyección de XP en respuesta a eventos como:
+
+Ejecución válida de ataque físico
+
+Ejecución válida de hechizo
+
+Aplicación efectiva de efectos o estados
+
+Muerte de una entidad
+
+Acción válida de profesión
+
+Los nombres técnicos de eventos y su payload
+se definen en contratos específicos de eventos.
+
+ALCANCE DEL ANEXO
+
+Este anexo afecta a los siguientes módulos:
+
+Core
+
+Combat
+
+Spells
+
+XP
+
+Profesiones
+
+Sistemas sociales (conceptual)
+
+Este documento no autoriza:
+
+Balance numérico
+
+Fórmulas de reparto
+
+Implementación técnica
+
+Definición de facciones o clanes
+
+ESTADO DEL ANEXO
+
+Estado: CANON CERRADO
+Implementación: NO incluida
+
+Este anexo habilita una implementación coherente del sistema de XP
+sin invención de reglas ni contradicciones con el canon.

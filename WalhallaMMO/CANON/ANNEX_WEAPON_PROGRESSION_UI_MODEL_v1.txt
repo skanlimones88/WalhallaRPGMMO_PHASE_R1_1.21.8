@@ -1,0 +1,156 @@
+ANNEX_WEAPON_PROGRESSION_UI_MODEL_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Anexo canónico (UI / Progresión de Armas)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad: CONTRACT_RPG_MENU_ARCHITECTURE_v1
+
+==================================================
+1. PROPÓSITO DEL ANEXO
+==================================================
+
+Este anexo define de manera exhaustiva cómo debe representarse,
+visualizarse y entenderse la progresión de armas dentro del RPGMenu.
+
+Su objetivo es garantizar una experiencia tipo Albion:
+- progresión por uso
+- independencia del personaje
+- planificación a largo plazo
+- escalabilidad sin rediseño de UI
+
+Este documento NO define:
+- balance
+- valores numéricos
+- implementación técnica
+- efectos visuales
+
+==================================================
+2. PRINCIPIOS CANÓNICOS DE ARMAS
+==================================================
+
+2.1 Naturaleza de las armas
+
+Las armas son entidades progresivas independientes del personaje.
+
+Una arma:
+- no es una habilidad
+- no es una rama
+- no es una profesión
+
+La progresión de armas depende exclusivamente de:
+- uso en gameplay
+- afinidad acumulada
+- requisitos definidos por el canon
+
+--------------------------------------------------
+
+2.2 Independencia del personaje
+
+Cualquier personaje puede:
+- usar cualquier arma
+- progresar con cualquier arma
+
+La progresión de un arma:
+- no depende de ramas elegidas
+- no depende de profesiones
+- no depende del nivel global del jugador
+
+==================================================
+3. UBICACIÓN CANÓNICA EN LA UI
+==================================================
+
+La progresión de armas vive exclusivamente en:
+
+RPGMenu → Sección ARMAS
+
+Está prohibido:
+- mostrar progresión de armas en el menú principal
+- mezclar armas con ramas de personaje
+- mezclar armas con profesiones
+
+==================================================
+4. CONTENIDO OBLIGATORIO DEL MENÚ DE ARMAS
+==================================================
+
+El menú de armas debe permitir visualizar:
+
+- listado completo de armas existentes en el juego
+- estado de cada arma:
+  - no usada
+  - usada
+  - progresando
+- nivel actual de afinidad
+- experiencia acumulada
+- requisitos para el siguiente avance
+- caminos futuros del arma
+
+--------------------------------------------------
+
+4.1 Armas no usadas
+
+Las armas no usadas:
+- deben mostrarse
+- deben ser visibles desde el inicio
+- deben permitir planificación
+
+--------------------------------------------------
+
+4.2 Armas usadas
+
+Las armas usadas:
+- muestran progreso real
+- muestran afinidad
+- muestran efectos de progresión desbloqueados
+
+==================================================
+5. INTERACCIONES PERMITIDAS
+==================================================
+
+En el menú de armas está permitido:
+
+- navegar por el listado de armas
+- seleccionar una arma para ver detalle
+- comparar progresión entre armas
+- visualizar prerequisitos futuros
+
+Está prohibido:
+
+- desbloquear progresión manualmente
+- activar habilidades de personaje
+- modificar ramas
+- ejecutar crafteo
+
+==================================================
+6. PLANIFICACIÓN Y FUTURO
+==================================================
+
+El menú de armas debe permitir:
+
+- visualizar ramas futuras del arma
+- entender consecuencias de progresión
+- comparar inversión entre armas
+
+Esto elimina la necesidad de fuentes externas (wikis).
+
+==================================================
+7. ESCALABILIDAD
+==================================================
+
+Este modelo soporta sin cambios:
+
+- nuevas armas
+- variantes de armas
+- tiers adicionales
+- especializaciones futuras
+
+Sin duplicar menús ni alterar la jerarquía del RPGMenu.
+
+==================================================
+8. CARÁCTER VINCULANTE
+==================================================
+
+Cualquier implementación de UI de armas que contradiga
+este anexo se considera no canónica.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

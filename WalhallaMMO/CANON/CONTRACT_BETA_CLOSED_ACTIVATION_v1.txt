@@ -1,0 +1,43 @@
+CONTRACT_BETA_CLOSED_ACTIVATION_v1
+
+PROPÓSITO
+Este contrato define el estado oficial del proyecto durante la BETA CERRADA,
+y elimina cualquier ambigüedad entre FASE E, E_TEST y FASE F.
+
+ESTADO GLOBAL DEL PROYECTO
+- El proyecto se encuentra oficialmente en:
+  BETA_CERRADA_ACTIVE
+
+- BETA_CERRADA_ACTIVE implica:
+  - El código debe permitir consecuencias reales.
+  - El onboarding inicial es obligatorio y único.
+  - La selección inicial de ramas es irreversible salvo reset administrativo.
+
+RELACIÓN CON FASES TÉCNICAS
+- FASE E: cerrada
+- FASE G (YAML): cerrada
+- FASE H: auditoría cerrada
+- FASE I: activación funcional (derivada de este contrato)
+
+Este contrato sustituye cualquier interpretación previa de:
+- E_TEST
+- READ_ONLY_ONBOARDING
+durante la beta cerrada.
+
+ONBOARDING
+Durante BETA_CERRADA_ACTIVE:
+- El jugador DEBE seleccionar exactamente 4 ramas.
+- La UI NO puede estar en modo lectura.
+- El Core DEBE aceptar confirmaciones válidas.
+
+PERSISTENCIA
+Una vez confirmadas las ramas:
+- PlayerState pasa de NEW → ACTIVE
+- Las ramas se persisten.
+- No se permite una segunda selección.
+
+AUTORIDAD
+- El Core es la autoridad final del estado.
+- El RPGMenu actúa solo como interfaz.
+
+FIN DEL CONTRATO

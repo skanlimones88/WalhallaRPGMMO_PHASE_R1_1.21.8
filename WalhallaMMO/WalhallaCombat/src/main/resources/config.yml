@@ -24,3 +24,16 @@ kitCostUnits:
   MEDIO: 10
   ALTO: 20
   MUY_ALTO: 30
+
+# Group combat participation rewards (MMO-style assist credit)
+assist:
+  enabled: true
+  # Keep contribution state alive this long after a hit
+  tracker-ttl-ms: 30000
+  # Minimum contribution required to receive assist rewards
+  min-damage: 8.0
+  min-share: 0.15
+  max-recipients: 3
+  # Assist rewards are a fraction of killer rewards multiplied by damage share
+  reward-ratio-xp: 0.50
+  reward-ratio-wcoin: 0.35

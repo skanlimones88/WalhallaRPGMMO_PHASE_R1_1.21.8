@@ -1,1 +1,78 @@
-# Config
+# WalhallaDungeons config
+# Each dungeon needs a unique id, display-name, type, and world name.
+# Supported types: CONTESTED, DANGEROUS, BLACK, CORRUPTED
+
+dungeons:
+  dungeon_contested_1:
+    display-name: "The Hollow Crypt"
+    type: CONTESTED
+    world: world
+    entry:
+      x: 1500.5
+      y: 80.0
+      z: 1500.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: HUSK
+          count: 6
+        - type: SPIDER
+          count: 3
+
+  dungeon_dangerous_1:
+    display-name: "Ironwood Fortress"
+    type: DANGEROUS
+    world: world
+    entry:
+      x: 1700.5
+      y: 82.0
+      z: 1700.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: HUSK
+          count: 8
+        - type: CAVE_SPIDER
+          count: 6
+        - type: PILLAGER
+          count: 4
+
+  dungeon_black_1:
+    display-name: "Abyss of Shadows"
+    type: BLACK
+    world: world
+    entry:
+      x: 1900.5
+      y: 84.0
+      z: 1900.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 8
+        - type: BLAZE
+          count: 6
+        - type: VINDICATOR
+          count: 4
+
+  dungeon_corrupted_1:
+    display-name: "The Corrupted Spire"
+    type: CORRUPTED
+    world: world
+    entry:
+      x: 2100.5
+      y: 86.0
+      z: 2100.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 10
+        - type: BLAZE
+          count: 8
+        - type: EVOKER
+          count: 3

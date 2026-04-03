@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/compass"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 9113
+      },
+      "model": "walhalla:item/ui/market"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+ANNEX_TANK_KITS_MAPPING_v1
+Estado: ACTIVO
+Tipo: Anexo canónico de integración
+Fecha: 2026-02-02
+
+OBJETIVO
+Unificar el anexo redefinido de 5 kits de Tanque con el canon operativo vigente
+(3 subramas: CENTINELA, GUARDIAN, PROTECTOR) sin romper árboles, contratos ni código
+ya implementado.
+
+DECISIÓN CANÓNICA
+Se mantienen las 3 subramas canonizadas e implementadas:
+- TANQUE_CENTINELA
+- TANQUE_GUARDIAN
+- TANQUE_PROTECTOR
+
+El anexo de 5 kits se interpreta como una capa de especialización temática.
+Se asocian 3 de los 5 kits existentes a las 3 subramas vigentes.
+Los 2 kits restantes quedan reservados para futuras expansiones.
+
+MAPEO DEFINITIVO KIT → SUBRAMA
+
+1) KIT BASTIÓN → TANQUE_CENTINELA
+Justificación:
+- Enfoque en anclaje de posición y control de área
+- Defensa estática y zona segura
+- Coincide con la identidad de CENTINELA en el canon unificado
+
+2) KIT VIGÍA → TANQUE_GUARDIAN
+Justificación:
+- Protección reactiva de aliados
+- Intercepción de daño y control del entorno cercano
+- Encaja con GUARDIAN como defensor de terceros
+
+3) KIT JUGGERNAUT → TANQUE_PROTECTOR
+Justificación:
+- Supervivencia extrema
+- Mitigación activa y resistencia prolongada
+- Alineado con PROTECTOR como subrama de durabilidad máxima
+
+KITS NO ACTIVOS EN ESTA ITERACIÓN
+- TITÁN
+- (quinto kit definido en ANNEX_COMBAT_KITS_TANK_v1)
+
+Estos kits quedan marcados como:
+Estado: NO IMPLEMENTADO / FUTURA EXPANSIÓN
+No deben ser usados por código ni UI en la iteración actual.
+
+IMPLICACIONES TÉCNICAS
+- No se modifican árboles existentes
+- No se crean nuevas subramas
+- No se rompen contratos vigentes
+- El gameplay activo del Tanque se implementa sobre las 3 subramas actuales
+- Los kits actúan como referencia de diseño para habilidades y estilos
+
+CIERRE
+Este anexo resuelve el conflicto documental entre:
+- Canon Unificado (3 subramas)
+- Anexo redefinido de 5 kits
+
+A partir de este documento, cualquier implementación de Tanque
+DEBE usar este mapeo como referencia canónica.

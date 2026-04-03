@@ -1,0 +1,174 @@
+CONTRACT_COMBAT_FEEDBACK_MINIMUM_v1
+
+PROPÓSITO DEL CONTRATO
+
+Este contrato define el feedback mínimo obligatorio del sistema de combate en WalhallaMMO.
+
+Su objetivo es:
+
+Garantizar que el jugador perciba correctamente el resultado de sus acciones.
+
+Unificar el feedback mínimo entre combate físico y magia.
+
+Mantener una separación estricta entre feedback (UI) y lógica de gameplay.
+
+Este contrato no define estilos visuales ni implementación técnica.
+Define únicamente obligaciones mínimas.
+
+NATURALEZA DEL FEEDBACK DE COMBATE
+
+El feedback de combate es exclusivamente visual y sonoro.
+
+El feedback:
+
+No modifica gameplay
+
+No valida acciones
+
+No bloquea sistemas
+
+El feedback es declarativo y no autoritativo.
+
+MOMENTO DEL FEEDBACK
+
+El feedback ocurre únicamente después de que:
+
+La acción haya sido validada o bloqueada
+
+El resultado del ataque o hechizo sea conocido
+
+El sistema de combate o magia es la fuente autoritativa del resultado.
+
+TIPOS DE FEEDBACK OBLIGATORIOS
+
+El feedback mínimo obligatorio incluye:
+
+Feedback visual
+
+Feedback sonoro
+
+El feedback textual solo es obligatorio para estados.
+
+FEEDBACK SEGÚN RESULTADO
+
+Debe existir feedback diferenciado para:
+
+Ataque o hechizo ejecutado con impacto
+
+Ataque o hechizo ejecutado sin impacto
+
+Ataque o hechizo bloqueado (estamina, mana, cooldown)
+
+Cada resultado debe ser perceptible.
+
+NÚMEROS DE DAÑO
+
+Los números de daño son obligatorios.
+
+Los números de daño:
+
+Aparecen al impactar
+
+No forman parte de la lógica de combate
+
+La visualización de números de daño:
+
+Es visible únicamente para el jugador atacante
+
+FEEDBACK DE GOLPES CRÍTICOS
+
+Los golpes críticos deben tener feedback diferenciado obligatorio.
+
+La diferenciación puede realizarse mediante:
+
+Color
+
+Intensidad
+
+Variación visual equivalente
+
+El feedback crítico se aplica como capa adicional.
+
+FEEDBACK DE ESTADOS
+
+Cuando un ataque o hechizo aplica o refresca estados:
+
+Debe existir feedback completo (visual + texto informativo).
+
+Este feedback:
+
+Se muestra encima del enemigo
+
+Junto a su nombre
+
+Junto a su barra de vida
+
+El feedback de estados es visible para todos los jugadores cercanos.
+
+Debe indicar:
+
+Tipo de estado
+
+Cantidad de acumulaciones si aplica.
+
+VISIBILIDAD DEL FEEDBACK
+
+Números de daño:
+
+Solo visibles para el atacante.
+
+Información de estados (nombre, iconos, stacks):
+
+Visible para todos los jugadores cercanos.
+
+El contrato no impone ocultación global de entidades visuales,
+solo define mínimos de visibilidad.
+
+RELACIÓN CON UI PERSISTENTE
+
+No forman parte del feedback de combate mínimo:
+
+Barra de vida persistente
+
+Barra de estamina persistente
+
+HUD base del jugador
+
+Estos elementos pertenecen a sistemas de UI permanentes.
+
+ALCANCE DEL CONTRATO
+
+Este contrato afecta a:
+
+Combat
+
+Spells
+
+UI / HUD
+
+Sistemas de estados
+
+Este contrato no autoriza:
+
+Cambios de balance
+
+Modificaciones de daño
+
+Lógica de validación
+
+Cambios en reglas PvP
+
+ESTADO DEL CONTRATO
+
+Estado: CANON CERRADO
+Implementación: NO incluida
+
+Este contrato define el mínimo obligatorio de feedback
+sin contradecir contratos de UI más específicos.
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.

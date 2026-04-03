@@ -1,0 +1,172 @@
+ANNEX_WARRIOR_COMBAT_CONTEXT_AND_CROSS_SUBBRANCH_LOADOUT_v1.txt
+WalhallaRPGMMO / ValhallaCraft — Canon Annex (LEY)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+OBJETIVO
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Cerrar el flujo de ATAQUES FÍSICOS del GUERRERO en el RPG Menu, habilitando:
+
+• Selección de “Contexto de combate” por ARMA (ItemStack)
+• Selección de ataques SECONDARY y SPECIAL desde TODAS las subramas del Guerrero
+• Mezcla de subramas por slot (p.ej. SECONDARY de Coloso + SPECIAL de Duelista)
+• Sin equipar armas desde UI (la UI NO mueve ni equipa)
+• Sin inventar ataques (los ataques provienen de YAML existentes)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PRINCIPIOS CANÓNICOS (NO NEGOCIABLES)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1) El RPG Menu NO equipa armas.
+2) El RPG Menu SOLO configura identidad/selección RPG (UI).
+3) El Core es la única autoridad de validación y ejecución.
+4) Los ataques físicos del Guerrero:
+   • PRIMARY pertenece al arma (no se equipa en UI)
+   • SECONDARY y SPECIAL son elegibles por subrama y se guardan como loadout
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+DEFINICIÓN: CONTEXTO DE COMBATE (GUERRERO)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Contexto de combate (Guerrero) = seleccionar explícitamente un ItemStack (arma)
+sobre el cual el jugador pretende configurar ataques de subrama.
+
+IMPORTANTE:
+• Seleccionar contexto NO es equipar.
+• La UI NO cambia mano, NO mueve items, NO fuerza equipación.
+• El contexto sirve para:
+  A) Bloquear/desbloquear selección de ataques (precondición)
+  B) Mostrar al jugador “sobre qué arma está configurando”
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ESTADOS DE MENÚ (ATAQUES — Guerrero)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+ESTADO A — SIN ARMA DE CONTEXTO
+
+Contexto de combate:
+• Rama: GUERRERO
+• Arma activa: —
+
+SECONDARY / SPECIAL:
+• No avanzan
+• Tooltip informativo: “Primero selecciona un arma en Contexto de combate”
+
+ESTADO B — CON ARMA DE CONTEXTO
+
+Contexto de combate:
+• Rama: GUERRERO
+• Arma activa: <nombre/material>
+
+SECONDARY / SPECIAL:
+• Abren catálogo real de selección
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CATÁLOGO DE ATAQUES POR SLOT (GLOBAL, CROSS-SUBBRANCH)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Al click en “Ataque secundario”:
+• Se listan TODOS los ataques SECONDARY disponibles
+• Provenientes de TODAS las subramas del Guerrero
+• Cada entrada debe indicar:
+  – Nombre del ataque
+  – Subrama de origen (nombre + id)
+  – ID del ataque
+
+Al click en “Ataque especial”:
+• Igual, filtrando por SPECIAL
+
+Regla canónica:
+• El jugador puede elegir SECONDARY y SPECIAL desde subramas distintas.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FUENTE DE VERDAD (DATA-DRIVEN)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Los ataques se obtienen del catálogo data-driven (combat_actions/) a través del CoreAPI:
+
+• CoreAPI.getSubBranches(player, "GUERRERO")
+• CoreAPI.getAvailableCombatActions(player, "GUERRERO", <subBranchId>, "SECONDARY"|"SPECIAL")
+
+La UI no hardcodea ataques.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PERSISTENCIA Y COMPATIBILIDAD CON CORE (CONDICIÓN TÉCNICA)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Estado actual del Core (observado en código):
+• requestCombatLoadoutChange valida que el action.subBranchId == subrama_activa
+• Sin embargo, el almacenamiento final es por (rama, slot) en PlayerData
+
+Implicación:
+• Para permitir mezcla cross-subbranch SIN modificar Core, la UI debe aplicar por-slot:
+  1) Activar en Core la subrama del ataque elegido para ese slot
+  2) Enviar requestCombatLoadoutChange con SOLO ese slot
+
+Esto mantiene:
+• Validación canónica en Core
+• Y permite mezclar slots de subramas distintas
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REGLAS DE IMPLEMENTACIÓN (UI)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+• La UI debe guardar temporalmente:
+  – slot → actionId
+  – slot → subBranchId (origen)
+  – arma_contexto → (slot inventario + display)
+
+• Confirmación:
+  – Aplica SECONDARY y SPECIAL de forma independiente (por-slot)
+  – Reporta errores por slot si fallan
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PROHIBICIONES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+❌ No inventar contratos de ataques
+❌ No hardcodear listas de ataques
+❌ No equipar/mover armas desde UI
+❌ No cambiar sistemas fuera del flujo de UI
+
+
+### CLARIFICACIÓN CANÓNICA — EJECUCIÓN VS RESOLUCIÓN
+
+- La **ejecución de una acción de Guerrero** ocurre cuando el input es aceptado (recursos, estado, cooldown).
+- La **visualización del ataque (swing, animación, sonido, partículas del atacante)** ocurre **independientemente de la existencia de objetivos**.
+- La **resolución de combate (daño, XP, contraataques, estados)** pertenece al Core y **solo se aplica si existen objetivos válidos y hay impacto**.
+- La ausencia de objetivos produce un resultado **NO_IMPACT / MISS**, sin daño ni XP, **pero no invalida la ejecución ni su visualización**.
+
+
+---
+CANONICAL CLARIFICATION — EXECUTION VS IMPACT (GUERRERO)
+
+This attack is ALWAYS executed when the player inputs the action, provided the resource
+requirements are met.
+
+Execution includes:
+- Full player animation / swing / gesture
+- All associated visual effects (particles, dust, trails, posture)
+- All associated sounds
+- Stamina consumption
+- Special bar generation (for SECONDARY attacks)
+
+Impact resolution (damage, XP, counter-attacks, status effects):
+- Occurs ONLY if a valid enemy is hit during execution
+- Is handled exclusively by the Core combat resolution layer
+- Does NOT determine whether the attack animation or effects occur
+
+If no valid target is hit, the result is a valid NO_IMPACT / MISS execution.
+---
+
+
+SPECIAL RESOURCE RULE (CANONICAL)
+
+SPECIAL attacks require a full Special Bar to EXECUTE.
+If the Special Bar is not full, the action cannot be executed and no effects occur.
+
+Upon execution:
+- The Special Bar is fully consumed
+- The attack animation and all visual/audio effects ALWAYS play
+- Damage and XP apply only if an enemy is hit
+---

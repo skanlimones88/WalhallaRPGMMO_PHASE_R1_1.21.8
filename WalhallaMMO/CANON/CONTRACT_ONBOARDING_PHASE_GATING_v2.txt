@@ -1,0 +1,28 @@
+CONTRACT_ONBOARDING_PHASE_GATING_v2
+
+OBJETIVO
+Definir de forma inequívoca cuándo la UI de onboarding es interactiva
+y cuándo está bloqueada.
+
+REGLA ÚNICA
+Durante BETA_CERRADA_ACTIVE:
+- NO existe modo lectura para onboarding.
+- La UI de selección de ramas es SIEMPRE interactiva
+  mientras PlayerState == NEW.
+
+CONDICIONES DE BLOQUEO VÁLIDAS
+La UI solo puede bloquearse si:
+- PlayerState != NEW
+- El jugador ya confirmó ramas previamente
+
+CONDICIONES PROHIBIDAS
+Durante beta cerrada está prohibido bloquear onboarding por:
+- Fase técnica interna
+- Flags de testing
+- Configuración ausente
+
+RESPONSABILIDAD
+- El Core decide si la confirmación es válida.
+- La UI nunca bloquea la acción por fase.
+
+FIN DEL CONTRATO

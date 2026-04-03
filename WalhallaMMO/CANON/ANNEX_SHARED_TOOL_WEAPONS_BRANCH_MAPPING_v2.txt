@@ -1,0 +1,61 @@
+ANNEX_SHARED_TOOL_WEAPONS_BRANCH_MAPPING_v2.txt
+
+ESTADO: CANÓNICO · ACTIVO · PRE-FASE L
+
+
+1. OBJETIVO
+
+Definir los ítems físicos que pueden ser utilizados por múltiples ramas y
+establecer sus reglas de asignación y reasignación.
+
+
+2. HACHA
+
+Uso inicial por defecto:
+- LEÑADOR (kit inicial)
+
+Ramas compatibles:
+- LEÑADOR (herramienta de profesión)
+- GUERRERO (arma de combate)
+
+Notas:
+- El jugador comienza con un hacha ya asignada a LEÑADOR
+- Si obtiene otra hacha, podrá decidir su uso desde el menú de habilidades
+- No existen hachas duplicadas por rama
+
+
+3. MARTILLO
+
+Uso inicial por defecto:
+- HERRERO (cuando el oficio exista)
+
+Ramas compatibles:
+- HERRERO (herramienta de profesión)
+- GUERRERO (arma de combate)
+
+Notas:
+- El martillo inicial se asigna automáticamente
+- Reasignable en FASE L
+- El comportamiento depende del contexto, no del objeto
+
+
+4. PRINCIPIO DE CONSISTENCIA
+
+Todos los ítems compartidos:
+- Deben tener una asignación inicial automática
+- Deben ser utilizables inmediatamente
+- Deben poder ser reasignados posteriormente
+
+
+5. RELACIÓN CON MENÚ DE HABILIDADES
+
+La reasignación de contexto:
+- Se realiza exclusivamente desde el menú de habilidades
+- Es una decisión consciente del jugador
+- Refleja su identidad y rol
+
+
+6. ESTADO FINAL
+
+Este anexo complementa CONTRACT_BRANCH_CONTEXT_ASSIGNMENT_v2
+y define el comportamiento obligatorio de ítems compartidos.

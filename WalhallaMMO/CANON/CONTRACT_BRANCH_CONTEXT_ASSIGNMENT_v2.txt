@@ -1,0 +1,112 @@
+CONTRACT_BRANCH_CONTEXT_ASSIGNMENT_v2.txt
+ESTADO: CANÓNICO · ACTIVO · PRE-FASE L
+
+
+1. OBJETIVO
+
+Definir el sistema canónico de asignación de contexto de rama a ítems físicos
+compartidos entre múltiples ramas, incluyendo asignaciones iniciales y
+reasignaciones posteriores por decisión del jugador.
+
+
+2. PRINCIPIO FUNDAMENTAL
+
+Un ítem no pertenece intrínsecamente a una rama.
+Un ítem es ASIGNADO a una rama en un contexto de uso.
+
+La asignación:
+- Puede existir desde la obtención del ítem
+- Puede ser modificada posteriormente
+- Es persistente y reversible
+
+
+3. FUENTES DE ASIGNACIÓN (IMPORTANTÍSIMO)
+
+Una asignación de contexto de rama puede originarse en:
+
+- Kit inicial del jugador
+- Recompensas o loot
+- Crafting (fases futuras)
+- Menú de habilidades (FASE L)
+
+El menú NO crea la asignación desde cero,
+solo permite al jugador modificarla conscientemente.
+
+
+4. ASIGNACIÓN INICIAL OBLIGATORIA
+
+Cuando un jugador obtiene un ítem que puede ser usado por varias ramas,
+el sistema DEBE:
+
+- Asignarlo automáticamente a una rama válida
+- Permitir el uso inmediato del ítem según esa rama
+- No requerir intervención del jugador
+
+Ejemplo canónico:
+- Kit inicial:
+  - Espada → GUERRERO
+  - Hacha → LEÑADOR
+
+
+5. CONCEPTO: BRANCH CONTEXT ASSIGNMENT
+
+La asignación de contexto de rama:
+
+- Es por jugador
+- Es por ítem individual (UUID)
+- No modifica el ítem base
+- No altera estadísticas
+- Determina exclusivamente el sistema que interpreta su uso
+
+
+6. MODELO CONCEPTUAL (NO CÓDIGO)
+
+Jugador
+ └── BranchContextAssignments
+       ├── Rama: GUERRERO
+       │     ├── item_uuid_1
+       │     └── item_uuid_2
+       └── Rama: LEÑADOR
+             └── item_uuid_3
+
+
+7. REASIGNACIÓN (FASE L)
+
+El jugador podrá, desde el menú de habilidades:
+
+- Seleccionar una rama
+- Ver los ítems compatibles
+- Elegir uno
+- Cambiar su asignación de rama
+- Confirmar la decisión
+
+La reasignación:
+- No destruye el ítem
+- No duplica ítems
+- No altera estadísticas
+
+
+8. ALCANCE
+
+Aplica a:
+- GUERRERO
+- LEÑADOR
+- HERRERO
+
+No aplica a:
+- Ramas mágicas puras
+- Sistemas sin dependencia de ítems
+
+
+9. PROHIBICIONES EXPLÍCITAS
+
+- Prohibido duplicar ítems por rama
+- Prohibido hardcodear rama en el ítem
+- Prohibido bloquear reasignaciones permanentes
+- Prohibido resolver comportamiento solo por tipo de ítem
+
+
+10. ESTADO FINAL
+
+Este contrato es ley del proyecto y sustituye versiones anteriores.
+Define el comportamiento presente y futuro del sistema de armas compartidas.

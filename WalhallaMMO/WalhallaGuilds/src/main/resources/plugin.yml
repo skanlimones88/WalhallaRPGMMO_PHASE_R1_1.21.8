@@ -1,10 +1,10 @@
 name: WalhallaGuilds
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.guilds.WalhallaGuildsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
 
 commands:
   guild:
-    description: Manage your guild
-    usage: /guild [create|invite|kick|leave|disband|deposit|withdraw|list]
+    description: Manage your guild — create, invite, bank, territories
+    usage: /guild <create|invite|accept|deny|kick|leave|disband|deposit|withdraw|promote|transfer|info|list|territory>

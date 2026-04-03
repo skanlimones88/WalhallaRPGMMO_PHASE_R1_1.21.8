@@ -1,0 +1,155 @@
+ANNEX_COMBAT_STAMINA_MODEL_v1
+
+PROPÓSITO DEL ANEXO
+
+Este anexo define el modelo canónico de estamina para el combate físico en WalhallaMMO.
+
+Su objetivo es:
+
+Cerrar de forma explícita las reglas de consumo, bloqueo, regeneración y feedback de estamina.
+
+Eliminar ambigüedades que bloquean la implementación correcta del flujo de combate físico.
+
+Servir como referencia autoritativa para Core, Combat, RPGMenu y sistemas futuros dependientes.
+
+Este documento no define valores numéricos, únicamente el modelo lógico y sus reglas.
+
+NATURALEZA DE LA ESTAMINA
+
+La estamina es un recurso físico de gameplay, no un elemento de UI.
+
+La estamina no es compartida con la magia ni con recursos arcanos.
+
+Solo acciones físicas (ataques físicos, habilidades físicas, acciones de profesión con esfuerzo) interactúan con la estamina.
+
+POOL DE ESTAMINA
+
+La estamina funciona como un pool global por jugador.
+
+No existe estamina por arma, por ataque ni por subrama.
+
+Todas las acciones físicas consumen del mismo pool.
+
+RELACIÓN ESTAMINA ↔ HAMBRE (MINECRAFT VANILLA)
+
+La barra de hambre original de Minecraft se conserva sin modificaciones.
+
+La cantidad máxima de estamina disponible para el jugador depende de:
+
+El nivel del jugador
+
+El estado de la barra de hambre
+
+A mayor nivel de hambre (menos comida), menor capacidad máxima de estamina.
+
+La estamina no sustituye a la barra de hambre.
+
+Hambre y estamina coexisten y se influyen de forma indirecta.
+
+MODELO DE COSTE DE ESTAMINA
+
+Cada ataque físico tiene un coste de estamina fijo asociado.
+
+El coste depende del tipo de ataque.
+
+El coste no escala automáticamente por nivel, arma o subrama.
+
+Los valores concretos se definirán en documentos posteriores si fuera necesario.
+
+GATE DE EJECUCIÓN (REGLA CRÍTICA)
+
+Si el jugador no dispone de estamina suficiente:
+
+El ataque no se ejecuta
+
+No se aplica daño
+
+No se disparan efectos de combate
+
+El fallo es silencioso a nivel de gameplay:
+
+No se aplican estados negativos
+
+No se fuerzan cooldowns
+
+No se castiga adicionalmente al jugador
+
+FEEDBACK AL JUGADOR
+
+El feedback de estamina es permanente y visual.
+
+El jugador ve en todo momento su barra de estamina.
+
+No es obligatorio mostrar mensajes de error ni sonidos de fallo.
+
+El jugador comprende el bloqueo del ataque observando su HUD.
+
+REGENERACIÓN DE ESTAMINA
+
+La estamina tiene regeneración pasiva.
+
+El modelo de regeneración es híbrido:
+
+Regeneración lenta durante combate
+
+Regeneración más rápida fuera de combate
+
+La regeneración puede acelerarse mediante:
+
+Objetos
+
+Habilidades
+
+Pociones
+
+Estados especiales (por ejemplo invisibilidad)
+
+No existe regeneración instantánea por defecto.
+
+ESTAMINA Y ESTADOS
+
+La estamina no aplica estados negativos directamente.
+
+Estamina baja o a cero solo bloquea la ejecución de acciones físicas.
+
+La estamina no genera estados como Exhausted por sí misma.
+
+Cualquier estado relacionado con estamina deberá definirse en anexos futuros si se desea.
+
+INTERACCIÓN CON XP
+
+Un ataque bloqueado por falta de estamina puede disparar eventos internos de intento.
+
+Un ataque bloqueado por estamina puede generar XP mínima, según reglas de XP futuras.
+
+Este anexo no define cantidades ni fuentes de XP, solo autoriza su existencia.
+
+ALCANCE Y DEPENDENCIAS
+
+Este anexo afecta a los siguientes módulos:
+
+Core
+
+Combat
+
+RPGMenu
+
+XP (solo a nivel conceptual)
+
+UI (solo para visualización de barra)
+
+Este documento no autoriza:
+
+Cambios en la barra de hambre vanilla
+
+Penalizaciones ocultas
+
+Gates implícitos no documentados
+
+ESTADO DEL ANEXO
+
+Estado: CANON CERRADO
+
+Implementación: NO incluida
+
+Este documento habilita la implementación sin invención de reglas.

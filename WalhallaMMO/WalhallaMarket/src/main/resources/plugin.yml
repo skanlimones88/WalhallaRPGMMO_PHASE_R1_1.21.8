@@ -3,11 +3,12 @@ main: walhalla.mmo.market.WalhallaMarketPlugin
 version: 1.5.0
 api-version: "1.21"
 depend: [WalhallaCore]
-softdepend: [WalhallaRPGMenu]
+softdepend: [WalhallaMenu, WalhallaEvents]
 commands:
+  market:
+    description: Player market — buy and sell items for WCOIN
+    usage: /market [open|gui|browse|sellgui|minegui|sell|list|buy|cancel|mine|help]
   walhalla-market:
     description: Admin market tools (OP only)
     permission: walhalla.admin
 permissions:
-  walhalla.admin:
-    default: op

@@ -2,6 +2,21 @@ defaults:
   defaultZoneId: global_safe
 
 rulesets:
+  INTRAMUROS:
+    name: Intramuros
+    zoneType: INTRAMUROS
+    pvpEnabled: false
+    friendlyFireEnabled: false
+    combatAllowed: true
+    professionsAllowed: []
+    allowedTools: []
+    deathPenalty: NONE
+    respawnProtectionDurationMs: 10000
+    ccRulesetId: DEFAULT
+    economyEnabled: true
+    zoneSpecificFlags:
+      public_city: true
+
   SAFE:
     name: Safe Zone
     zoneType: SAFE

@@ -1,0 +1,140 @@
+ANNEX_CRAFTING_TREE_UI_MODEL_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Anexo canónico (UI / Profesiones y Crafteo)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad: CONTRACT_RPG_MENU_ARCHITECTURE_v1
+
+==================================================
+1. PROPÓSITO DEL ANEXO
+==================================================
+
+Este anexo define cómo deben representarse los árboles de crafteo
+y la progresión de profesiones dentro del RPGMenu.
+
+Su objetivo es reproducir un modelo tipo Albion:
+- progresión por acción
+- árboles claros
+- planificación económica
+- separación estricta de sistemas
+
+==================================================
+2. PRINCIPIOS CANÓNICOS DE CRAFTEO
+==================================================
+
+2.1 Naturaleza del crafteo
+
+El crafteo pertenece a las PROFESIONES.
+
+El crafteo:
+- no pertenece al combate
+- no pertenece a las armas
+- no pertenece a las ramas del personaje
+
+--------------------------------------------------
+
+2.2 Progresión por uso
+
+La progresión de crafteo se basa en:
+- ejecutar acciones de profesión
+- fabricar ítems
+- cumplir requisitos económicos
+
+==================================================
+3. UBICACIÓN CANÓNICA EN LA UI
+==================================================
+
+El crafteo vive exclusivamente en:
+
+RPGMenu → Sección PROFESIONES / CRAFTEO
+
+Está prohibido:
+- mostrar árboles de crafteo en el menú principal
+- mezclar crafteo con armas
+- mezclar crafteo con ramas de personaje
+
+==================================================
+4. CONTENIDO OBLIGATORIO DEL MENÚ DE CRAFTEO
+==================================================
+
+El menú de crafteo debe mostrar:
+
+- listado de profesiones existentes
+- estado de cada profesión:
+  - no activa
+  - activa
+  - progresando
+- árbol de crafteo por profesión
+- recetas desbloqueadas
+- recetas bloqueadas
+- requisitos para desbloqueo
+- progreso actual
+
+--------------------------------------------------
+
+4.1 Profesiones no activas
+
+Las profesiones no activas:
+- deben mostrarse
+- solo en modo informativo
+- sin permitir interacción
+
+--------------------------------------------------
+
+4.2 Profesiones activas
+
+Las profesiones activas:
+- muestran progreso real
+- muestran recetas disponibles
+- permiten planificación de avance
+
+==================================================
+5. INTERACCIONES PERMITIDAS
+==================================================
+
+Está permitido:
+
+- navegar por árboles de crafteo
+- consultar recetas
+- consultar requisitos
+- planificar progreso
+
+Está prohibido:
+
+- ejecutar crafteo desde el menú
+- consumir recursos
+- crear ítems
+- equipar resultados
+
+==================================================
+6. PLANIFICACIÓN ECONÓMICA
+==================================================
+
+El menú de crafteo debe permitir:
+
+- evaluar inversión de tiempo
+- evaluar inversión de recursos
+- comparar rutas de progresión
+
+==================================================
+7. ESCALABILIDAD
+==================================================
+
+Este modelo soporta:
+
+- nuevas profesiones
+- nuevas recetas
+- nuevos árboles
+- ramas económicas futuras
+
+Sin rediseñar el RPGMenu.
+
+==================================================
+8. CARÁCTER VINCULANTE
+==================================================
+
+Cualquier UI de crafteo que contradiga este anexo
+se considera no canónica.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

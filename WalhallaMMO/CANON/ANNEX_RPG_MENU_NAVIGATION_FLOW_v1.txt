@@ -1,0 +1,227 @@
+ANNEX_RPG_MENU_NAVIGATION_FLOW_v1
+Proyecto: WalhallaMMO / ValhallaCraft
+Tipo: Anexo canónico (UI / Flujo de Navegación del RPGMenu)
+Estado: PROPUESTO – Pendiente de validación
+Autoridad:
+- CONTRACT_RPG_MENU_ARCHITECTURE_v1
+- ANNEX_WEAPON_PROGRESSION_UI_MODEL_v1
+- ANNEX_CRAFTING_TREE_UI_MODEL_v1
+- ANNEX_WEAPON_CONFIGURATION_UI_MODEL_v1
+
+==================================================
+1. PROPÓSITO DEL ANEXO
+==================================================
+
+Este anexo define de manera exhaustiva el flujo de navegación
+del RPGMenu, estableciendo reglas claras para:
+
+- entrada y salida del RPGMenu
+- navegación entre secciones
+- retorno entre niveles
+- estados válidos e inválidos
+- prevención de bucles o bloqueos de UI
+
+Su objetivo es garantizar una experiencia:
+- clara
+- reversible
+- sin estados muertos
+- consistente con el canon
+
+Este documento NO define diseño visual ni layouts.
+
+==================================================
+2. PRINCIPIO FUNDAMENTAL DE NAVEGACIÓN
+==================================================
+
+El RPGMenu debe comportarse como un árbol de navegación
+finito y reversible.
+
+En cualquier momento:
+- el jugador debe saber dónde está
+- el jugador debe poder volver atrás
+- el jugador debe poder salir completamente
+
+Ninguna acción de navegación puede dejar al jugador atrapado.
+
+==================================================
+3. PUNTO DE ENTRADA CANÓNICO
+==================================================
+
+3.1 Entrada principal
+
+El RPGMenu solo puede abrirse mediante:
+- el ítem de menú autorizado
+- o el botón RPGMenu en el menú principal
+
+No existen otros puntos de entrada canónicos.
+
+--------------------------------------------------
+
+3.2 Estado requerido
+
+El RPGMenu solo es navegable si:
+- PlayerState es ACTIVE
+- el perfil está habilitado para UI
+- no existe bloqueo explícito del Core
+
+Si no se cumplen las condiciones:
+- el RPGMenu puede abrirse solo en modo informativo
+- las interacciones quedan deshabilitadas
+
+==================================================
+4. ESTRUCTURA DE NAVEGACIÓN
+==================================================
+
+4.1 Nivel raíz del RPGMenu
+
+El nivel raíz actúa como HUB del RPGMenu.
+
+Desde el nivel raíz se accede a:
+- Personaje (Ramas y nodos)
+- Árboles no elegidos (planificación)
+- Armas (progresión)
+- Profesiones / Crafteo
+- Configuración de armas (WeaponMods)
+- Magia
+- XP y progresión
+
+El nivel raíz:
+- no ejecuta acciones irreversibles
+- solo redirige a sub-secciones
+
+--------------------------------------------------
+
+4.2 Sub-secciones
+
+Cada sub-sección:
+- es responsable de un único sistema
+- no mezcla responsabilidades
+- no abre sub-menús de otros sistemas
+
+==================================================
+5. REGLAS DE RETORNO
+==================================================
+
+5.1 Retorno local
+
+Cada sub-sección debe permitir:
+- volver al nivel inmediatamente superior
+- sin perder estado visual
+
+--------------------------------------------------
+
+5.2 Retorno global
+
+Desde cualquier punto del RPGMenu:
+- debe existir una acción clara para volver al nivel raíz
+- o cerrar completamente el RPGMenu
+
+--------------------------------------------------
+
+5.3 Cierre del RPGMenu
+
+El cierre del RPGMenu:
+- devuelve al jugador al estado de juego
+- no ejecuta lógica adicional
+- no confirma acciones implícitas
+
+==================================================
+6. PROFUNDIDAD MÁXIMA DE NAVEGACIÓN
+==================================================
+
+La navegación del RPGMenu está limitada a una profundidad
+máxima de tres niveles:
+
+Nivel 0: Juego
+Nivel 1: RPGMenu raíz
+Nivel 2: Sección
+Nivel 3: Sub-sección / Detalle
+
+Está prohibido:
+- anidar menús más allá de este nivel
+- crear cadenas infinitas de sub-menús
+
+==================================================
+7. ESTADOS MODALES
+==================================================
+
+7.1 Definición
+
+Un estado modal es aquel que:
+- requiere confirmación explícita
+- bloquea temporalmente la navegación
+
+--------------------------------------------------
+
+7.2 Uso permitido
+
+Los estados modales solo pueden usarse para:
+- confirmaciones irreversibles
+- advertencias críticas
+- validaciones finales
+
+--------------------------------------------------
+
+7.3 Restricciones
+
+Está prohibido:
+- usar estados modales para navegación normal
+- encadenar modales
+- impedir salida de un modal sin opción clara
+
+==================================================
+8. SINCRONIZACIÓN CON EL CORE
+==================================================
+
+El RPGMenu debe reaccionar dinámicamente a:
+
+- cambios de estado del jugador
+- validaciones del Core
+- bloqueos temporales (por ejemplo, entrar en combate)
+
+Si el Core invalida una acción:
+- la UI debe reflejarlo inmediatamente
+- sin dejar al jugador en un estado inconsistente
+
+==================================================
+9. COMPORTAMIENTO EN CAMBIO DE CONTEXTO
+==================================================
+
+Si el jugador:
+
+- entra en combate
+- cambia de mundo
+- se desconecta
+- muere
+
+Mientras el RPGMenu está abierto:
+
+- el RPGMenu debe cerrarse de forma segura
+- o pasar automáticamente a modo informativo
+- sin ejecutar acciones pendientes
+
+==================================================
+10. EXCLUSIONES EXPLÍCITAS
+==================================================
+
+Está prohibido:
+
+- abrir el RPGMenu desde sub-menús no autorizados
+- permitir navegación circular sin retorno
+- ocultar opciones de salida
+- bloquear al jugador en menús internos
+- ejecutar acciones sin confirmación cuando el canon lo exige
+
+==================================================
+11. CARÁCTER VINCULANTE
+==================================================
+
+Cualquier implementación de navegación del RPGMenu
+que contradiga este anexo se considera no canónica.
+
+Este anexo prevalece sobre decisiones de implementación
+relativas a flujo y navegación.
+
+==================================================
+FIN DEL DOCUMENTO
+==================================================

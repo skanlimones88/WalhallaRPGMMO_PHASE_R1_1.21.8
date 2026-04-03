@@ -1,0 +1,32 @@
+CONTRACT_INITIAL_BRANCH_SELECTION_FINAL_v1
+
+CONTEXTO
+Este contrato cierra definitivamente el diseño del sistema
+"Selecciona 4 ramas" para beta cerrada.
+
+REGLAS FUNCIONALES
+1. El jugador entra con PlayerState = NEW
+2. La UI muestra TODAS las ramas disponibles
+3. El jugador selecciona exactamente 4 ramas
+4. Al confirmar:
+   - Se envía InitialBranchesConfirmRequest al Core
+   - El Core valida:
+     - Conteo == 4
+     - Ramas existentes
+     - PlayerState == NEW
+5. Si es válido:
+   - PlayerState → ACTIVE
+   - Ramas persistidas
+   - UI de onboarding nunca vuelve a mostrarse
+
+ERRORES CANÓNICOS
+- INVALID_COUNT
+- UNKNOWN_BRANCH
+- INVALID_PLAYER_STATE
+
+NO EXISTE
+- Re-selección
+- Modo prueba
+- Confirmación reversible
+
+FIN DEL CONTRATO

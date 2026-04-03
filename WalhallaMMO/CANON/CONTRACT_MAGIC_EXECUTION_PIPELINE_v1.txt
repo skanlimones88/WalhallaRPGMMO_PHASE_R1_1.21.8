@@ -1,0 +1,187 @@
+CONTRACT_MAGIC_EXECUTION_PIPELINE_v1
+
+PROPÓSITO DEL CONTRATO
+
+Este contrato define el pipeline canónico de ejecución de magia para la rama Mago en WalhallaMMO.
+
+Su objetivo es:
+
+Establecer de forma explícita el orden y las responsabilidades en la ejecución de hechizos.
+
+Garantizar la separación estricta entre magia y combate físico.
+
+Evitar gates compartidos incorrectos con sistemas físicos.
+
+Habilitar la implementación sin invención de reglas ni contradicciones con el canon existente.
+
+Este contrato no define valores numéricos, efectos visuales ni implementación técnica.
+Define únicamente el modelo lógico y el flujo de ejecución.
+
+NATURALEZA DE LA MAGIA
+
+La magia es un sistema de gameplay independiente del combate físico.
+
+La magia no utiliza estamina.
+
+La magia no está sujeta a las reglas de validación del combate físico.
+
+El Mago es una rama con identidad y pipeline propios.
+
+RECURSO MÁGICO
+
+El recurso mágico del Mago se denomina explícitamente: Mana.
+
+Todo hechizo consume mana como condición previa a su ejecución.
+
+Si el jugador no dispone de mana suficiente, el hechizo no puede ejecutarse correctamente.
+
+UNIDAD DE ACCIÓN
+
+El hechizo es la unidad fundamental de acción mágica.
+
+No existe un “ataque mágico genérico”.
+
+Cada hechizo define:
+
+su coste de mana
+
+su cooldown (si aplica)
+
+su comportamiento y efectos
+
+Los hechizos se equipan y ejecutan de forma explícita por el jugador.
+
+GATE DE VALIDACIÓN MÁGICA
+
+La magia utiliza un sistema de validación propio.
+
+La validación mágica se realiza mediante un MagicValidationService independiente.
+
+La validación mágica no reutiliza CombatValidationService ni comparte lógica con validaciones físicas.
+
+ORDEN DEL PIPELINE DE EJECUCIÓN
+
+El orden canónico del pipeline de ejecución mágica es el siguiente:
+
+Consumo de recursos (mana)
+
+Validación del hechizo
+
+Ejecución del hechizo
+
+Aplicación de efectos y estados
+
+Feedback visual y sonoro
+
+Si el consumo de mana falla, el pipeline no continúa.
+
+FALLO POR FALTA DE RECURSO
+
+Si no hay mana suficiente:
+
+El hechizo no se ejecuta correctamente
+
+No se aplican efectos completos
+
+El fallo no produce cast parcial válido.
+
+El feedback del fallo se rige por los contratos de feedback, no por este documento.
+
+COOLDOWNS MÁGICOS
+
+Los hechizos pueden tener cooldowns.
+
+El cooldown es opcional y se define por hechizo.
+
+El coste de mana y el cooldown:
+
+Son independientes entre sí
+
+Se declaran en la definición del hechizo (por ejemplo en YML)
+
+TARGETING
+
+El sistema mágico no exige target por defecto.
+
+Cada hechizo define explícitamente si:
+
+requiere un objetivo
+
+requiere una posición
+
+no requiere ningún target
+
+La validación de targeting forma parte de la validación del propio hechizo.
+
+APLICACIÓN DE DAÑO MÁGICO
+
+El daño mágico es independiente del CombatEngine.
+
+La magia no utiliza CombatEngine para resolver daño.
+
+El cálculo y aplicación del daño mágico forman parte del pipeline mágico propio.
+
+EVENTOS
+
+La ejecución de un hechizo debe disparar eventos canónicos.
+
+Estos eventos permiten:
+
+desacoplar sistemas
+
+habilitar XP, logros y sistemas externos
+
+Los eventos mágicos no reutilizan eventos de combate físico.
+
+RELACIÓN CON XP (CONCEPTUAL)
+
+La ejecución correcta de un hechizo puede generar eventos de XP.
+
+Se garantiza como mínimo:
+
+XP de subrama mágica por ejecución correcta
+
+Si el hechizo impacta una entidad:
+
+La muerte de dicha entidad puede generar XP adicional
+
+Esta XP se gestiona por los contratos de XP correspondientes
+
+Este contrato no define cantidades ni distribución de XP.
+
+FEEDBACK
+
+El feedback de la ejecución mágica se rige por:
+CONTRACT_COMBAT_FEEDBACK_MINIMUM_v1.txt
+
+El feedback no participa en validación ni lógica de ejecución.
+
+ALCANCE DEL CONTRATO
+
+Este contrato afecta a los siguientes módulos:
+
+Spells
+
+Core (eventos)
+
+UI / Feedback
+
+XP (conceptual)
+
+Este contrato no autoriza:
+
+Uso de estamina
+
+Uso de CombatEngine
+
+Balance numérico
+
+Reglas físicas compartidas
+
+ESTADO DEL CONTRATO
+
+Estado: CANON CERRADO
+Implementación: NO incluida
+
+Este contrato habilita la implementación del sistema mágico
+de forma independiente, coherente y sin invención de reglas.

@@ -1,19 +1,17 @@
 name: WalhallaSkills
-version: 1.5.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.skills.WalhallaSkillsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WalhallaCombat]
 
 commands:
   skills:
-    description: Open skill tree menu
-    usage: /skills [reset]
+    description: View and configure active skills
+    usage: /skills [info|subrama <name>|reset <player> <weaponKey>]
     aliases: [talents, sk]
+    permission: walhalla.skills.use
 
 permissions:
   walhalla.skills.use:
-    description: Use skill system
-    default: true
-  walhalla.skills.reset:
-    description: Reset talents
     default: true

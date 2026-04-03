@@ -1,12 +1,22 @@
 name: WalhallaEvents
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.events.WalhallaEventsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WalhallaZones, WalhallaGuilds, EliteMobs]
 
 commands:
   event:
-    description: Manage server events
-    usage: /event [list|start <id>|info <id>]
+    description: Server event management (world bosses)
+    usage: /event <boss spawn <type>>
     permission: walhalla.events.use
-    permission-message: You don't have permission to use this command
+  gloria:
+    description: Check your Fame/Gloria rank and leaderboard
+    usage: /gloria [player|leaderboard|reset]
+  daily:
+    description: View and claim your daily objective
+    usage: /daily [claim]
+
+permissions:
+  walhalla.events.use:
+    default: true

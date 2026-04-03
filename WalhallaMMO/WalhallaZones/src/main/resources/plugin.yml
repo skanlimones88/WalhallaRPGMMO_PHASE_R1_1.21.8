@@ -1,15 +1,23 @@
 name: WalhallaZones
-version: 0.6.0-SNAPSHOT
+version: 1.5.0
 main: walhalla.mmo.zones.WalhallaZonesPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WorldGuard]
 
 commands:
   whzones:
-    description: WalhallaZones admin commands (OP only)
-    usage: /whzones <reload|where>
+    description: WalhallaZones admin commands
+    usage: /whzones <reload|where|city|reset|spawn|encounters>
+  pvp:
+    description: Toggle PvP flag in Contested zones
+    usage: /pvp
 
 permissions:
   walhalla.admin.zones:
-    description: Allows zone reload/inspect
+    description: Allows zone admin commands, city tools and reload/inspect
+    default: op
+
+  walhalla.admin.build:
+    description: Allows bypassing protected city terrain
     default: op
