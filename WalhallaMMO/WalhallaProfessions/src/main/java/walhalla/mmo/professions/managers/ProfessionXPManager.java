@@ -1,0 +1,94 @@
+package walhalla.mmo.professions.managers;
+
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
+
+import java.util.EnumSet;
+import java.util.Set;
+
+/**
+ * Grants branch XP and WCRAFT for trade profession actions.
+ */
+public class ProfessionXPManager {
+
+    // ── Material sets per trade branch ────────────────────────────────────────
+
+    private static final Set<Material> LOGS = EnumSet.of(
+        Material.OAK_LOG, Material.SPRUCE_LOG, Material.BIRCH_LOG,
+        Material.JUNGLE_LOG, Material.ACACIA_LOG, Material.DARK_OAK_LOG,
+        Material.MANGROVE_LOG, Material.CHERRY_LOG, Material.BAMBOO_BLOCK,
+        Material.OAK_WOOD, Material.SPRUCE_WOOD, Material.BIRCH_WOOD,
+        Material.JUNGLE_WOOD, Material.ACACIA_WOOD, Material.DARK_OAK_WOOD
+    );
+
+    private static final Set<Material> ORES = EnumSet.of(
+        Material.COAL_ORE, Material.DEEPSLATE_COAL_ORE,
+        Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE,
+        Material.GOLD_ORE, Material.DEEPSLATE_GOLD_ORE,
+        Material.DIAMOND_ORE, Material.DEEPSLATE_DIAMOND_ORE,
+        Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
+        Material.LAPIS_ORE, Material.DEEPSLATE_LAPIS_ORE,
+        Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE,
+        Material.COPPER_ORE, Material.DEEPSLATE_COPPER_ORE,
+        Material.NETHER_QUARTZ_ORE, Material.NETHER_GOLD_ORE,
+        Material.ANCIENT_DEBRIS
+    );
+
+    private static final Set<Material> HERBS = EnumSet.of(
+        Material.WHEAT, Material.CARROTS, Material.POTATOES, Material.BEETROOTS,
+        Material.NETHER_WART, Material.SWEET_BERRY_BUSH, Material.PITCHER_PLANT,
+        Material.TORCHFLOWER, Material.DANDELION, Material.POPPY,
+        Material.BLUE_ORCHID, Material.ALLIUM, Material.AZURE_BLUET,
+        Material.RED_TULIP, Material.ORANGE_TULIP, Material.WHITE_TULIP,
+        Material.PINK_TULIP, Material.OXEYE_DAISY, Material.CORNFLOWER,
+        Material.LILY_OF_THE_VALLEY, Material.WITHER_ROSE,
+        Material.SUNFLOWER, Material.LILAC, Material.ROSE_BUSH, Material.PEONY,
+        Material.FERN, Material.LARGE_FERN, Material.TALL_GRASS,
+        Material.BROWN_MUSHROOM, Material.RED_MUSHROOM,
+        Material.SUGAR_CANE, Material.BAMBOO, Material.CACTUS
+    );
+
+    // WCRAFT per action
+    private static final long WCRAFT_LENYADOR = 3L;
+    private static final long WCRAFT_MINERO   = 5L;
+    private static final long WCRAFT_HIERBAS  = 2L;
+    private static final long WCRAFT_PESCADOR = 4L;
+    private static final long WCRAFT_HERRERO  = 5L;
+
+    // Branch XP per action
+    private static final long XP_PER_ACTION = 10L;
+
+    public void onBlockBreak(Player player, Material broken) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null || !profile.hasBranchesSelected()) return;
+
+        if (LOGS.contains(broken) && profile.hasBranch(Branch.LENYADOR)) {
+            grantXPAndCurrency(player, profile, Branch.LENYADOR, WCRAFT_LENYADOR);
+        } else if (ORES.contains(broken) && profile.hasBranch(Branch.MINERO)) {
+            grantXPAndCurrency(player, profile, Branch.MINERO, WCRAFT_MINERO);
+        } else if (HERBS.contains(broken) && profile.hasBranch(Branch.DON_HIERBAS)) {
+            grantXPAndCurrency(player, profile, Branch.DON_HIERBAS, WCRAFT_HIERBAS);
+        }
+    }
+
+    public void onFishCatch(Player player) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null || !profile.hasBranch(Branch.PESCADOR)) return;
+        grantXPAndCurrency(player, profile, Branch.PESCADOR, WCRAFT_PESCADOR);
+    }
+
+    public void onRepairAction(Player player) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null || !profile.hasBranch(Branch.HERRERO)) return;
+        grantXPAndCurrency(player, profile, Branch.HERRERO, WCRAFT_HERRERO);
+    }
+
+    private void grantXPAndCurrency(Player player, PlayerProfile profile,
+                                     Branch branch, long wcraft) {
+        WalhallaAPI.get().getBranch().grantXP(player, branch, XP_PER_ACTION);
+        profile.depositWcraft(wcraft);
+    }
+}

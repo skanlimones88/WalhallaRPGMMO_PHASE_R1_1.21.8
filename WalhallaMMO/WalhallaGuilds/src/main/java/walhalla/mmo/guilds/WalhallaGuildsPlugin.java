@@ -1,0 +1,50 @@
+package walhalla.mmo.guilds;
+
+import walhalla.mmo.guilds.db.GuildDatabase;
+
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.sql.SQLException;
+
+public class WalhallaGuildsPlugin extends JavaPlugin {
+
+    private GuildDatabase db;
+    private GuildManager guildManager;
+    private TerritoryManager territoryManager;
+
+    @Override
+    public void onEnable() {
+        // Ensure data folder exists
+        getDataFolder().mkdirs();
+        File dbFile = new File(getDataFolder(), "guilds.db");
+
+        try {
+            db = new GuildDatabase(dbFile.getAbsolutePath(), getLogger());
+        } catch (SQLException e) {
+            getLogger().severe("Failed to open guilds.db: " + e.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        guildManager = new GuildManager(db);
+        territoryManager = new TerritoryManager(db, guildManager);
+
+        GuildCommand guildCommand = new GuildCommand(guildManager, territoryManager, this);
+        getCommand("guild").setExecutor(guildCommand);
+        getCommand("guild").setTabCompleter(guildCommand);
+
+        getServer().getPluginManager().registerEvents(new GuildListener(guildManager), this);
+
+        getLogger().info("WalhallaGuilds enabled — " + guildManager.getAllGuilds().size() + " guilds loaded.");
+    }
+
+    public GuildManager getGuildManager()         { return guildManager; }
+    public TerritoryManager getTerritoryManager() { return territoryManager; }
+
+    @Override
+    public void onDisable() {
+        if (db != null) db.close();
+        getLogger().info("WalhallaGuilds disabled.");
+    }
+}

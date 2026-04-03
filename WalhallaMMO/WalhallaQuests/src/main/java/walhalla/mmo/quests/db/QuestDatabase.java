@@ -1,0 +1,133 @@
+package walhalla.mmo.quests.db;
+
+import java.sql.*;
+import java.util.*;
+import java.util.logging.Logger;
+
+/**
+ * Stores quest progress per player.
+ *
+ * status: ACTIVE | COMPLETE | CLAIMED
+ * progress: comma-separated integers, one per objective index
+ */
+public class QuestDatabase {
+
+    public record QuestRow(String questId, String status, int[] progress, long startedAt) {}
+
+    private final Connection conn;
+
+    public QuestDatabase(String path, Logger log) throws SQLException {
+        conn = DriverManager.getConnection("jdbc:sqlite:" + path);
+        try (var _s = conn.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
+        createTables();
+    }
+
+    private void createTables() throws SQLException {
+        conn.createStatement().execute("""
+            CREATE TABLE IF NOT EXISTS player_quests (
+                uuid       TEXT NOT NULL,
+                quest_id   TEXT NOT NULL,
+                status     TEXT NOT NULL DEFAULT 'ACTIVE',
+                progress   TEXT NOT NULL DEFAULT '',
+                started_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+                PRIMARY KEY (uuid, quest_id)
+            )""");
+    }
+
+    public Optional<QuestRow> getQuest(UUID uuid, String questId) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=? AND quest_id=?")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, questId);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) return Optional.of(parseRow(rs));
+        } catch (SQLException e) { e.printStackTrace(); }
+        return Optional.empty();
+    }
+
+    public List<QuestRow> getActiveQuests(UUID uuid) {
+        List<QuestRow> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=? AND status='ACTIVE'")) {
+            ps.setString(1, uuid.toString());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) list.add(parseRow(rs));
+        } catch (SQLException e) { e.printStackTrace(); }
+        return list;
+    }
+
+    public List<QuestRow> getAllQuests(UUID uuid) {
+        List<QuestRow> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=?")) {
+            ps.setString(1, uuid.toString());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) list.add(parseRow(rs));
+        } catch (SQLException e) { e.printStackTrace(); }
+        return list;
+    }
+
+    public void startQuest(UUID uuid, String questId, int objectiveCount) {
+        String emptyProgress = "0".repeat(objectiveCount).replace("", ",").replaceFirst(",","")
+            .substring(0, Math.max(0, objectiveCount * 2 - 1));
+        // Build "0,0,0..." for N objectives
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < objectiveCount; i++) { if (i > 0) sb.append(","); sb.append("0"); }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT OR IGNORE INTO player_quests (uuid, quest_id, status, progress) VALUES (?,?,'ACTIVE',?)")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, questId);
+            ps.setString(3, sb.toString());
+            ps.executeUpdate();
+        } catch (SQLException e) { e.printStackTrace(); }
+    }
+
+    public void updateProgress(UUID uuid, String questId, int[] progress) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < progress.length; i++) { if (i > 0) sb.append(","); sb.append(progress[i]); }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE player_quests SET progress=? WHERE uuid=? AND quest_id=?")) {
+            ps.setString(1, sb.toString());
+            ps.setString(2, uuid.toString());
+            ps.setString(3, questId);
+            ps.executeUpdate();
+        } catch (SQLException e) { e.printStackTrace(); }
+    }
+
+    public void setStatus(UUID uuid, String questId, String status) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE player_quests SET status=? WHERE uuid=? AND quest_id=?")) {
+            ps.setString(1, status);
+            ps.setString(2, uuid.toString());
+            ps.setString(3, questId);
+            ps.executeUpdate();
+        } catch (SQLException e) { e.printStackTrace(); }
+    }
+
+    /** For repeatable quests: delete old row so the quest can be started again. */
+    public void deleteQuest(UUID uuid, String questId) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "DELETE FROM player_quests WHERE uuid=? AND quest_id=?")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, questId);
+            ps.executeUpdate();
+        } catch (SQLException e) { e.printStackTrace(); }
+    }
+
+    private QuestRow parseRow(ResultSet rs) throws SQLException {
+        String questId = rs.getString("quest_id");
+        String status  = rs.getString("status");
+        String progStr = rs.getString("progress");
+        long startedAt = rs.getLong("started_at");
+        String[] parts = progStr.split(",");
+        int[] progress = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            try { progress[i] = Integer.parseInt(parts[i].trim()); } catch (NumberFormatException e) { progress[i] = 0; }
+        }
+        return new QuestRow(questId, status, progress, startedAt);
+    }
+
+    public void close() {
+        try { if (conn != null && !conn.isClosed()) conn.close(); } catch (SQLException ignored) {}
+    }
+}
