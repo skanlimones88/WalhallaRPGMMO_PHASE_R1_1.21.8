@@ -1,0 +1,43 @@
+name: Walhalla PR Build
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "WalhallaMMO/**"
+      - ".github/workflows/**"
+      - ".github/pull_request_template.md"
+  workflow_dispatch:
+
+concurrency:
+  group: walhalla-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: WalhallaMMO
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build Multi-Module Maven Project
+        run: mvn clean package -q
+
+      - name: Upload Built JARs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: walhalla-jars-${{ github.run_number }}
+          path: WalhallaMMO/**/target/walhalla-*.jar
+          if-no-files-found: warn
