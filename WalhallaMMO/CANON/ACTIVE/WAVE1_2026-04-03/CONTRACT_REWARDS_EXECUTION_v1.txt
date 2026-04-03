@@ -1,0 +1,98 @@
+PROYECTO: WalhallaMMOonline
+NOMBRE: CONTRACT_REWARDS_EXECUTION_v1
+ESTADO: CANÓNICO PROPUESTO (REQUERIDO PHASE C)
+
+------------------------------------------------------------
+0) PROPÓSITO
+------------------------------------------------------------
+Definir cómo se ejecutan las recompensas dentro del juego a partir de eventos
+canónicos validados. Este contrato cubre el otorgamiento de loot básico,
+materiales y objetos tras la muerte de enemigos, finalización de acciones de
+profesión o completado de misiones futuras. Su intención es separar de forma
+clara la generación de recompensas del cálculo de daño o XP, evitando duplicidad
+y exploits.
+
+------------------------------------------------------------
+1) ALCANCE
+------------------------------------------------------------
+Se aplica a:
+- Recompensas obtenidas tras un `EVENT_DEATH_VALIDATED` (loot de enemigos).
+- Recompensas obtenidas en `EVENT_PROFESSION_RESULT_GRANTED` (subproductos de
+  crafting o rare drops de nodos).
+- Recompensas futuras por misiones o achievements (cuando se implementen
+  contractualmente).
+
+No incluye recompensas económicas (moneda), que se mantienen bloqueadas hasta
+la creación de un puente de economía conforme a `CONTRACT_ECONOMY_PERSISTENCE_v1`.
+
+------------------------------------------------------------
+2) TRIGGER DE RECOMPENSAS
+------------------------------------------------------------
+Las recompensas sólo pueden originarse a partir de eventos canónicos:
+
+1. `EVENT_DEATH_VALIDATED` – Genera loot para uno o más actores en función de la
+   contribución al combate y las reglas de loot de la zona.
+2. `EVENT_PROFESSION_RESULT_GRANTED` – Puede generar items adicionales
+   (raros, byproducts) según la profesión, el nodo y la afinidad del actor.
+3. `EVENT_QUEST_COMPLETED` (no implementado) – Se usará en misiones y logros.
+
+No se permite otorgar items como resultado de acciones de UI, de sistemas
+externos o de triggers arbitrarios fuera de estos eventos.
+
+------------------------------------------------------------
+3) PROCESO DE GENERACIÓN
+------------------------------------------------------------
+El flujo de generación de recompensas es el siguiente:
+
+1. **Identificación de la tabla de loot**: Cada trigger referencia una tabla de
+   loot definida en `ANNEX_LOOT_TABLES_CATALOG_v1`. La selección se basa en
+   atributos como tipo de enemigo, nivel del nodo, dificultad de la receta o
+   reglas de zona. Las tablas de loot definen IDs de items y sus
+   probabilidad relativa (Phase D podrá convertir probabilidades en semillas
+   deterministas; en Phase C se pueden usar rangos fijos o drop garantizado).
+
+2. **Generación determinista**: Para Phase C se recomienda evitar RNG; se puede
+   definir un drop fijo por nivel/tipo o utilizar una seed canónica derivada de
+   `event_id` y del actor receptor para resolver las probabilidades sin sesgo.
+
+3. **Asignación y ownership**: Una vez determinados los items, se asignan al
+   actor o grupo de actores según las reglas de distribución:
+   - Para loot de enemigos: se usa el listado de contributors en
+     `EVENT_DEATH_VALIDATED` para distribuir el loot. Si hay party, se puede
+     aplicar un sistema de roll o rotación (Phase D).
+   - Para resultados de profesión: el actor que ejecuta la acción recibe todos
+     los items; si el nodo pertenece a un grupo (p.ej. guild), se pueden
+     aplicar tasas o cuotas según contratos futuros.
+
+4. **Emisión de `EVENT_REWARD_GRANTED`**: Se emite un evento con la lista de
+   items otorgados, receptor/es, motivo (death/profession/quest). Este evento
+   será consumido por inventarios y UI.
+
+------------------------------------------------------------
+4) ESTRUCTURA DE EVENTO
+------------------------------------------------------------
+`EVENT_REWARD_GRANTED` incluirá los siguientes campos:
+
+- `event_id`: Identificador único.
+- `timestamp`: Tiempo canónico.
+- `source_event_id`: El event_id del evento desencadenante (death, profession, quest).
+- `recipient_ids`: Lista de actores que reciben la recompensa.
+- `items_granted`: Lista de objetos con sus cantidades.
+- `reason`: Enum (DEATH_LOOT | PROFESSION_RESULT | QUEST_REWARD).
+- `zone_id`: Zona donde ocurre, para trazabilidad.
+
+------------------------------------------------------------
+5) RESTRICCIONES Y NOTAS
+------------------------------------------------------------
+* **Sin moneda**: Ningún evento de recompensa puede otorgar moneda hasta que
+  exista un contrato de persistencia económica activo.
+* **No acumulación de probabilidades**: Si se usan probabilidades en Phase C,
+  deben resolverse de forma determinista a nivel de evento; no se acumulan
+  tras múltiples muertes o profesiones (evita farmeo explotable).
+* **Integridad de inventario**: La actualización del inventario debe ser
+  atómica con la emisión del evento; si falla la escritura, se cancela el
+  otorgamiento y se devuelve un error al receptor.
+* **Respetar limitaciones de inventario**: Si un actor no tiene espacio
+  suficiente, los items se pueden enviar a un “limbo de recompensa” o
+  almacenarse en un contenedor temporal, según reglas definidas en contratos
+  futuros.

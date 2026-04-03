@@ -1,0 +1,47 @@
+CONTRACTO: CONTRACT_CONFORMANCE_TEST_SUITE_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Proporcionar un marco para la creación de suites de pruebas de conformidad que verifiquen
+  que las implementaciones de WalhallaMMOonline cumplen con los contratos canónicos.
+  Estas pruebas sirven tanto para desarrollo como para auditorías externas.
+
+ALCANCE
+  • Aplica a todos los contratos canónicos; cada contrato debe tener al menos un conjunto de
+    test vectors para validar sus reglas e invariantes.
+  • No obliga a exponer estas pruebas al usuario final; es una herramienta interna de QA.
+
+DEFINICIONES
+  • Test vector: Conjunto de entradas definidas y resultados esperados que ejercitan una
+    funcionalidad específica.
+  • Caso de prueba de conformidad: Descripción de precondiciones, acciones y aserciones que
+    validan un comportamiento.
+  • Suite de pruebas: Colección organizada de casos de prueba que validan un contrato o un
+    grupo de contratos relacionados.
+
+REGLAS
+  TS-1 Cobertura mínima
+    a) Cada contrato debe estar acompañado de un “annex_test_vectors” que describa entradas
+       representativas y resultados esperados.
+    b) Las pruebas deben cubrir casos límite, errores esperados y flujos nominales.
+
+  TS-2 Determinismo
+    a) Para contratos que incluyan procesos aleatorios, las pruebas deben fijar seeds
+       específicas para que los resultados sean reproducibles.
+    b) Los resultados deben ser comparados con valores esperados exactos (no aproximados).
+
+  TS-3 Reporte de resultados
+    a) Cada caso de prueba debe producir un reporte que indique éxito o fallo, junto con
+       detalles de los valores obtenidos y esperados.
+    b) Los fallos deben señalar qué regla del contrato se infringió.
+
+  TS-4 Actualización de pruebas
+    a) Si un contrato se actualiza a una nueva versión, se deben revisar y actualizar sus
+       test vectors para reflejar los cambios. Versión de contrato y de pruebas deben ir en
+       paralelo.
+
+NOTAS
+  • Esta suite es una base; los equipos de desarrollo pueden ampliarla con pruebas de carga,
+    estrés y seguridad.
+  • La existencia de una suite de conformidad facilita la integración continua y la
+    detección temprana de regresiones.

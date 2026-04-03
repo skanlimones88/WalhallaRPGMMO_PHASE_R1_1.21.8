@@ -1,0 +1,127 @@
+PROYECTO: WalhallaMMOonline
+NOMBRE: CONTRACT_ZONES_SERVICE_v1
+ESTADO: CANÓNICO PROPUESTO (REQUERIDO PHASE C)
+
+------------------------------------------------------------
+0) PROPÓSITO
+------------------------------------------------------------
+Establecer el contrato para el servicio de zonas (Zones Service) encargado de
+gestionar la información y reglas de cada zona del mundo de WalhallaMMOonline.
+Este servicio provee accesos de lectura a definiciones de zonas, reglas de
+combate y profesiones, así como puntos de spawn y death. No ejecuta lógica de
+combate pero sirve como fuente única de verdad para módulos como Core, Combat,
+Professions y UI.
+
+------------------------------------------------------------
+1) ALCANCE
+------------------------------------------------------------
+Aplica a todas las zonas jugables en el juego. Cada zona puede ser una región
+exterior, una instancia de dungeon, una ciudad o un área segura. Las zonas
+pueden definirse en versiones y se asocian a reglas particulares. Este contrato
+no cubre la persistencia de economía, guilds ni housing (contratos futuros).
+
+------------------------------------------------------------
+2) DEFINICIÓN DE ZONA
+------------------------------------------------------------
+Una zona se define mediante la estructura `ZoneDefinition`:
+
+```
+ZoneDefinition {
+  zone_id: string,
+  zone_name: string,
+  version: int,
+  ruleset_id: string,
+  spawn_rules_id: string,
+  death_rules_id: string,
+  rewards_rules_id: string,
+  economy_rules_id: string (opcional, bloqueado por economía),
+  metadata: map<string, any>
+}
+```
+
+* `ruleset_id` referencia un registro en `ANNEX_ZONE_RULESETS_CATALOG_v1` que contiene
+  flags como `allowCombat`, `pvpEnabled`, `allowProfessions`, `ccRules`.
+* `spawn_rules_id` referencia un registro en `ANNEX_SPAWN_RULES_CATALOG_v1` que
+  define puntos de aparición y distribución de mobs/jugadores.
+* `death_rules_id` controla comportamientos al morir en la zona (p.ej. si hay
+  penalizaciones, dónde se respawnea). Se asocia a `CONTRACT_PLAYER_DEATH_RESPAWN_v1`.
+* `rewards_rules_id` define tablas de loot y reglas de recompensas para la zona.
+* `economy_rules_id` (bloqueado) permitirá personalizar fees o impuestos en zonas específicas.
+
+------------------------------------------------------------
+3) INTERFAZ DEL SERVICIO
+------------------------------------------------------------
+El servicio de zonas expone métodos de lectura (read-only). No permite
+modificaciones directas a las zonas desde otros módulos; las zonas se crean y
+modifican a través de procesos administrados fuera del juego (por ejemplo,
+herramientas de contenido o migraciones).
+
+### 3.1 Obtener definición de zona
+
+```
+ZoneDefinition getZoneDefinition(zoneId)
+```
+
+Retorna la definición completa de la zona. Si `zoneId` no existe, devuelve
+`ZS_ERR_NOT_FOUND`.
+
+### 3.2 Obtener reglas aplicables
+
+```
+ZoneRules getZoneRules(zoneId)
+```
+
+Expande `ruleset_id` a un objeto `ZoneRules` con flags:
+
+```
+ZoneRules {
+  allowCombat: bool,
+  allowPVP: bool,
+  allowFriendlyFire: bool,
+  allowProfessions: bool,
+  ccRules: string (referencia a ANNEX_CC_RULESET_TABLE_v1),
+  xpMultiplier: float (opcional, para futuros ajustes de XP),
+  spawnProtectionDurationMs: int (opcional)
+}
+```
+
+### 3.3 Obtener puntos de spawn
+
+```
+SpawnRules getSpawnRules(zoneId)
+```
+
+Expande `spawn_rules_id` a una estructura con puntos de spawn disponibles para
+jugadores y mobs, reglas de randomización y límites de spawn simultáneo.
+
+### 3.4 Obtener reglas de muerte
+
+```
+DeathRules getDeathRules(zoneId)
+```
+
+Retorna reglas específicas de muerte de la zona, p.ej. penalizaciones de XP
+futuras, si existe respawn en la misma zona o teletransporta a otra.
+
+### 3.5 Obtener reglas de recompensas
+
+```
+RewardRules getRewardRules(zoneId)
+```
+
+Devuelve la configuración de `rewards_rules_id`, incluidas las tablas de loot
+asociadas a la zona y cómo se distribuyen (individual, party roll, master loot).
+
+------------------------------------------------------------
+4) ERRORES DEL SERVICIO
+------------------------------------------------------------
+* `ZS_ERR_NOT_FOUND`: la zona solicitada no existe.
+* `ZS_ERR_INVALID_ID`: el ID proporcionado no cumple con el formato requerido.
+* `ZS_ERR_RULESET_NOT_FOUND`: el ruleset asociado no existe.
+* `ZS_ERR_SPAWN_RULES_NOT_FOUND`: las reglas de spawn no existen.
+* `ZS_ERR_DEATH_RULES_NOT_FOUND`: no se encontraron reglas de muerte.
+* `ZS_ERR_REWARD_RULES_NOT_FOUND`: no se encontraron reglas de recompensas.
+
+Cualquier error debe registrarse para auditoría y nunca producir un fallo
+crítico en Core; en su lugar, se utiliza un fallback seguro (por ejemplo,
+deshabilitar combate si no se encuentran reglas de combate).

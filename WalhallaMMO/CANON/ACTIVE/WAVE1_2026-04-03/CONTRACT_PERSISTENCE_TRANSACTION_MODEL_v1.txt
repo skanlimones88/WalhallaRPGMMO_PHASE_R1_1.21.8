@@ -1,0 +1,55 @@
+CONTRACTO: CONTRACT_PERSISTENCE_TRANSACTION_MODEL_v1
+ESTADO: CANÓNICO PROPUESTO
+
+OBJETIVO
+  Definir un modelo de transacciones para la persistencia de datos en WalhallaMMOonline, con
+  el fin de asegurar atomicidad, consistencia y durabilidad en operaciones que actualizan
+  PlayerData, WorldState y otros registros críticos.
+
+ALCANCE
+  • Aplica a todas las operaciones de escritura persistente que modifiquen estado canónico:
+    XP, afinidad, inventario, estado de nodos, estado de loot, etc.
+  • No define la estructura física de la base de datos; solo describe reglas lógicas y
+    transaccionales.
+
+DEFINICIONES
+  • Transacción: Unidad atómica de trabajo que agrupa varias operaciones de lectura y
+    escritura y se trata como un solo todo.
+  • Commit: Proceso que aplica de forma permanente los cambios de una transacción.
+  • Rollback: Proceso que revierte los cambios de una transacción en caso de error o
+    cancelación.
+
+REGLAS
+  PT-1 Atomicidad
+    a) Una transacción debe aplicar completamente todas sus operaciones o no aplicar ninguna.
+    b) Si ocurre un error interno o falla de validación, se ejecutará un rollback que dejará
+       los datos en el estado anterior al inicio de la transacción.
+
+  PT-2 Consistencia
+    a) Las transacciones deben llevar los datos de un estado válido a otro estado válido,
+       respetando las reglas de los contratos correspondientes (p.ej. no consumir afinidad si
+       no existe el ítem).
+    b) Las validaciones deben realizarse antes de escribir para minimizar rollbacks.
+
+  PT-3 Aislamiento
+    a) Durante la ejecución de una transacción, los cambios deben ser invisibles para otras
+       transacciones hasta que se haga commit.
+    b) Las operaciones concurrentes deben bloquear los recursos necesarios para evitar
+       condiciones de carrera. Se puede usar un modelo de locks optimistas o pesimistas según
+       la tecnología subyacente.
+
+  PT-4 Durabilidad
+    a) Una vez que se realiza commit, los cambios deben persistir incluso ante un fallo de
+       energía o reinicio del sistema.
+    b) Es aceptable utilizar almacenamiento de journal o logs de write-ahead para asegurar la
+       durabilidad.
+
+  PT-5 Identificación de transacciones
+    a) Cada transacción debe tener un identificador único para trazabilidad y telemetría.
+    b) Deben registrarse los eventos de inicio, commit y rollback.
+
+NOTAS
+  • El modelo de transacciones aquí definido debe complementarse con los detalles técnicos de
+    la base de datos elegida (SQL, NoSQL, etc.).
+  • Se recomienda emitir telemetría para cada transacción con sus tiempos de ejecución y
+    resultados según CONTRACT_TELEMETRY_AND_AUDIT_LOGS_v1.

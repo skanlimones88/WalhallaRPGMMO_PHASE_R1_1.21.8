@@ -1,0 +1,129 @@
+PROYECTO: WalhallaMMOonline
+NOMBRE: CONTRACT_XP_DISTRIBUTION_v1
+ESTADO: CANÓNICO PROPUESTO (REQUERIDO PHASE B/C)
+
+------------------------------------------------------------
+0) PROPÓSITO
+------------------------------------------------------------
+Este contrato regula cómo se distribuye la experiencia (XP) a los actores
+dentro de WalhallaMMOonline. Se centra en XP otorgada tras eventos
+canónicos validados: principalmente `EVENT_DEATH_VALIDATED` y eventos de
+profesión. Garantiza que la progresión sea justa, no explotable y basada en
+contribuciones reales, alineado con las reglas CR-G1 y CR-G2 del canon. Se
+mantiene agnóstico a los valores numéricos; éstos se definen en tablas de
+balance externas.
+
+------------------------------------------------------------
+1) ALCANCE
+------------------------------------------------------------
+Se aplica a la distribución de XP en las siguientes áreas:
+
+- **Ramas y subramas de combate** (por muerte de enemigos).
+- **Afinidad de armas/equipamiento** (por uso validado de habilidades y ataques).
+- **Profesiones** (por resultado de recolección y fabricación).
+- **Jugador (perfil global)** si se define XP general en el futuro.
+
+No cubre la distribución de recompensas materiales ni moneda.
+
+------------------------------------------------------------
+2) FUENTES DE XP
+------------------------------------------------------------
+1. **EVENT_DEATH_VALIDATED**: otorga XP a quienes contribuyeron a la muerte.
+2. **EVENT_PROFESSION_RESULT_GRANTED**: otorga XP de profesión correspondiente
+   al actor que realizó la acción.
+3. **Otros eventos**: Quests o misiones futuras podrán emitir XP mediante
+   `EVENT_QUEST_COMPLETED`, bajo reglas similares.
+
+No se otorga XP por golpear, recibir daño, spamear habilidades o cualquier
+acción que no concluya en un evento canónico de resultado, conforme a CR-G1/CR-G2.
+
+------------------------------------------------------------
+3) CONTRIBUCIÓN EN COMBATE
+------------------------------------------------------------
+Para `EVENT_DEATH_VALIDATED`, se calcula una lista de contribuyentes con
+atributos:
+
+```
+Contributor {
+  actor_id: string,
+  contribution_type: enum (DAMAGE, CONTROL, SUPPORT),
+  contribution_value: float,
+  tagged_for_xp: bool
+}
+```
+
+### 3.1 Ventana de contribución
+
+Sólo se consideran acciones dentro de una ventana temporal hacia atrás desde la
+muerte (p.ej. los últimos X segundos). El valor X es definido en la tabla de
+balance; por defecto podría ser 10 segundos. Esto evita que jugadores que
+pasaron hace mucho reciban crédito.
+
+### 3.2 Criterios de inclusion
+
+Un contribuyente se marca como `tagged_for_xp` si su `contribution_value`
+supera un umbral mínimo o si su acción fue necesaria para finalizar el combate
+(p.ej. CC clave). Los umbrales se definen en las reglas de zona o en tablas de
+balance.
+
+### 3.3 Cálculo de cuota de XP
+
+La cuota de XP para cada contribuyente se calcula a partir de:
+* `base_xp`: valor base asignado al enemigo o entidad muerta (ver annexes de
+  criaturas).
+* `contribution_value` y `contribution_type`: se pueden aplicar pesos distintos
+  para daño, control y soporte (por defecto peso = 1 para todos en Phase C).
+* `party modifiers`: si los contribuyentes están en party, se pueden aplicar
+  modificadores adicionales según reglas de party (split equitativo,
+  multiplicador por jugador faltante, etc.).
+
+El resultado es una lista de `XPGrant`:
+
+```
+XPGrant {
+  actor_id: string,
+  xp_branch: float,
+  xp_subbranch: float,
+  xp_weapon_affinity: float,
+  xp_player: float (opcional)
+}
+```
+
+Los valores deben redondearse según la política de redondeo del juego y nunca
+ser inferiores a 0. Se prohíbe otorgar XP negativa.
+
+------------------------------------------------------------
+4) XP DE PROFESIONES
+------------------------------------------------------------
+Para `EVENT_PROFESSION_RESULT_GRANTED`, el XP se calcula basado en la dificultad
+del nodo o receta y se aplica únicamente a la profesión ejecutada. No se
+reparte entre party, salvo que exista un modo de “co-crafting” o minería en
+grupo definido en contratos futuros. La afinidad de herramienta se actualiza
+en el contrato de profesiones.
+
+------------------------------------------------------------
+5) APLICACIÓN Y PERSISTENCIA
+------------------------------------------------------------
+El módulo de XP aplica los grants mediante la interfaz `XP_Persistence.applyXPGrants()`
+que debe:
+
+1. Validar que los grants sumen el `base_xp` total (dentro de un margen de
+   tolerancia) y que no se exceda la cantidad.
+2. Actualizar de forma atómica los campos de XP para rama, subrama y afinidad
+   en el PlayerData del actor.
+3. Registrar cada grant en el historial de XP con timestamp y razón.
+
+Si la aplicación falla, se debe revertir y loguear un error `XP_ERR_APPLY_FAILED`.
+
+------------------------------------------------------------
+6) RESTRICCIONES Y NOTAS
+------------------------------------------------------------
+* **No XP por Hit**: En cumplimiento de CR-G1, el uso de habilidades o ataques
+  solo afecta afinidad de arma/equipo; no genera XP de rama/subrama hasta
+  que haya muerte.
+* **Sin exploits de tag**: No se puede marcar artificialmente a un actor como
+  contribuyente si su contribución es nula o irrelevante; se debe cumplir el
+  umbral mínimo.
+* **Compatibilidad con Phase D**: Este contrato es extensible para soportar
+  modificadores por dificultad, penalizaciones por nivel y bonus de rested XP,
+  los cuales se definirán en versiones futuras.

@@ -1,0 +1,77 @@
+============================================================
+CONTRACT_RPGMENU_ACTION_CLASSIFICATION_v1
+CLASIFICACIÓN DE ACCIONES EN RPGMENU
+============================================================
+
+Estado: PROPUESTO
+Versión CANON: CANON_v3
+Ámbito: WalhallaRPGMenu
+
+------------------------------------------------------------
+1. OBJETIVO
+------------------------------------------------------------
+
+Este contrato define qué interacciones dentro del RPGMenu
+se consideran “acciones con consecuencia” a efectos de
+phase gating (CONTRACT_PHASE_GATING_v1).
+
+No introduce reglas nuevas de progreso.
+No modifica gameplay.
+No altera Z7 ni Z8.
+
+------------------------------------------------------------
+2. ACCIONES SIN CONSECUENCIA (PERMITIDAS EN FASE E)
+------------------------------------------------------------
+
+Se consideran acciones SIN consecuencia:
+
+- Navegar entre menús
+- Abrir / cerrar árboles
+- Visualizar ramas o subramas
+- Cambiar de página
+- Volver atrás
+- Cualquier click que NO altere estado persistente
+
+Estas acciones:
+- Están permitidas en FASE E
+- No requieren intents
+- No modifican PlayerData
+
+------------------------------------------------------------
+3. ACCIONES CON CONSECUENCIA (BLOQUEADAS EN FASE E)
+------------------------------------------------------------
+
+Se consideran acciones CON consecuencia aquellas que:
+
+- Gastan puntos de rama o subrama
+- Desbloquean nodos (pasivos o activos)
+- Confirman selecciones de ramas
+- Cambian el estado de progresión del jugador
+- Alteran cualquier dato persistente del Core
+
+Estas acciones:
+- Están BLOQUEADAS en FASE E
+- Se sustituyen por feedback informativo
+- Se reactivan en FASE F sin reescritura de UI
+
+------------------------------------------------------------
+4. APLICACIÓN DEL PHASE GATING
+------------------------------------------------------------
+
+WalhallaRPGMenu debe:
+
+- Permitir siempre acciones SIN consecuencia
+- Consultar la fase activa antes de ejecutar
+  acciones CON consecuencia
+- Delegar la validación real al Core
+
+------------------------------------------------------------
+ESTADO FINAL
+------------------------------------------------------------
+
+CONTRACT_RPGMENU_ACTION_CLASSIFICATION_v1:
+LISTO PARA CANONIZACIÓN
+
+============================================================
+FIN DEL DOCUMENTO
+============================================================
