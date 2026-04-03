@@ -34,6 +34,10 @@ jobs:
       - name: Build Multi-Module Maven Project
         run: mvn clean package -q
 
+      - name: Validate plugin drift (critical modules)
+        shell: pwsh
+        run: ./scripts/validate-plugin-drift.ps1
+
       - name: Upload Built JARs
         if: always()
         uses: actions/upload-artifact@v4
