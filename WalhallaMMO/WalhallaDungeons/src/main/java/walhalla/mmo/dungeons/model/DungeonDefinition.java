@@ -2,7 +2,6 @@ package walhalla.mmo.dungeons.model;
 
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.entity.EntityType;
 
 import java.util.Collections;
 import java.util.List;
@@ -16,24 +15,8 @@ public class DungeonDefinition {
     private final String id;
     private final String displayName;
     private final DungeonType type;
-    private final DungeonMode mode;
     /** World name where the dungeon entrance/instance resides. */
     private final String worldName;
-    /** Session size bounds. */
-    private final int minPlayers;
-    private final int maxPlayers;
-    /** Key requirement (mostly for KEY_INSTANCE mode). */
-    private final boolean keyRequired;
-    /** Wave system config. */
-    private final int waveCount;
-    private final double waveScalingPercent;
-    private final EntityType bossType;
-    private final int bossCount;
-    /** Session boundary and portal lifecycle knobs. */
-    private final double sessionRadius;
-    private final int portalTtlSeconds;
-    private final boolean permanentPortal;
-    private final boolean randomRiftEnabled;
     /** Entry location used when a session starts. */
     private final double entryX;
     private final double entryY;
@@ -44,56 +27,28 @@ public class DungeonDefinition {
     private final List<DungeonMobSpawn> encounterMobs;
 
     public DungeonDefinition(String id, String displayName, DungeonType type, String worldName) {
-        this(id, displayName, type, DungeonMode.KEY_INSTANCE, worldName, type.minPlayers, type.maxPlayers,
-            true, 1, 0.18, defaultBoss(type), 1, 72.0, 1200, false, false,
-            0.5, 72.0, 0.5, 0f, 0f, List.of());
+        this(id, displayName, type, worldName, 0.5, 72.0, 0.5, 0f, 0f, List.of());
     }
 
     public DungeonDefinition(
         String id,
         String displayName,
         DungeonType type,
-        DungeonMode mode,
         String worldName,
-        int minPlayers,
-        int maxPlayers,
-        boolean keyRequired,
-        int waveCount,
-        double waveScalingPercent,
-        EntityType bossType,
-        int bossCount,
-        double sessionRadius,
-        int portalTtlSeconds,
-        boolean permanentPortal,
-        boolean randomRiftEnabled,
         double entryX,
         double entryY,
         double entryZ,
         float entryYaw,
         float entryPitch
     ) {
-        this(id, displayName, type, mode, worldName, minPlayers, maxPlayers, keyRequired,
-            waveCount, waveScalingPercent, bossType, bossCount, sessionRadius, portalTtlSeconds,
-            permanentPortal, randomRiftEnabled, entryX, entryY, entryZ, entryYaw, entryPitch, List.of());
+        this(id, displayName, type, worldName, entryX, entryY, entryZ, entryYaw, entryPitch, List.of());
     }
 
     public DungeonDefinition(
         String id,
         String displayName,
         DungeonType type,
-        DungeonMode mode,
         String worldName,
-        int minPlayers,
-        int maxPlayers,
-        boolean keyRequired,
-        int waveCount,
-        double waveScalingPercent,
-        EntityType bossType,
-        int bossCount,
-        double sessionRadius,
-        int portalTtlSeconds,
-        boolean permanentPortal,
-        boolean randomRiftEnabled,
         double entryX,
         double entryY,
         double entryZ,
@@ -104,19 +59,7 @@ public class DungeonDefinition {
         this.id          = id;
         this.displayName = displayName;
         this.type        = type;
-        this.mode        = mode == null ? DungeonMode.KEY_INSTANCE : mode;
         this.worldName   = worldName;
-        this.minPlayers  = Math.max(1, minPlayers);
-        this.maxPlayers  = Math.max(this.minPlayers, maxPlayers);
-        this.keyRequired = keyRequired;
-        this.waveCount = Math.max(1, waveCount);
-        this.waveScalingPercent = Math.max(0.0, waveScalingPercent);
-        this.bossType = bossType == null ? defaultBoss(type) : bossType;
-        this.bossCount = Math.max(1, bossCount);
-        this.sessionRadius = Math.max(16.0, sessionRadius);
-        this.portalTtlSeconds = Math.max(60, portalTtlSeconds);
-        this.permanentPortal = permanentPortal;
-        this.randomRiftEnabled = randomRiftEnabled;
         this.entryX      = entryX;
         this.entryY      = entryY;
         this.entryZ      = entryZ;
@@ -128,19 +71,7 @@ public class DungeonDefinition {
     public String getId()          { return id; }
     public String getDisplayName() { return displayName; }
     public DungeonType getType()   { return type; }
-    public DungeonMode getMode()   { return mode; }
     public String getWorldName()   { return worldName; }
-    public int getMinPlayers()     { return minPlayers; }
-    public int getMaxPlayers()     { return maxPlayers; }
-    public boolean isKeyRequired() { return keyRequired; }
-    public int getWaveCount()      { return waveCount; }
-    public double getWaveScalingPercent() { return waveScalingPercent; }
-    public EntityType getBossType() { return bossType; }
-    public int getBossCount()      { return bossCount; }
-    public double getSessionRadius() { return sessionRadius; }
-    public int getPortalTtlSeconds() { return portalTtlSeconds; }
-    public boolean isPermanentPortal() { return permanentPortal; }
-    public boolean isRandomRiftEnabled() { return randomRiftEnabled; }
     public double getEntryX()      { return entryX; }
     public double getEntryY()      { return entryY; }
     public double getEntryZ()      { return entryZ; }
@@ -153,22 +84,8 @@ public class DungeonDefinition {
         return new Location(world, entryX, entryY, entryZ, entryYaw, entryPitch);
     }
 
-    public int requiredPlayers() {
-        return minPlayers;
-    }
-
-    private static EntityType defaultBoss(DungeonType type) {
-        return switch (type) {
-            case CONTESTED -> EntityType.ZOMBIE;
-            case DANGEROUS -> EntityType.PIGLIN_BRUTE;
-            case BLACK -> EntityType.WITHER_SKELETON;
-            case CORRUPTED -> EntityType.WARDEN;
-        };
-    }
-
     @Override
     public String toString() {
-        return id + " [" + type.name() + "/" + mode.name() + "] in " + worldName
-            + " @ (" + entryX + ", " + entryY + ", " + entryZ + ")";
+        return id + " [" + type.name() + "] in " + worldName + " @ (" + entryX + ", " + entryY + ", " + entryZ + ")";
     }
 }

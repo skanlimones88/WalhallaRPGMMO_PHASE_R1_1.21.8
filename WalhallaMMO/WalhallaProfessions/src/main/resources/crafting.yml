@@ -2,6 +2,11 @@
 # Loop: gather -> refine -> craft -> progress branch tier
 
 import-vanilla-recipes: true
+vanilla-import:
+  # Transitional rollout:
+  # false -> legacy station mapping for imported vanilla recipes
+  # true  -> route combat items (bow/crossbow/trident/blaze rod/shield/weapon gear) to forge/HERRERO
+  combat-recipes-to-forge: false
 
 tier-xp-thresholds:
   - 0
@@ -17,23 +22,18 @@ stations:
   sawmill:
     display: "Sawmill"
     branch: "LENYADOR"
-    blocks: [LOOM, FLETCHING_TABLE]
   smelter:
     display: "Smelter"
     branch: "MINERO"
-    blocks: [FURNACE, BLAST_FURNACE]
   alchemy:
     display: "Herbalist Bench"
     branch: "DON_HIERBAS"
-    blocks: [BREWING_STAND]
   kitchen:
     display: "Cookhouse"
     branch: "PESCADOR"
-    blocks: [SMOKER, CAMPFIRE]
   forge:
     display: "War Forge"
     branch: "HERRERO"
-    blocks: [SMITHING_TABLE, ANVIL, CHIPPED_ANVIL, DAMAGED_ANVIL]
 
 recipes:
   plank_t1:

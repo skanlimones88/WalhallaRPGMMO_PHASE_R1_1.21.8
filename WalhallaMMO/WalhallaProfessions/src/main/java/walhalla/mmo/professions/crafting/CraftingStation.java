@@ -14,15 +14,7 @@ public final class CraftingStation {
         this.branch = branch;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getDisplayName() {
-        return displayName;
-    }
-
-    public Branch getBranch() {
-        return branch;
-    }
+    public String getId() { return id; }
+    public String getDisplayName() { return displayName; }
+    public Branch getBranch() { return branch; }
 }

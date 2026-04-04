@@ -12,7 +12,7 @@ commands:
     usage: /prof [player]
   craft:
     description: Albion-style crafting stations and recipes
-    usage: /craft [tree|gui|stations|list|search|make|reload]
+    usage: /craft <tree|stations|list|search|make|reload>
 permissions:
   walhalla.craft.admin:
     description: Allows /craft reload

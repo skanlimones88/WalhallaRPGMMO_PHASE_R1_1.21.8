@@ -64,7 +64,7 @@ public class DamageCalculator {
 
         // 1. Affinity tier bonus
         double damage = baseDamage;
-        if (attackerProfile != null) {
+        if (attackerProfile != null && weaponKey != null) {
             int tier = weaponPathManager.getAffinityTier(attackerProfile, weaponKey);
             damage *= (1.0 + AFFINITY_BONUS[Math.min(tier, AFFINITY_BONUS.length - 1)]);
         }

@@ -7,15 +7,19 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import walhalla.mmo.core.api.player.Branch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.combat.ComboTracker;
+import walhalla.mmo.combat.UntrackedWeaponPolicy;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -32,16 +36,20 @@ import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class DamageListener implements Listener {
 
     private static final double CRIT_MULTIPLIER      = 1.75;
     private static final double IPS_STATUS_CHANCE     = 0.30;
     private static final double ELEMENT_STATUS_CHANCE = 0.25;
-    private static final long   BASE_MOB_KILL_XP      = 25L;
-    private static final long   BASE_MOB_KILL_WCOIN   = 2L;
+    private static final long   KILL_CONTEXT_TTL_MS   = 15_000L;
+    private static final long   KILL_CONTEXT_SWEEP_MS = 30_000L;
+    private static final double DEFAULT_BRANCH_XP_MULTIPLIER = 1.0D;
 
     private final DamageCalculator    calculator;
     private final WeaponDamageProfile weaponProfile;
@@ -50,11 +58,26 @@ public class DamageListener implements Listener {
     private final FloatingDamageNumber floatingNumbers;
     private final HitstopManager       hitstop;
     private final CombatService        combatService;
+    private final UntrackedWeaponPolicy untrackedWeaponPolicy;
+    private final boolean notifyBlockedUntracked;
+    private final long baseMobKillXp;
+    private final long baseMobKillWcoin;
+    private final boolean applyBranchXpMultipliers;
+    private final Map<Branch, Double> branchXpMultipliers;
+    private final Map<UUID, KillContext> lastKillContextByVictim = new HashMap<>();
+    private final Map<UUID, String> projectileWeaponKeyByProjectile = new HashMap<>();
+    private long lastKillContextSweepMs = System.currentTimeMillis();
 
     public DamageListener(DamageCalculator calculator, WeaponDamageProfile weaponProfile,
                           StatusEffectManager statusManager,
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
-                          HitstopManager hitstop, CombatService combatService) {
+                          HitstopManager hitstop, CombatService combatService,
+                          UntrackedWeaponPolicy untrackedWeaponPolicy,
+                          boolean notifyBlockedUntracked,
+                          long baseMobKillXp,
+                          long baseMobKillWcoin,
+                          boolean applyBranchXpMultipliers,
+                          Map<Branch, Double> branchXpMultipliers) {
         this.calculator        = calculator;
         this.weaponProfile     = weaponProfile;
         this.statusManager     = statusManager;
@@ -62,6 +85,32 @@ public class DamageListener implements Listener {
         this.floatingNumbers   = floatingNumbers;
         this.hitstop           = hitstop;
         this.combatService     = combatService;
+        this.untrackedWeaponPolicy = untrackedWeaponPolicy;
+        this.notifyBlockedUntracked = notifyBlockedUntracked;
+        this.baseMobKillXp = Math.max(0L, baseMobKillXp);
+        this.baseMobKillWcoin = Math.max(0L, baseMobKillWcoin);
+        this.applyBranchXpMultipliers = applyBranchXpMultipliers;
+        this.branchXpMultipliers = branchXpMultipliers == null ? Map.of() : new HashMap<>(branchXpMultipliers);
+    }
+
+    private static final class KillContext {
+        private final UUID killerUuid;
+        private final String weaponKey;
+        private final long timestampMs;
+
+        private KillContext(UUID killerUuid, String weaponKey, long timestampMs) {
+            this.killerUuid = killerUuid;
+            this.weaponKey = weaponKey;
+            this.timestampMs = timestampMs;
+        }
+
+        private boolean matches(UUID killerUuid, long nowMs) {
+            return this.killerUuid.equals(killerUuid) && nowMs - this.timestampMs <= KILL_CONTEXT_TTL_MS;
+        }
+
+        private boolean isExpired(long nowMs) {
+            return nowMs - this.timestampMs > KILL_CONTEXT_TTL_MS;
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -71,19 +120,28 @@ public class DamageListener implements Listener {
 
         ItemStack  weapon     = attacker.getInventory().getItemInMainHand();
         DamageType damageType = DamageType.fromMaterial(weapon.getType());
-        String     weaponKey  = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
+        String     rawWeaponKey  = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
         PlayerProfile attackerProfile = WalhallaAPI.get().getPlayerData().get(attacker);
 
-        if (weaponKey != null) {
+        if (untrackedWeaponPolicy.shouldBlockDamage(rawWeaponKey)) {
+            event.setCancelled(true);
+            if (notifyBlockedUntracked) {
+                attacker.sendActionBar(Component.text("§cEse item no pertenece a una ruta de combate valida."));
+            }
+            return;
+        }
+        String weaponKey = untrackedWeaponPolicy.resolveDamageWeaponKey(rawWeaponKey);
+
+        if (rawWeaponKey != null) {
             if (attackerProfile == null) {
                 event.setCancelled(true);
                 attacker.sendActionBar(Component.text("§cPerfil cargando... intenta de nuevo en un segundo."));
                 return;
             }
-            if (!WalhallaAPI.get().getWeaponPath().canUseWeapon(attackerProfile, weaponKey)) {
+            if (!WalhallaAPI.get().getWeaponPath().canUseWeapon(attackerProfile, rawWeaponKey)) {
                 event.setCancelled(true);
                 attacker.sendActionBar(Component.text(
-                    "§cTu rama no puede usar §e" + weaponKey + "§c."
+                    "§cTu rama no puede usar §e" + rawWeaponKey + "§c."
                 ));
                 return;
             }
@@ -111,7 +169,7 @@ public class DamageListener implements Listener {
         // ── Damage calculation ────────────────────────────────────────────────
         double finalDamage = calculator.calculate(
             attacker, victim, event.getDamage(),
-            damageType, weaponKey != null ? weaponKey : "SWORD",
+            damageType, weaponKey,
             elements, combined
         );
         finalDamage *= comboMult;
@@ -145,6 +203,63 @@ public class DamageListener implements Listener {
     }
 
     // ── Visual + Audio Feedback ───────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void captureKillContext(EntityDamageByEntityEvent event) {
+        Player attacker = resolvePlayerDamager(event.getDamager());
+        if (attacker == null) return;
+        if (!(event.getEntity() instanceof LivingEntity victim)) return;
+        if (victim instanceof Player) return;
+
+        String weaponKey = resolveWeaponKeyFromDamager(attacker, event.getDamager());
+        if (weaponKey == null) return;
+
+        rememberKillContext(victim.getUniqueId(), attacker.getUniqueId(), weaponKey);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void captureProjectileWeaponContext(ProjectileLaunchEvent event) {
+        Projectile projectile = event.getEntity();
+        if (!(projectile.getShooter() instanceof Player shooter)) return;
+
+        String weaponKey = WalhallaAPI.get().getWeaponPath()
+            .getWeaponKey(shooter.getInventory().getItemInMainHand());
+        if (weaponKey == null) return;
+        projectileWeaponKeyByProjectile.put(projectile.getUniqueId(), weaponKey);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void cleanupProjectileWeaponContext(ProjectileHitEvent event) {
+        projectileWeaponKeyByProjectile.remove(event.getEntity().getUniqueId());
+    }
+
+    private Player resolvePlayerDamager(Entity damager) {
+        if (damager instanceof Player player) return player;
+        if (damager instanceof Projectile projectile && projectile.getShooter() instanceof Player player) {
+            return player;
+        }
+        return null;
+    }
+
+    private String resolveWeaponKeyFromDamager(Player attacker, Entity damager) {
+        if (damager instanceof Projectile projectile) {
+            String weaponKey = projectileWeaponKeyByProjectile.get(projectile.getUniqueId());
+            if (weaponKey != null) return weaponKey;
+        }
+        return WalhallaAPI.get().getWeaponPath().getWeaponKey(attacker.getInventory().getItemInMainHand());
+    }
+
+    private void rememberKillContext(UUID victimUuid, UUID killerUuid, String weaponKey) {
+        long nowMs = System.currentTimeMillis();
+        lastKillContextByVictim.put(victimUuid, new KillContext(killerUuid, weaponKey, nowMs));
+        sweepKillContextIfNeeded(nowMs);
+    }
+
+    private void sweepKillContextIfNeeded(long nowMs) {
+        if (nowMs - lastKillContextSweepMs < KILL_CONTEXT_SWEEP_MS) return;
+        lastKillContextSweepMs = nowMs;
+        lastKillContextByVictim.entrySet().removeIf(entry -> entry.getValue().isExpired(nowMs));
+    }
 
     private void spawnHitEffects(Entity victim, Set<Element> elements,
                                  DamageType damageType, boolean isCrit) {
@@ -295,6 +410,9 @@ public class DamageListener implements Listener {
     public void onKill(EntityDeathEvent event) {
         LivingEntity dead = event.getEntity();
         Player killer = dead.getKiller();
+        long nowMs = System.currentTimeMillis();
+        KillContext killContext = lastKillContextByVictim.remove(dead.getUniqueId());
+        sweepKillContextIfNeeded(nowMs);
 
         // Death burst particles at mob location (visible to everyone)
         Location deathLoc = dead.getLocation().add(0, dead.getHeight() * 0.5, 0);
@@ -306,12 +424,15 @@ public class DamageListener implements Listener {
         if (killer == null) return;
         if (dead instanceof Player) return;
 
-        String weaponKey = WalhallaAPI.get().getWeaponPath()
-            .getWeaponKey(killer.getInventory().getItemInMainHand());
-        Branch branch = weaponKeyToBranch(weaponKey);
+        PlayerProfile killerProfile = WalhallaAPI.get().getPlayerData().get(killer);
+        String weaponKey = killContext != null && killContext.matches(killer.getUniqueId(), nowMs)
+            ? killContext.weaponKey
+            : WalhallaAPI.get().getWeaponPath().getWeaponKey(killer.getInventory().getItemInMainHand());
+        Branch branch = WalhallaAPI.get().getWeaponPath().resolveCombatBranch(killerProfile, weaponKey);
+        long baseBranchXpReward = resolveBaseBranchXpReward(branch);
 
         WalhallaMobKillEvent mobKill = IntegrationBus.fireMobKill(
-            killer, dead, weaponKey, branch, BASE_MOB_KILL_XP, BASE_MOB_KILL_WCOIN
+            killer, dead, weaponKey, branch, baseBranchXpReward, baseMobKillWcoin
         );
         if (mobKill.isCancelled()) return;
 
@@ -321,10 +442,15 @@ public class DamageListener implements Listener {
 
         StringBuilder rewardText = new StringBuilder();
 
-        if (rewardBranch != null && branchXpReward > 0) {
-            WalhallaAPI.get().getBranch().grantXP(killer, rewardBranch, branchXpReward);
-            rewardText.append("§6+").append(branchXpReward).append(" XP §7[§e")
-                .append(rewardBranch.getDisplayName()).append("§7]");
+        if (rewardBranch != null
+            && branchXpReward > 0
+            && killerProfile != null
+            && killerProfile.hasBranch(rewardBranch)) {
+            boolean xpApplied = WalhallaAPI.get().getBranch().grantXP(killer, rewardBranch, branchXpReward);
+            if (xpApplied) {
+                rewardText.append("§6+").append(branchXpReward).append(" XP §7[§e")
+                    .append(rewardBranch.getDisplayName()).append("§7]");
+            }
         }
 
         if (wcoinReward > 0) {
@@ -339,13 +465,11 @@ public class DamageListener implements Listener {
         }
     }
 
-    private Branch weaponKeyToBranch(String key) {
-        if (key == null) return null;
-        return switch (key) {
-            case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
-            case "BOW"   -> Branch.CAZADOR;
-            case "STAFF" -> Branch.MAGO;
-            default      -> null;
-        };
+    private long resolveBaseBranchXpReward(Branch branch) {
+        if (!applyBranchXpMultipliers || branch == null) return baseMobKillXp;
+        double multiplier = branchXpMultipliers.getOrDefault(branch, DEFAULT_BRANCH_XP_MULTIPLIER);
+        if (multiplier <= 0.0D) return 0L;
+        return Math.max(0L, Math.round(baseMobKillXp * multiplier));
     }
+
 }

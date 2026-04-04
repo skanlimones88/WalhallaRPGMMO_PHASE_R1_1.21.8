@@ -60,7 +60,9 @@ public class ValhallaCorePlugin extends JavaPlugin {
         playerDataManager = new PlayerDataManager(this, databaseManager);
         xpManager         = new XPManager(playerDataManager, getLogger());
         branchManager     = new BranchManager(playerDataManager, xpManager, this);
-        weaponPathManager = new WeaponPathManager(playerDataManager);
+        boolean allowVanillaStickAsStaff = getConfig()
+            .getBoolean("combat.weapon-path.allow-vanilla-stick-as-staff", true);
+        weaponPathManager = new WeaponPathManager(playerDataManager, allowVanillaStickAsStaff);
         economyManager    = new EconomyManager(playerDataManager, this);
 
         playerDataManager.startAutoFlush();

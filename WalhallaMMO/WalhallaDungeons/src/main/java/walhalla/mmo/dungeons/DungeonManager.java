@@ -1,95 +1,65 @@
 package walhalla.mmo.dungeons;
 
+import walhalla.mmo.dungeons.model.*;
+import walhalla.mmo.core.integration.IntegrationBus;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.Damageable;
-import org.bukkit.plugin.java.JavaPlugin;
-import walhalla.mmo.core.integration.IntegrationBus;
-import walhalla.mmo.dungeons.model.DungeonDefinition;
-import walhalla.mmo.dungeons.model.DungeonKey;
-import walhalla.mmo.dungeons.model.DungeonMobSpawn;
-import walhalla.mmo.dungeons.model.DungeonMode;
-import walhalla.mmo.dungeons.model.DungeonSession;
-import walhalla.mmo.dungeons.model.DungeonType;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+/**
+ * Central manager for dungeon definitions and active sessions.
+ * Definitions are loaded from config.yml.
+ */
 public class DungeonManager {
 
+    /** dungeonId → DungeonDefinition */
     private final Map<String, DungeonDefinition> definitions = new LinkedHashMap<>();
+    /** sessionId → DungeonSession */
     private final Map<UUID, DungeonSession> activeSessions = new ConcurrentHashMap<>();
+    /** playerUUID → sessionId (reverse lookup) */
     private final Map<UUID, UUID> playerSession = new ConcurrentHashMap<>();
+    /** spawned encounter mob UUID → sessionId */
     private final Map<UUID, UUID> encounterMobSession = new ConcurrentHashMap<>();
 
-    private final JavaPlugin plugin;
     private final TokenManager tokenManager;
     private final walhalla.mmo.party.PartyManager partyManager;
 
     private static final record DefaultEntry(double x, double y, double z, float yaw, float pitch) {}
 
-    public DungeonManager(JavaPlugin plugin, TokenManager tokenManager, walhalla.mmo.party.PartyManager partyManager) {
-        this.plugin = plugin;
+    public DungeonManager(TokenManager tokenManager, walhalla.mmo.party.PartyManager partyManager) {
         this.tokenManager = tokenManager;
         this.partyManager = partyManager;
     }
+
+    // ── Config loading ────────────────────────────────────────────────────────
 
     public void loadDefinitions(FileConfiguration config) {
         definitions.clear();
         ConfigurationSection sec = config.getConfigurationSection("dungeons");
         if (sec == null) {
+            // Default built-in definitions
             registerDefault();
             return;
         }
         for (String id : sec.getKeys(false)) {
             ConfigurationSection d = sec.getConfigurationSection(id);
             if (d == null) continue;
-
-            DungeonType type = parseType(d.getString("type", "CONTESTED"));
-            DungeonMode mode = DungeonMode.fromConfig(
-                d.getString("mode"),
-                id.startsWith("rift_") ? DungeonMode.WORLD_RIFT : DungeonMode.KEY_INSTANCE
-            );
-            int minPlayers = d.getInt("min-players", type.minPlayers);
-            int maxPlayers = d.getInt("max-players", type.maxPlayers);
-            boolean keyRequired = d.getBoolean("key-required", mode == DungeonMode.KEY_INSTANCE);
-
-            ConfigurationSection wavesSec = d.getConfigurationSection("waves");
-            int waveCount = wavesSec == null ? 1 : wavesSec.getInt("count", 1);
-            double waveScaling = wavesSec == null ? 0.18 : wavesSec.getDouble("scaling-per-wave", 0.18);
-            ConfigurationSection bossSec = wavesSec == null ? null : wavesSec.getConfigurationSection("boss");
-            EntityType bossType = parseEntityType(
-                bossSec == null ? null : bossSec.getString("type"),
-                defaultBoss(type)
-            );
-            int bossCount = bossSec == null ? 1 : bossSec.getInt("count", 1);
-
-            double sessionRadius = d.getDouble("session-radius", mode.isPortalDriven() ? 80.0 : 120.0);
-            int portalTtlSeconds = d.getInt("portal-ttl-seconds", 1200);
-            boolean permanentPortal = d.getBoolean("portal.permanent", mode != DungeonMode.WORLD_RIFT);
-            boolean randomRiftEnabled = d.getBoolean("random-rift-enabled", mode == DungeonMode.WORLD_RIFT);
+            String displayName = d.getString("display-name", id);
+            String typeName    = d.getString("type", "CONTESTED").toUpperCase();
+            String worldName   = d.getString("world", "world");
+            DungeonType type;
+            try { type = DungeonType.valueOf(typeName); } catch (Exception e) { type = DungeonType.CONTESTED; }
 
             DefaultEntry fallback = defaultEntry(type);
             ConfigurationSection entry = d.getConfigurationSection("entry");
@@ -98,61 +68,26 @@ public class DungeonManager {
             double entryZ = entry != null ? entry.getDouble("z", fallback.z()) : fallback.z();
             float entryYaw = entry != null ? (float) entry.getDouble("yaw", fallback.yaw()) : fallback.yaw();
             float entryPitch = entry != null ? (float) entry.getDouble("pitch", fallback.pitch()) : fallback.pitch();
+            List<DungeonMobSpawn> encounterMobs = parseEncounterMobs(d, type);
 
             definitions.put(id, new DungeonDefinition(
-                id, d.getString("display-name", id), type, mode, d.getString("world", "world"),
-                minPlayers, maxPlayers, keyRequired, waveCount, waveScaling, bossType, bossCount,
-                sessionRadius, portalTtlSeconds, permanentPortal, randomRiftEnabled,
-                entryX, entryY, entryZ, entryYaw, entryPitch,
-                parseEncounterMobs(d, type)
-            ));
+                id, displayName, type, worldName, entryX, entryY, entryZ, entryYaw, entryPitch, encounterMobs));
         }
         if (definitions.isEmpty()) registerDefault();
     }
 
-    private DungeonType parseType(String raw) {
-        try {
-            return DungeonType.valueOf(raw.toUpperCase(Locale.ROOT));
-        } catch (Exception ignored) {
-            return DungeonType.CONTESTED;
-        }
-    }
-
-    private EntityType parseEntityType(String raw, EntityType fallback) {
-        if (raw == null || raw.isBlank()) return fallback;
-        try {
-            EntityType entityType = EntityType.valueOf(raw.toUpperCase(Locale.ROOT));
-            if (entityType.getEntityClass() != null && LivingEntity.class.isAssignableFrom(entityType.getEntityClass())) {
-                return entityType;
-            }
-        } catch (Exception ignored) {
-        }
-        return fallback;
-    }
-
     private void registerDefault() {
-        putDefault("dungeon_contested_1", "The Hollow Crypt", DungeonType.CONTESTED, DungeonMode.KEY_INSTANCE);
-        putDefault("dungeon_dangerous_1", "Ironwood Fortress", DungeonType.DANGEROUS, DungeonMode.KEY_INSTANCE);
-        putDefault("dungeon_black_1", "Abyss of Shadows", DungeonType.BLACK, DungeonMode.KEY_INSTANCE);
-        putDefault("dungeon_corrupted_1", "The Corrupted Spire", DungeonType.CORRUPTED, DungeonMode.KEY_INSTANCE);
-        putDefault("rift_safe_rookie", "Rift: Broken Catacombs", DungeonType.CONTESTED, DungeonMode.WORLD_RIFT);
-        putDefault("rift_contested_mid", "Rift: Ironmouth Den", DungeonType.DANGEROUS, DungeonMode.WORLD_RIFT);
-        putDefault("rift_danger_high", "Rift: Ashen Bastion", DungeonType.BLACK, DungeonMode.WORLD_RIFT);
-        putDefault("rift_black_epic", "Rift: Veil of Ruin", DungeonType.CORRUPTED, DungeonMode.WORLD_RIFT);
-        putDefault("city_tower_1", "Torre de la Ciudad", DungeonType.DANGEROUS, DungeonMode.CITY_TOWER);
+        putDefault("dungeon_contested_1", "The Hollow Crypt", DungeonType.CONTESTED);
+        putDefault("dungeon_dangerous_1", "Ironwood Fortress", DungeonType.DANGEROUS);
+        putDefault("dungeon_black_1", "Abyss of Shadows", DungeonType.BLACK);
+        putDefault("dungeon_corrupted_1", "The Corrupted Spire", DungeonType.CORRUPTED);
     }
 
-    private void putDefault(String id, String displayName, DungeonType type, DungeonMode mode) {
+    private void putDefault(String id, String displayName, DungeonType type) {
         DefaultEntry entry = defaultEntry(type);
-        int waves = mode == DungeonMode.CITY_TOWER ? 5 : (mode == DungeonMode.KEY_INSTANCE ? 2 : 3);
+        List<DungeonMobSpawn> encounterMobs = defaultEncounter(type);
         definitions.put(id, new DungeonDefinition(
-            id, displayName, type, mode, "world",
-            type.minPlayers, type.maxPlayers, mode == DungeonMode.KEY_INSTANCE,
-            waves, 0.20, defaultBoss(type), 1,
-            80.0, 1200, mode != DungeonMode.WORLD_RIFT, mode == DungeonMode.WORLD_RIFT,
-            entry.x(), entry.y(), entry.z(), entry.yaw(), entry.pitch(),
-            defaultEncounter(type)
-        ));
+            id, displayName, type, "world", entry.x(), entry.y(), entry.z(), entry.yaw(), entry.pitch(), encounterMobs));
     }
 
     private DefaultEntry defaultEntry(DungeonType type) {
@@ -167,48 +102,69 @@ public class DungeonManager {
     private List<DungeonMobSpawn> parseEncounterMobs(ConfigurationSection dungeonSection, DungeonType type) {
         ConfigurationSection encounterSection = dungeonSection.getConfigurationSection("encounter");
         if (encounterSection == null) return defaultEncounter(type);
+
+        List<Map<?, ?>> rows = encounterSection.getMapList("mobs");
         List<DungeonMobSpawn> spawns = new ArrayList<>();
-        for (Map<?, ?> row : encounterSection.getMapList("mobs")) {
+        for (Map<?, ?> row : rows) {
             Object typeObj = row.get("type");
             Object countObj = row.get("count");
             if (typeObj == null || countObj == null) continue;
+
+            EntityType entityType;
             try {
-                EntityType entityType = EntityType.valueOf(String.valueOf(typeObj).toUpperCase(Locale.ROOT));
-                int count = Integer.parseInt(String.valueOf(countObj));
-                if (entityType.getEntityClass() == null || !LivingEntity.class.isAssignableFrom(entityType.getEntityClass())) continue;
-                if (count <= 0) continue;
-                spawns.add(new DungeonMobSpawn(entityType, count));
-            } catch (Exception ignored) {
+                entityType = EntityType.valueOf(String.valueOf(typeObj).toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                continue;
             }
+            if (entityType.getEntityClass() == null || !LivingEntity.class.isAssignableFrom(entityType.getEntityClass())) {
+                continue;
+            }
+
+            int count;
+            try {
+                count = Integer.parseInt(String.valueOf(countObj));
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (count <= 0) continue;
+            spawns.add(new DungeonMobSpawn(entityType, count));
         }
         return spawns.isEmpty() ? defaultEncounter(type) : List.copyOf(spawns);
     }
 
     private List<DungeonMobSpawn> defaultEncounter(DungeonType type) {
         return switch (type) {
-            case CONTESTED -> List.of(new DungeonMobSpawn(EntityType.HUSK, 6), new DungeonMobSpawn(EntityType.SPIDER, 3));
-            case DANGEROUS -> List.of(new DungeonMobSpawn(EntityType.HUSK, 8), new DungeonMobSpawn(EntityType.CAVE_SPIDER, 6), new DungeonMobSpawn(EntityType.PILLAGER, 4));
-            case BLACK -> List.of(new DungeonMobSpawn(EntityType.WITHER_SKELETON, 8), new DungeonMobSpawn(EntityType.BLAZE, 6), new DungeonMobSpawn(EntityType.VINDICATOR, 4));
-            case CORRUPTED -> List.of(new DungeonMobSpawn(EntityType.WITHER_SKELETON, 10), new DungeonMobSpawn(EntityType.BLAZE, 8), new DungeonMobSpawn(EntityType.EVOKER, 3));
+            case CONTESTED -> List.of(
+                new DungeonMobSpawn(EntityType.HUSK, 6),
+                new DungeonMobSpawn(EntityType.SPIDER, 3)
+            );
+            case DANGEROUS -> List.of(
+                new DungeonMobSpawn(EntityType.HUSK, 8),
+                new DungeonMobSpawn(EntityType.CAVE_SPIDER, 6),
+                new DungeonMobSpawn(EntityType.PILLAGER, 4)
+            );
+            case BLACK -> List.of(
+                new DungeonMobSpawn(EntityType.WITHER_SKELETON, 8),
+                new DungeonMobSpawn(EntityType.BLAZE, 6),
+                new DungeonMobSpawn(EntityType.VINDICATOR, 4)
+            );
+            case CORRUPTED -> List.of(
+                new DungeonMobSpawn(EntityType.WITHER_SKELETON, 10),
+                new DungeonMobSpawn(EntityType.BLAZE, 8),
+                new DungeonMobSpawn(EntityType.EVOKER, 3)
+            );
         };
     }
 
-    private EntityType defaultBoss(DungeonType type) {
-        return switch (type) {
-            case CONTESTED -> EntityType.ZOMBIE;
-            case DANGEROUS -> EntityType.PIGLIN_BRUTE;
-            case BLACK -> EntityType.WITHER_SKELETON;
-            case CORRUPTED -> EntityType.WARDEN;
-        };
-    }
+    // ── Queries ───────────────────────────────────────────────────────────────
 
     public DungeonDefinition getDefinition(String id) { return definitions.get(id); }
     public Collection<DungeonDefinition> getAllDefinitions() { return Collections.unmodifiableCollection(definitions.values()); }
+
     public List<DungeonDefinition> getDefinitionsByType(DungeonType type) {
-        return definitions.values().stream().filter(d -> d.getType() == type).collect(Collectors.toList());
-    }
-    public List<DungeonDefinition> getDefinitionsByMode(DungeonMode mode) {
-        return definitions.values().stream().filter(d -> d.getMode() == mode).collect(Collectors.toList());
+        return definitions.values().stream()
+            .filter(d -> d.getType() == type)
+            .collect(Collectors.toList());
     }
 
     public DungeonSession getSessionOf(UUID playerUuid) {
@@ -216,103 +172,87 @@ public class DungeonManager {
         return sid == null ? null : activeSessions.get(sid);
     }
 
-    public DungeonSession getSessionOfSessionId(UUID sessionId) {
-        return activeSessions.get(sessionId);
-    }
-
     public boolean isInDungeon(UUID playerUuid) { return playerSession.containsKey(playerUuid); }
+
     public boolean isPartyIntegrationEnabled() { return partyManager != null; }
 
+    /** Resolves dungeon party members from WalhallaParty as source-of-truth when available. */
     public List<Player> resolvePartyMembers(Player initiator) {
         if (partyManager == null) return List.of(initiator);
+
         List<Player> onlineMembers = new ArrayList<>();
         for (UUID memberId : partyManager.getPartyMembers(initiator.getUniqueId())) {
             Player online = Bukkit.getPlayer(memberId);
-            if (online != null && online.isOnline()) onlineMembers.add(online);
+            if (online != null && online.isOnline()) {
+                onlineMembers.add(online);
+            }
         }
+
         if (onlineMembers.stream().noneMatch(player -> player.getUniqueId().equals(initiator.getUniqueId()))) {
             onlineMembers.add(initiator);
         }
         return onlineMembers;
     }
 
-    public enum StartResult { OK, DUNGEON_NOT_FOUND, WORLD_NOT_FOUND, ALREADY_IN_DUNGEON, NOT_ENOUGH_PLAYERS, TOO_MANY_PLAYERS, NO_KEY }
+    // ── Session lifecycle ─────────────────────────────────────────────────────
 
+    public enum StartResult { OK, DUNGEON_NOT_FOUND, WORLD_NOT_FOUND, ALREADY_IN_DUNGEON, NOT_ENOUGH_PLAYERS, NO_KEY }
+
+    /**
+     * Start a dungeon run.
+     * The initiating player must hold a valid key; all listed players join.
+     */
     public StartResult startSession(Player initiator, String dungeonId, List<Player> party) {
         return startSession(initiator, dungeonId, party, false);
     }
 
+    /**
+     * Start a dungeon run with optional key requirement bypass (admin/testing flow).
+     */
     public StartResult startSession(Player initiator, String dungeonId, List<Player> party, boolean bypassKeyRequirement) {
         DungeonDefinition def = definitions.get(dungeonId);
         if (def == null) return StartResult.DUNGEON_NOT_FOUND;
         World world = Bukkit.getWorld(def.getWorldName());
         if (world == null) return StartResult.WORLD_NOT_FOUND;
-        if (party.size() < def.getMinPlayers()) return StartResult.NOT_ENOUGH_PLAYERS;
-        if (party.size() > def.getMaxPlayers()) return StartResult.TOO_MANY_PLAYERS;
-        for (Player member : party) if (isInDungeon(member.getUniqueId())) return StartResult.ALREADY_IN_DUNGEON;
-        if (def.isKeyRequired() && !bypassKeyRequirement && !consumeKey(initiator, dungeonId)) return StartResult.NO_KEY;
+        if (party.size() < def.getType().minPlayers) return StartResult.NOT_ENOUGH_PLAYERS;
+        for (Player member : party) {
+            if (isInDungeon(member.getUniqueId())) return StartResult.ALREADY_IN_DUNGEON;
+        }
 
-        Location entry = resolveEntryLocation(def, world);
+        // Consume key from initiator's inventory unless an admin bypass is active.
+        if (!bypassKeyRequirement && !consumeKey(initiator, dungeonId)) return StartResult.NO_KEY;
+
         List<UUID> uuids = party.stream().map(Player::getUniqueId).toList();
-        DungeonSession session = new DungeonSession(def, initiator.getUniqueId(), entry, uuids);
-        for (Player member : party) session.setReturnLocation(member.getUniqueId(), member.getLocation());
-
+        DungeonSession session = new DungeonSession(def, uuids);
+        for (Player member : party) {
+            session.setReturnLocation(member.getUniqueId(), member.getLocation());
+        }
         activeSessions.put(session.getSessionId(), session);
         uuids.forEach(uuid -> playerSession.put(uuid, session.getSessionId()));
         teleportPartyToDungeon(session, world, party);
-        spawnEncounterWave(session, world, party);
+        spawnEncounter(session, world, party);
         return StartResult.OK;
     }
 
+    /** Mark session as cleared, reward players, and close. */
     public void completeSession(UUID sessionId) {
         DungeonSession session = activeSessions.get(sessionId);
         if (session == null || session.isCompleted()) return;
         session.markCompleted();
-        if (session.getDef().getMode() == DungeonMode.CITY_TOWER) {
-            payoutTower(session, true);
-            return;
-        }
-        rewardBossArmor(session);
         tokenManager.rewardClear(session);
-        fireClearProgress(session);
-        teleportPlayersToReturn(session);
-        closeSession(sessionId);
-    }
-
-    public void forceTowerExit(UUID sessionId) {
-        DungeonSession session = activeSessions.get(sessionId);
-        if (session == null || session.isCompleted()) return;
-        payoutTower(session, false);
-    }
-
-    public void failTowerSession(UUID sessionId, String reason) {
-        DungeonSession session = activeSessions.get(sessionId);
-        if (session == null || session.isCompleted()) return;
-        session.clearPending();
-        for (UUID playerUuid : new LinkedHashSet<>(session.getPlayers())) {
-            Player online = Bukkit.getPlayer(playerUuid);
-            if (online != null) {
-                applyDurabilityPenalty(online, 0.25);
-                online.sendMessage("§cTower failed: " + reason + " §7(rewards lost).");
-            }
-        }
-        teleportPlayersToReturn(session);
-        closeSession(sessionId);
-    }
-
-    private void payoutTower(DungeonSession session, boolean completed) {
-        tokenManager.payoutPending(session.getPlayers(), session.snapshotPendingWcoin(), session.snapshotPendingTokens(), completed ? "tower_complete" : "tower_exit");
-        session.clearPending();
-        if (completed) fireClearProgress(session);
-        teleportPlayersToReturn(session);
-        closeSession(session.getSessionId());
-    }
-
-    private void fireClearProgress(DungeonSession session) {
         for (UUID playerUuid : session.getPlayers()) {
-            IntegrationBus.fireQuestProgress(playerUuid, "COMPLETE_DUNGEON", session.getDef().getId(), 1);
+            IntegrationBus.fireQuestProgress(
+                playerUuid,
+                "COMPLETE_DUNGEON",
+                session.getDef().getId(),
+                1
+            );
+        }
+        for (UUID playerUuid : session.getPlayers()) {
             IntegrationBus.fireDailyObjectiveIncrement(playerUuid, "DUNGEON", 1);
         }
+        teleportPlayersToReturn(session);
+        closeSession(sessionId);
     }
 
     public void removePlayerFromSession(UUID playerUuid) {
@@ -321,254 +261,127 @@ public class DungeonManager {
         DungeonSession session = activeSessions.get(sid);
         if (session == null) return;
         session.removePlayer(playerUuid);
-        if (!session.isEmpty()) return;
-        if (session.getDef().getMode() == DungeonMode.CITY_TOWER) failTowerSession(sid, "all players left");
-        else closeSession(sid);
+        if (session.isEmpty()) closeSession(sid);
     }
 
     public void handleEncounterMobDeath(LivingEntity entity) {
         UUID sessionId = encounterMobSession.remove(entity.getUniqueId());
         if (sessionId == null) return;
+
         DungeonSession session = activeSessions.get(sessionId);
         if (session == null || session.isCompleted()) return;
         session.removeEncounterMob(entity.getUniqueId());
+
         int remaining = session.getRemainingEncounterMobs();
         if (remaining > 0) {
-            if (remaining <= 3 || remaining % 5 == 0) notifySession(session, "§7Dungeon mobs remaining: §c" + remaining);
+            notifySessionProgress(session, remaining);
             return;
         }
 
-        if (!session.isBossSpawned()) {
-            if (session.getCurrentWave() >= session.getDef().getWaveCount()) {
-                spawnFinalBoss(session);
-                return;
+        for (UUID playerUuid : session.getPlayers()) {
+            Player online = Bukkit.getPlayer(playerUuid);
+            if (online != null) {
+                online.sendMessage("§aDungeon cleared! Returning to your previous location...");
             }
-            if (session.getDef().getMode() == DungeonMode.CITY_TOWER) {
-                awardTowerCheckpoint(session, false);
-                session.setWaitingTowerDecision(true);
-                notifyTowerDecision(session);
-                openTowerDecisionGui(session);
-                return;
-            }
-            session.nextWave();
-            World world = Bukkit.getWorld(session.getDef().getWorldName());
-            if (world != null) spawnEncounterWave(session, world, onlinePlayers(session.getPlayers()));
-            return;
         }
-
-        if (session.getDef().getMode() == DungeonMode.CITY_TOWER) awardTowerCheckpoint(session, true);
-        notifySession(session, "§aDungeon boss defeated!");
         completeSession(sessionId);
     }
 
-    public boolean decideTower(UUID leaderUuid, boolean continueRun) {
-        DungeonSession session = getSessionOf(leaderUuid);
-        if (session == null || session.isCompleted() || session.getDef().getMode() != DungeonMode.CITY_TOWER) return false;
-        if (!leaderUuid.equals(session.getLeader()) || !session.isWaitingTowerDecision()) return false;
-        session.setWaitingTowerDecision(false);
-        if (!continueRun) {
-            payoutTower(session, false);
-            return true;
-        }
-        session.nextWave();
-        notifySession(session, "§bTower continues -> Floor " + session.getCurrentWave() + "/" + session.getDef().getWaveCount());
-        World world = Bukkit.getWorld(session.getDef().getWorldName());
-        if (world != null) spawnEncounterWave(session, world, onlinePlayers(session.getPlayers()));
-        return true;
-    }
-
-    public boolean isTowerDecisionPendingForLeader(UUID playerUuid) {
-        DungeonSession session = getSessionOf(playerUuid);
-        if (session == null || session.isCompleted()) return false;
-        if (session.getDef().getMode() != DungeonMode.CITY_TOWER) return false;
-        return session.isWaitingTowerDecision() && playerUuid.equals(session.getLeader());
-    }
-
-    public void tickActiveSessions() {
-        List<UUID> toClose = new ArrayList<>();
-        for (DungeonSession session : activeSessions.values()) {
-            if (session.isCompleted() || !session.getDef().getMode().isPortalDriven()) continue;
-            Location anchor = session.getSessionAnchor();
-            if (anchor == null || anchor.getWorld() == null) continue;
-            double maxDistanceSq = session.getDef().getSessionRadius() * session.getDef().getSessionRadius();
-            for (UUID playerUuid : new ArrayList<>(session.getPlayers())) {
-                Player online = Bukkit.getPlayer(playerUuid);
-                if (online == null || !online.isOnline()) {
-                    removePlayerFromSession(playerUuid);
-                    continue;
-                }
-                if (!online.getWorld().getUID().equals(anchor.getWorld().getUID()) || online.getLocation().distanceSquared(anchor) > maxDistanceSq) {
-                    Location back = session.getReturnLocation(playerUuid);
-                    if (back != null && back.getWorld() != null) online.teleport(back);
-                    removePlayerFromSession(playerUuid);
-                    online.sendMessage("§7You left the dungeon area.");
-                }
-            }
-            if (session.isEmpty()) toClose.add(session.getSessionId());
-        }
-        for (UUID sid : toClose) {
-            DungeonSession session = activeSessions.get(sid);
-            if (session == null) continue;
-            if (session.getDef().getMode() == DungeonMode.CITY_TOWER) failTowerSession(sid, "party left tower");
-            else closeSession(sid);
-        }
-    }
-
-    public boolean isTrackedDungeonMob(UUID entityId) { return encounterMobSession.containsKey(entityId); }
-
-    public String randomDungeonIdForTier(DungeonType type) {
-        List<DungeonDefinition> defs = getDefinitionsByType(type);
-        if (defs.isEmpty()) return null;
-        return defs.get(ThreadLocalRandom.current().nextInt(defs.size())).getId();
-    }
-
-    public boolean hasKey(Player player, String dungeonId) { return findKeySlot(player, dungeonId) >= 0; }
-
     private void closeSession(UUID sessionId) {
         DungeonSession session = activeSessions.remove(sessionId);
-        if (session == null) return;
-        for (UUID mobId : new ArrayList<>(session.getEncounterMobs())) {
-            encounterMobSession.remove(mobId);
-            var entity = Bukkit.getEntity(mobId);
-            if (entity instanceof LivingEntity living && !living.isDead()) living.remove();
-            session.removeEncounterMob(mobId);
+        if (session != null) {
+            cleanupEncounterMobs(session);
+            session.getPlayers().forEach(playerSession::remove);
         }
-        session.getPlayers().forEach(playerSession::remove);
     }
 
     private void teleportPartyToDungeon(DungeonSession session, World world, List<Player> party) {
         Location entry = resolveEntryLocation(session.getDef(), world);
         if (!entry.getChunk().isLoaded()) entry.getChunk().load();
+
         for (int i = 0; i < party.size(); i++) {
             Player member = party.get(i);
             double angle = (Math.PI * 2.0 * i) / Math.max(1, party.size());
             double radius = party.size() <= 1 ? 0.0 : 1.5;
-            member.teleport(entry.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius));
+            Location target = entry.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+            member.teleport(target);
         }
     }
 
-    private void spawnEncounterWave(DungeonSession session, World world, List<Player> party) {
+    private void spawnEncounter(DungeonSession session, World world, List<Player> party) {
+        Location center = resolveEntryLocation(session.getDef(), world);
         List<DungeonMobSpawn> encounter = session.getDef().getEncounterMobs();
         if (encounter.isEmpty()) {
-            notifySession(session, "§cNo encounter configured.");
+            for (Player player : party) {
+                player.sendMessage("§cNo encounter configured for this dungeon. Use /dungeon complete for now.");
+            }
             return;
         }
-        int wave = Math.max(1, session.getCurrentWave());
-        double multiplier = 1.0 + (wave - 1) * session.getDef().getWaveScalingPercent();
-        Location center = resolveEntryLocation(session.getDef(), world);
+
         for (DungeonMobSpawn spawn : encounter) {
-            int scaledCount = Math.max(1, (int) Math.ceil(spawn.count() * multiplier));
-            for (int i = 0; i < scaledCount; i++) {
+            for (int i = 0; i < spawn.count(); i++) {
+                Location spawnLocation = randomSpawnLocation(world, center);
+                LivingEntity mob;
                 try {
-                    LivingEntity mob = (LivingEntity) world.spawnEntity(randomSpawnLocation(world, center), spawn.type());
-                    tuneMobForWave(mob, wave, false);
-                    mob.setCustomName("§c[Dungeon W" + wave + " L" + wave + "] §f" + toDisplayName(spawn.type()));
-                    mob.setRemoveWhenFarAway(false);
-                    mob.getScoreboardTags().add("walhalla_dungeon_mob");
-                    session.addEncounterMob(mob.getUniqueId());
-                    encounterMobSession.put(mob.getUniqueId(), session.getSessionId());
-                } catch (Exception ignored) {
+                    mob = (LivingEntity) world.spawnEntity(spawnLocation, spawn.type());
+                } catch (Exception ex) {
+                    continue;
                 }
+                mob.setCustomName("§c[Dungeon] §f" + toDisplayName(spawn.type()));
+                mob.setRemoveWhenFarAway(false);
+                session.addEncounterMob(mob.getUniqueId());
+                encounterMobSession.put(mob.getUniqueId(), session.getSessionId());
             }
         }
-        notifySession(session, "§6Wave " + wave + "/" + session.getDef().getWaveCount() + " §7(" + session.getRemainingEncounterMobs() + " mobs)");
-    }
 
-    private void spawnFinalBoss(DungeonSession session) {
-        World world = Bukkit.getWorld(session.getDef().getWorldName());
-        if (world == null) return;
-        Location center = resolveEntryLocation(session.getDef(), world);
-        int spawned = 0;
-        int floor = Math.max(1, session.getCurrentWave());
-        for (int i = 0; i < session.getDef().getBossCount(); i++) {
-            try {
-                LivingEntity boss = (LivingEntity) world.spawnEntity(randomSpawnLocation(world, center), session.getDef().getBossType());
-                tuneMobForWave(boss, floor, true);
-                boss.setCustomName("§5[Dungeon Boss L" + floor + "] §f" + toDisplayName(session.getDef().getBossType()));
-                boss.setRemoveWhenFarAway(false);
-                boss.getScoreboardTags().add("walhalla_dungeon_boss");
-                session.addEncounterMob(boss.getUniqueId());
-                encounterMobSession.put(boss.getUniqueId(), session.getSessionId());
-                spawned++;
-            } catch (Exception ignored) {
-            }
+        int total = session.getRemainingEncounterMobs();
+        for (Player player : party) {
+            player.sendMessage("§6Dungeon Objective: §fDefeat all enemies §7(" + total + " total)");
         }
-        if (spawned <= 0) completeSession(session.getSessionId());
-        else {
-            session.markBossSpawned();
-            notifySession(session, "§5Final boss spawned!");
-        }
-    }
-
-    private void awardTowerCheckpoint(DungeonSession session, boolean bossCheckpoint) {
-        int floor = Math.max(1, session.getCurrentWave());
-        int basePerFloor = Math.max(20, session.getDef().getType().baseWcoin / Math.max(1, session.getDef().getWaveCount()));
-        double floorMultiplier = 1.0 + ((floor - 1) * 0.40);
-        int waveWcoin = (int) Math.ceil(basePerFloor * floorMultiplier);
-        if (bossCheckpoint) waveWcoin = (int) Math.ceil(waveWcoin * 2.0);
-        for (UUID uuid : session.getPlayers()) session.addPendingReward(uuid, waveWcoin, 0);
-        notifySession(session, "§aTower stash +" + waveWcoin + " WCOIN §7(floor " + floor + ")");
-    }
-
-    private void notifyTowerDecision(DungeonSession session) {
-        for (UUID playerUuid : session.getPlayers()) {
-            Player online = Bukkit.getPlayer(playerUuid);
-            if (online == null) continue;
-            if (online.getUniqueId().equals(session.getLeader())) online.sendMessage("§6Floor cleared. §e/dungeon continue §7or §c/dungeon exit");
-            else online.sendMessage("§6Floor cleared. Waiting for leader decision...");
-        }
-    }
-
-    private void openTowerDecisionGui(DungeonSession session) {
-        Player leader = Bukkit.getPlayer(session.getLeader());
-        if (leader == null || !leader.isOnline()) return;
-        org.bukkit.inventory.Inventory inv = Bukkit.createInventory(null, 9, "Tower Decision");
-        org.bukkit.inventory.ItemStack continueItem = new org.bukkit.inventory.ItemStack(Material.LIME_WOOL, 1);
-        org.bukkit.inventory.meta.ItemMeta continueMeta = continueItem.getItemMeta();
-        if (continueMeta != null) {
-            continueMeta.setDisplayName("§aContinue Floor");
-            continueMeta.setLore(List.of("§7Push to next round", "§7with higher difficulty."));
-            continueItem.setItemMeta(continueMeta);
-        }
-
-        org.bukkit.inventory.ItemStack exitItem = new org.bukkit.inventory.ItemStack(Material.RED_WOOL, 1);
-        org.bukkit.inventory.meta.ItemMeta exitMeta = exitItem.getItemMeta();
-        if (exitMeta != null) {
-            exitMeta.setDisplayName("§cExit and Cash Out");
-            exitMeta.setLore(List.of("§7Leave tower now and", "§7claim current stash."));
-            exitItem.setItemMeta(exitMeta);
-        }
-
-        inv.setItem(3, continueItem);
-        inv.setItem(5, exitItem);
-        leader.openInventory(inv);
-    }
-
-    private void notifySession(DungeonSession session, String message) {
-        for (UUID playerUuid : session.getPlayers()) {
-            Player p = Bukkit.getPlayer(playerUuid);
-            if (p != null) p.sendMessage(message);
-        }
-    }
-
-    private List<Player> onlinePlayers(Set<UUID> uuids) {
-        List<Player> out = new ArrayList<>();
-        for (UUID id : uuids) {
-            Player p = Bukkit.getPlayer(id);
-            if (p != null && p.isOnline()) out.add(p);
-        }
-        return out;
     }
 
     private Location randomSpawnLocation(World world, Location center) {
         double angle = ThreadLocalRandom.current().nextDouble(0.0, Math.PI * 2.0);
-        double radius = ThreadLocalRandom.current().nextDouble(4.0, 10.0);
+        double radius = ThreadLocalRandom.current().nextDouble(4.0, 9.0);
         int x = (int) Math.floor(center.getX() + Math.cos(angle) * radius);
         int z = (int) Math.floor(center.getZ() + Math.sin(angle) * radius);
         int y = world.getHighestBlockYAt(x, z) + 1;
         int minSafeY = world.getMinHeight() + 1;
         if (y <= minSafeY) y = Math.max(minSafeY, center.getBlockY());
         return new Location(world, x + 0.5, y, z + 0.5, center.getYaw(), center.getPitch());
+    }
+
+    private void notifySessionProgress(DungeonSession session, int remaining) {
+        if (remaining > 3 && remaining % 5 != 0) return;
+        for (UUID playerUuid : session.getPlayers()) {
+            Player online = Bukkit.getPlayer(playerUuid);
+            if (online != null) {
+                online.sendMessage("§7Dungeon mobs remaining: §c" + remaining);
+            }
+        }
+    }
+
+    private void cleanupEncounterMobs(DungeonSession session) {
+        for (UUID mobId : new ArrayList<>(session.getEncounterMobs())) {
+            encounterMobSession.remove(mobId);
+            var entity = Bukkit.getEntity(mobId);
+            if (entity instanceof LivingEntity living && !living.isDead()) {
+                living.remove();
+            }
+            session.removeEncounterMob(mobId);
+        }
+    }
+
+    private String toDisplayName(EntityType type) {
+        String raw = type.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        String[] parts = raw.split(" ");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (!out.isEmpty()) out.append(' ');
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.toString();
     }
 
     private Location resolveEntryLocation(DungeonDefinition def, World world) {
@@ -585,81 +398,23 @@ public class DungeonManager {
         for (UUID playerUuid : session.getPlayers()) {
             Player online = Bukkit.getPlayer(playerUuid);
             if (online == null) continue;
+
             Location returnLocation = session.getReturnLocation(playerUuid);
             if (returnLocation == null || returnLocation.getWorld() == null) continue;
             online.teleport(returnLocation);
         }
     }
 
-    private void rewardBossArmor(DungeonSession session) {
-        if (session.getDef().getMode() == DungeonMode.CITY_TOWER) return;
-        for (UUID uuid : session.getPlayers()) {
-            ItemStack reward = rollBossArmorPiece(session.getDef().getType());
-            Player player = Bukkit.getPlayer(uuid);
-            if (player == null) continue;
-            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(reward);
-            leftovers.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
-            player.sendMessage("§dBoss reward: §f" + reward.getType().name());
-        }
-    }
+    // ── Key consumption ───────────────────────────────────────────────────────
 
-    private void tuneMobForWave(LivingEntity mob, int wave, boolean boss) {
-        int normalizedWave = Math.max(1, wave);
-        double healthMultiplier = (boss ? 2.25 : 1.00) + ((normalizedWave - 1) * (boss ? 0.32 : 0.18));
-        double damageMultiplier = (boss ? 1.60 : 1.00) + ((normalizedWave - 1) * (boss ? 0.22 : 0.12));
-        double speedMultiplier = (boss ? 1.10 : 1.00) + ((normalizedWave - 1) * 0.03);
-        scaleAttribute(mob, Attribute.MAX_HEALTH, healthMultiplier, true);
-        scaleAttribute(mob, Attribute.ATTACK_DAMAGE, damageMultiplier, false);
-        scaleAttribute(mob, Attribute.MOVEMENT_SPEED, speedMultiplier, false);
-    }
-
-    private void scaleAttribute(LivingEntity mob, Attribute attribute, double multiplier, boolean refillHealth) {
-        AttributeInstance instance = mob.getAttribute(attribute);
-        if (instance == null) return;
-        double base = instance.getBaseValue();
-        if (base <= 0.0) return;
-        double scaled = Math.max(0.1, base * multiplier);
-        instance.setBaseValue(scaled);
-        if (refillHealth) mob.setHealth(Math.min(scaled, mob.getMaxHealth()));
-    }
-
-    private ItemStack rollBossArmorPiece(DungeonType type) {
-        Material[] pool = switch (type) {
-            case CONTESTED -> new Material[]{Material.LEATHER_HELMET, Material.LEATHER_CHESTPLATE, Material.LEATHER_LEGGINGS, Material.LEATHER_BOOTS};
-            case DANGEROUS -> new Material[]{Material.IRON_HELMET, Material.IRON_CHESTPLATE, Material.IRON_LEGGINGS, Material.IRON_BOOTS};
-            case BLACK -> new Material[]{Material.DIAMOND_HELMET, Material.DIAMOND_CHESTPLATE, Material.DIAMOND_LEGGINGS, Material.DIAMOND_BOOTS};
-            case CORRUPTED -> new Material[]{Material.NETHERITE_HELMET, Material.NETHERITE_CHESTPLATE, Material.NETHERITE_LEGGINGS, Material.NETHERITE_BOOTS};
-        };
-        return new ItemStack(pool[ThreadLocalRandom.current().nextInt(pool.length)], 1);
-    }
-
-    private void applyDurabilityPenalty(Player player, double ratio) {
-        PlayerInventory inventory = player.getInventory();
-        ItemStack[] armor = inventory.getArmorContents();
-        boolean changed = false;
-        for (int i = 0; i < armor.length; i++) {
-            ItemStack piece = armor[i];
-            if (piece == null || piece.getType().isAir()) continue;
-            if (!(piece.getItemMeta() instanceof Damageable damageable)) continue;
-            short max = piece.getType().getMaxDurability();
-            if (max <= 0) continue;
-            int newDamage = damageable.getDamage() + Math.max(1, (int) Math.ceil(max * ratio));
-            if (newDamage >= max) armor[i] = null;
-            else {
-                damageable.setDamage(newDamage);
-                piece.setItemMeta(damageable);
-            }
-            changed = true;
-        }
-        if (changed) {
-            inventory.setArmorContents(armor);
-            player.updateInventory();
-        }
+    public boolean hasKey(Player player, String dungeonId) {
+        return findKeySlot(player, dungeonId) >= 0;
     }
 
     private boolean consumeKey(Player player, String dungeonId) {
         int slot = findKeySlot(player, dungeonId);
         if (slot < 0) return false;
+
         var inv = player.getInventory();
         var item = inv.getItem(slot);
         if (item == null) return false;
@@ -672,20 +427,10 @@ public class DungeonManager {
         var inv = player.getInventory();
         for (int i = 0; i < inv.getSize(); i++) {
             var item = inv.getItem(i);
-            if (DungeonKey.isKey(item) && dungeonId.equals(DungeonKey.getDungeonId(item))) return i;
+            if (DungeonKey.isKey(item) && dungeonId.equals(DungeonKey.getDungeonId(item))) {
+                return i;
+            }
         }
         return -1;
-    }
-
-    private String toDisplayName(EntityType type) {
-        String raw = type.name().toLowerCase(Locale.ROOT).replace('_', ' ');
-        String[] parts = raw.split(" ");
-        StringBuilder out = new StringBuilder();
-        for (String part : parts) {
-            if (part.isEmpty()) continue;
-            if (!out.isEmpty()) out.append(' ');
-            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
-        }
-        return out.toString();
     }
 }

@@ -19,18 +19,16 @@ public final class CraftingRecipe {
     private final int branchXpReward;
     private final long wcraftReward;
 
-    public CraftingRecipe(
-        String id,
-        String stationId,
-        Branch branch,
-        int tier,
-        Material outputMaterial,
-        int outputAmount,
-        Map<Material, Integer> inputs,
-        long wcraftCost,
-        int branchXpReward,
-        long wcraftReward
-    ) {
+    public CraftingRecipe(String id,
+                          String stationId,
+                          Branch branch,
+                          int tier,
+                          Material outputMaterial,
+                          int outputAmount,
+                          Map<Material, Integer> inputs,
+                          long wcraftCost,
+                          int branchXpReward,
+                          long wcraftReward) {
         this.id = id;
         this.stationId = stationId;
         this.branch = branch;
@@ -43,43 +41,14 @@ public final class CraftingRecipe {
         this.wcraftReward = wcraftReward;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getStationId() {
-        return stationId;
-    }
-
-    public Branch getBranch() {
-        return branch;
-    }
-
-    public int getTier() {
-        return tier;
-    }
-
-    public Material getOutputMaterial() {
-        return outputMaterial;
-    }
-
-    public int getOutputAmount() {
-        return outputAmount;
-    }
-
-    public Map<Material, Integer> getInputs() {
-        return inputs;
-    }
-
-    public long getWcraftCost() {
-        return wcraftCost;
-    }
-
-    public int getBranchXpReward() {
-        return branchXpReward;
-    }
-
-    public long getWcraftReward() {
-        return wcraftReward;
-    }
+    public String getId() { return id; }
+    public String getStationId() { return stationId; }
+    public Branch getBranch() { return branch; }
+    public int getTier() { return tier; }
+    public Material getOutputMaterial() { return outputMaterial; }
+    public int getOutputAmount() { return outputAmount; }
+    public Map<Material, Integer> getInputs() { return inputs; }
+    public long getWcraftCost() { return wcraftCost; }
+    public int getBranchXpReward() { return branchXpReward; }
+    public long getWcraftReward() { return wcraftReward; }
 }

@@ -7,12 +7,10 @@ import walhalla.mmo.professions.commands.ProfessionCommand;
 import walhalla.mmo.professions.commands.RepairCommand;
 import walhalla.mmo.professions.crafting.CraftingConfig;
 import walhalla.mmo.professions.crafting.CraftingService;
-import walhalla.mmo.professions.gui.CraftingGui;
-import walhalla.mmo.professions.listeners.CraftingStationListener;
 import walhalla.mmo.professions.listeners.GatheringListener;
-import walhalla.mmo.professions.managers.ProfessionResourceDropManager;
 import walhalla.mmo.professions.managers.ProfessionXPManager;
 import walhalla.mmo.professions.managers.RepairManager;
+import walhalla.mmo.professions.managers.ProfessionResourceDropManager;
 
 public class WalhallaProfessionsPlugin extends JavaPlugin {
 
@@ -30,12 +28,9 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
         CraftingConfig craftingConfig = new CraftingConfig(this);
         craftingConfig.load();
         CraftingService craftingService = new CraftingService(craftingConfig);
-        CraftingGui craftingGui = new CraftingGui(this, craftingService);
-        CraftCommand craftCommand = new CraftCommand(craftingService, craftingGui);
+        CraftCommand craftCommand = new CraftCommand(craftingService);
 
         getServer().getPluginManager().registerEvents(new GatheringListener(xpManager, dropManager), this);
-        getServer().getPluginManager().registerEvents(craftingGui, this);
-        getServer().getPluginManager().registerEvents(new CraftingStationListener(craftingService, craftingGui), this);
 
         getCommand("repair").setExecutor(new RepairCommand(repairManager));
         getCommand("prof").setExecutor(new ProfessionCommand());

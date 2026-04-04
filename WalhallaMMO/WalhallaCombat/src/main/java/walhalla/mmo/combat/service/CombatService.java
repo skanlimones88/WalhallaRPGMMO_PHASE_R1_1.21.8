@@ -1,9 +1,11 @@
 package walhalla.mmo.combat.service;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import walhalla.mmo.combat.UntrackedWeaponPolicy;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -26,15 +28,21 @@ public class CombatService {
     private final WeaponDamageProfile weaponProfile;
     private final FloatingDamageNumber floatingNumbers;
     private final HitstopManager hitstop;
+    private final UntrackedWeaponPolicy untrackedWeaponPolicy;
+    private final boolean notifyBlockedUntracked;
 
     public CombatService(DamageCalculator calculator,
                          WeaponDamageProfile weaponProfile,
                          FloatingDamageNumber floatingNumbers,
-                         HitstopManager hitstop) {
+                         HitstopManager hitstop,
+                         UntrackedWeaponPolicy untrackedWeaponPolicy,
+                         boolean notifyBlockedUntracked) {
         this.calculator = calculator;
         this.weaponProfile = weaponProfile;
         this.floatingNumbers = floatingNumbers;
         this.hitstop = hitstop;
+        this.untrackedWeaponPolicy = untrackedWeaponPolicy;
+        this.notifyBlockedUntracked = notifyBlockedUntracked;
     }
 
     /**
@@ -47,8 +55,14 @@ public class CombatService {
 
         ItemStack weapon = attacker.getInventory().getItemInMainHand();
         DamageType damageType = DamageType.fromMaterial(weapon.getType());
-        String weaponKey = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
-        if (weaponKey == null) weaponKey = "SWORD";
+        String rawWeaponKey = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
+        if (untrackedWeaponPolicy.shouldBlockDamage(rawWeaponKey)) {
+            if (notifyBlockedUntracked) {
+                attacker.sendActionBar(Component.text("§cEse item no pertenece a una ruta de combate valida."));
+            }
+            return 0.0;
+        }
+        String weaponKey = untrackedWeaponPolicy.resolveDamageWeaponKey(rawWeaponKey);
 
         Set<Element> elements = weaponProfile.getElements(weapon);
         StatusEffect combined = weaponProfile.getCombinedStatus(elements);

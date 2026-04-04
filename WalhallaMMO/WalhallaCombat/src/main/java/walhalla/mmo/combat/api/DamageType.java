@@ -9,7 +9,7 @@ import java.util.Set;
  */
 public enum DamageType {
 
-    BLUDGEONING("Bludgeoning", StatusEffect.STAGGER),   // hammers, shields
+    BLUDGEONING("Bludgeoning", StatusEffect.STAGGER),   // hammers and heavy weapons
     PIERCING("Piercing", StatusEffect.WEAKNESS),         // bows, crossbows
     SLASHING("Slashing", StatusEffect.BLEED),            // swords, axes
     MAGIC("Magic", null);                                // staves — no IPS status
@@ -24,7 +24,8 @@ public enum DamageType {
     );
     private static final Set<Material> BOW_MATS = EnumSet.of(Material.BOW, Material.CROSSBOW);
     private static final Set<Material> HAMMER_MATS = EnumSet.of(Material.MACE);
-    private static final Set<Material> STAFF_MATS = EnumSet.of(Material.BLAZE_ROD, Material.STICK);
+    private static final Set<Material> STAFF_MATS = EnumSet.of(Material.BLAZE_ROD);
+    private static volatile boolean treatStickAsMagic = true;
 
     private final String displayName;
     private final StatusEffect onHitStatus;  // null = no guaranteed status, just base effect
@@ -38,6 +39,10 @@ public enum DamageType {
     /** Status effect this damage type can apply on hit. May be null for MAGIC. */
     public StatusEffect getOnHitStatus() { return onHitStatus; }
 
+    public static void setTreatStickAsMagic(boolean value) {
+        treatStickAsMagic = value;
+    }
+
     /** Infer damage type from weapon material. Returns SLASHING as default for unknown melee. */
     public static DamageType fromMaterial(Material mat) {
         if (mat == null) return BLUDGEONING; // fist
@@ -45,6 +50,7 @@ public enum DamageType {
         if (AXE_MATS.contains(mat)) return SLASHING;
         if (BOW_MATS.contains(mat)) return PIERCING;
         if (HAMMER_MATS.contains(mat)) return BLUDGEONING;
+        if (mat == Material.STICK) return treatStickAsMagic ? MAGIC : SLASHING;
         if (STAFF_MATS.contains(mat)) return MAGIC;
         return SLASHING;
     }

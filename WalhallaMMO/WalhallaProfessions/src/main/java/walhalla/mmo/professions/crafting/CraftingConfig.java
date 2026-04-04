@@ -10,12 +10,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.logging.Level;
 
 public final class CraftingConfig {
@@ -25,9 +23,9 @@ public final class CraftingConfig {
 
     private final Map<String, CraftingStation> stations = new LinkedHashMap<>();
     private final Map<String, CraftingRecipe> recipes = new LinkedHashMap<>();
-    private final Map<Material, String> stationByBlock = new EnumMap<>(Material.class);
     private final int[] tierXpThresholds = new int[8];
     private boolean importVanillaRecipes;
+    private boolean vanillaCombatRecipesToForge;
 
     public CraftingConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -47,13 +45,14 @@ public final class CraftingConfig {
         ensureExists();
         stations.clear();
         recipes.clear();
-        stationByBlock.clear();
         setDefaultThresholds();
         importVanillaRecipes = true;
+        vanillaCombatRecipesToForge = false;
 
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         loadThresholds(yaml);
         importVanillaRecipes = yaml.getBoolean("import-vanilla-recipes", true);
+        vanillaCombatRecipesToForge = yaml.getBoolean("vanilla-import.combat-recipes-to-forge", false);
         loadStations(yaml);
         loadRecipes(yaml);
     }
@@ -65,9 +64,7 @@ public final class CraftingConfig {
 
     private void loadThresholds(YamlConfiguration yaml) {
         List<Integer> list = yaml.getIntegerList("tier-xp-thresholds");
-        if (list == null || list.size() < 8) {
-            return;
-        }
+        if (list == null || list.size() < 8) return;
         for (int i = 0; i < 8; i++) {
             tierXpThresholds[i] = Math.max(0, list.get(i));
         }
@@ -75,14 +72,10 @@ public final class CraftingConfig {
 
     private void loadStations(YamlConfiguration yaml) {
         ConfigurationSection section = yaml.getConfigurationSection("stations");
-        if (section == null) {
-            return;
-        }
+        if (section == null) return;
         for (String key : section.getKeys(false)) {
             ConfigurationSection stationSec = section.getConfigurationSection(key);
-            if (stationSec == null) {
-                continue;
-            }
+            if (stationSec == null) continue;
 
             String id = key.trim().toLowerCase(Locale.ROOT);
             String display = stationSec.getString("display", id);
@@ -92,48 +85,19 @@ public final class CraftingConfig {
                 continue;
             }
             stations.put(id, new CraftingStation(id, display, branch));
-
-            List<String> rawBlocks = stationSec.getStringList("blocks");
-            if (rawBlocks.isEmpty()) {
-                rawBlocks = defaultBlocksForStation(id);
-            }
-            for (String raw : rawBlocks) {
-                Material block = Material.matchMaterial(raw.toUpperCase(Locale.ROOT));
-                if (block == null || !block.isBlock()) {
-                    plugin.getLogger().warning("Station " + id + " has invalid block mapping: " + raw);
-                    continue;
-                }
-                stationByBlock.put(block, id);
-            }
         }
-    }
-
-    private List<String> defaultBlocksForStation(String stationId) {
-        return switch (stationId) {
-            case "forge" -> List.of("SMITHING_TABLE", "ANVIL", "CHIPPED_ANVIL", "DAMAGED_ANVIL");
-            case "sawmill" -> List.of("LOOM", "FLETCHING_TABLE");
-            case "smelter" -> List.of("FURNACE", "BLAST_FURNACE");
-            case "alchemy" -> List.of("BREWING_STAND");
-            case "kitchen" -> List.of("SMOKER", "CAMPFIRE");
-            default -> List.of();
-        };
     }
 
     private void loadRecipes(YamlConfiguration yaml) {
         ConfigurationSection section = yaml.getConfigurationSection("recipes");
-        if (section == null) {
-            return;
-        }
+        if (section == null) return;
         for (String key : section.getKeys(false)) {
             ConfigurationSection recipeSec = section.getConfigurationSection(key);
-            if (recipeSec == null) {
-                continue;
-            }
+            if (recipeSec == null) continue;
             try {
                 CraftingRecipe recipe = parseRecipe(key, recipeSec);
-                if (recipe != null) {
-                    recipes.put(recipe.getId(), recipe);
-                }
+                if (recipe == null) continue;
+                recipes.put(recipe.getId(), recipe);
             } catch (Exception ex) {
                 plugin.getLogger().log(Level.WARNING, "Invalid recipe " + key + " in crafting.yml", ex);
             }
@@ -147,9 +111,7 @@ public final class CraftingConfig {
             return null;
         }
         Branch branch = parseBranch(recipeSec.getString("branch"));
-        if (branch == null) {
-            return null;
-        }
+        if (branch == null) return null;
 
         int tier = Math.max(1, Math.min(8, recipeSec.getInt("tier", 1)));
 
@@ -177,9 +139,7 @@ public final class CraftingConfig {
             int amount = Math.max(1, inputSec.getInt(inputKey, 1));
             inputs.put(mat, amount);
         }
-        if (inputs.isEmpty()) {
-            return null;
-        }
+        if (inputs.isEmpty()) return null;
 
         long wcraftCost = Math.max(0L, recipeSec.getLong("wcraft-cost", 0L));
         int xpReward = Math.max(1, recipeSec.getInt("xp-reward", 8));
@@ -200,28 +160,12 @@ public final class CraftingConfig {
     }
 
     private Branch parseBranch(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
+        if (raw == null || raw.isBlank()) return null;
         try {
             return Branch.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             return null;
         }
-    }
-
-    public String getStationForBlock(Material block) {
-        if (block == null) {
-            return null;
-        }
-        return stationByBlock.get(block);
-    }
-
-    public Set<Material> getStationBlocks() {
-        if (stationByBlock.isEmpty()) {
-            return Collections.emptySet();
-        }
-        return Collections.unmodifiableSet(EnumSet.copyOf(stationByBlock.keySet()));
     }
 
     public Map<String, CraftingStation> getStations() {
@@ -230,14 +174,6 @@ public final class CraftingConfig {
 
     public Map<String, CraftingRecipe> getRecipes() {
         return Collections.unmodifiableMap(recipes);
-    }
-
-    public int[] getTierXpThresholds() {
-        return tierXpThresholds.clone();
-    }
-
-    public boolean importVanillaRecipes() {
-        return importVanillaRecipes;
     }
 
     public List<CraftingRecipe> getRecipesForStation(String stationId) {
@@ -249,5 +185,17 @@ public final class CraftingConfig {
             }
         }
         return list;
+    }
+
+    public int[] getTierXpThresholds() {
+        return tierXpThresholds.clone();
+    }
+
+    public boolean importVanillaRecipes() {
+        return importVanillaRecipes;
+    }
+
+    public boolean vanillaCombatRecipesToForge() {
+        return vanillaCombatRecipesToForge;
     }
 }

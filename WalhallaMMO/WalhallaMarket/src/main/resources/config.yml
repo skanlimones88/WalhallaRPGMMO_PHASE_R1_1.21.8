@@ -30,3 +30,4 @@ trade:
   enabled: true
   max_distance: 4.0
   confirm_timeout_seconds: 60
+

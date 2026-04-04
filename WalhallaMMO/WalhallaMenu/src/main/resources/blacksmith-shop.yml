@@ -1,24 +1,55 @@
 shop:
+  default-market-profile: guerrero
   require-warrior-branch: true
-  allowed-weapon-keys:
-    - SWORD
-    - AXE
-    - HAMMER
-
-default-profile: guardia_ciudad
-profiles:
-  guardia_ciudad:
-    display: "&fHerrero de Guardia"
-    min-tier: 1
-    max-tier: 3
-  campamento_guerra:
-    display: "&6Armero de Campamento"
-    min-tier: 4
-    max-tier: 6
-  fortaleza_legendaria:
-    display: "&cForjador Legendario"
-    min-tier: 7
-    max-tier: 8
+  default-vendor-profile: default
+  # Legacy fallback (used only if market-profiles is missing)
+  allowed-weapon-keys: [SWORD, AXE, HAMMER]
+  market-profiles:
+    guerrero:
+      display-name: "Forja del Guerrero"
+      required-branches: [GUERRERO]
+      allowed-weapon-keys: [SWORD, AXE, HAMMER]
+    tanque:
+      display-name: "Arsenal del Tanque"
+      required-branches: [TANQUE]
+      allowed-weapon-keys: [HAMMER, AXE, SWORD]
+    cazador:
+      display-name: "Armería del Cazador"
+      required-branches: [CAZADOR]
+      allowed-weapon-keys: [BOW]
+    mago:
+      display-name: "Santuario Arcano"
+      required-branches: [MAGO]
+      allowed-weapon-keys: [STAFF]
+    lenyador:
+      display-name: "Puesto del Leñador"
+      required-branches: [LENYADOR]
+      allowed-weapon-keys: []
+    minero:
+      display-name: "Puesto del Minero"
+      required-branches: [MINERO]
+      allowed-weapon-keys: []
+    herrero_oficio:
+      display-name: "Puesto del Herrero"
+      required-branches: [HERRERO]
+      allowed-weapon-keys: []
+    pescador:
+      display-name: "Puesto del Pescador"
+      required-branches: [PESCADOR]
+      allowed-weapon-keys: []
+    don_hierbas:
+      display-name: "Puesto de Hierbas"
+      required-branches: [DON_HIERBAS]
+      allowed-weapon-keys: []
+  vendor-profiles:
+    default:
+      allowed-tiers: [COMMON, UNCOMMON, RARE, EPIC, LEGENDARY]
+    novice:
+      allowed-tiers: [COMMON, UNCOMMON]
+    veteran:
+      allowed-tiers: [RARE, EPIC]
+    mythic:
+      allowed-tiers: [LEGENDARY]
 
 buy-prices:
   iron_longsword: 120

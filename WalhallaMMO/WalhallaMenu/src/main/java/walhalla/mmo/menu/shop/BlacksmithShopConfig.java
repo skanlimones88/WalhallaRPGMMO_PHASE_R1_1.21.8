@@ -4,25 +4,42 @@ import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.weapons.model.WeaponTier;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 
 public final class BlacksmithShopConfig {
+
+    public record MarketProfile(String id,
+                                String displayName,
+                                Set<String> allowedWeaponKeys,
+                                Set<Branch> requiredBranches) {}
 
     private final JavaPlugin plugin;
     private final File file;
     private YamlConfiguration yaml;
 
-    private boolean requireWarriorBranch;
-    private Set<String> allowedWeaponKeys;
-    private Map<String, TierProfile> profiles;
-    private String defaultProfileId;
+    private String defaultMarketProfile;
+    private String defaultVendorProfile;
+
+    private Map<String, MarketProfile> marketProfiles;
     private Map<String, Long> buyPrices;
     private Map<Material, Long> materialValues;
     private double customWeaponSellMultiplier;
+    private Map<String, Set<WeaponTier>> vendorTierProfiles;
 
     private boolean repairsEnabled;
     private long repairMinimumCost;
@@ -48,17 +65,16 @@ public final class BlacksmithShopConfig {
         ensureExists();
         yaml = YamlConfiguration.loadConfiguration(file);
 
-        requireWarriorBranch = yaml.getBoolean("shop.require-warrior-branch", true);
-        allowedWeaponKeys = new LinkedHashSet<>();
-        for (String key : yaml.getStringList("shop.allowed-weapon-keys")) {
-            if (key != null && !key.isBlank()) {
-                allowedWeaponKeys.add(key.trim().toUpperCase(Locale.ROOT));
-            }
+        defaultMarketProfile = normalizeProfileId(yaml.getString("shop.default-market-profile", "guerrero"));
+        if (defaultMarketProfile == null) {
+            defaultMarketProfile = "guerrero";
         }
-        if (allowedWeaponKeys.isEmpty()) {
-            allowedWeaponKeys = new LinkedHashSet<>(List.of("SWORD", "AXE", "HAMMER"));
+        defaultVendorProfile = normalizeProfileId(yaml.getString("shop.default-vendor-profile", "default"));
+        if (defaultVendorProfile == null) {
+            defaultVendorProfile = "default";
         }
-        loadProfiles();
+
+        loadMarketProfiles();
 
         buyPrices = new LinkedHashMap<>();
         ConfigurationSection buy = yaml.getConfigurationSection("buy-prices");
@@ -84,6 +100,8 @@ public final class BlacksmithShopConfig {
 
         customWeaponSellMultiplier = yaml.getDouble("sell.custom-weapon-multiplier", 0.45d);
         if (customWeaponSellMultiplier < 0d) customWeaponSellMultiplier = 0d;
+
+        loadVendorTierProfiles();
 
         repairsEnabled = yaml.getBoolean("repair.enabled", true);
         repairMinimumCost = Math.max(0L, yaml.getLong("repair.minimum-cost", 1L));
@@ -145,41 +163,6 @@ public final class BlacksmithShopConfig {
         }
     }
 
-    private void loadProfiles() {
-        profiles = new LinkedHashMap<>();
-        defaultProfileId = "default";
-
-        ConfigurationSection profileSection = yaml.getConfigurationSection("profiles");
-        if (profileSection != null) {
-            for (String rawId : profileSection.getKeys(false)) {
-                ConfigurationSection section = profileSection.getConfigurationSection(rawId);
-                if (section == null) {
-                    continue;
-                }
-                String id = rawId.toLowerCase(Locale.ROOT);
-                String display = section.getString("display", rawId);
-                int minTier = Math.max(1, section.getInt("min-tier", 1));
-                int maxTier = Math.max(minTier, section.getInt("max-tier", 8));
-                profiles.put(id, new TierProfile(id, display, minTier, maxTier));
-            }
-        }
-
-        String configuredDefault = yaml.getString("default-profile", "default");
-        if (configuredDefault != null && !configuredDefault.isBlank()) {
-            defaultProfileId = configuredDefault.toLowerCase(Locale.ROOT);
-        }
-
-        if (profiles.isEmpty()) {
-            profiles.put("default", new TierProfile("default", "Default Vendor", 1, 8));
-            defaultProfileId = "default";
-            return;
-        }
-
-        if (!profiles.containsKey(defaultProfileId)) {
-            defaultProfileId = profiles.keySet().iterator().next();
-        }
-    }
-
     public void reload() {
         load();
     }
@@ -195,39 +178,77 @@ public final class BlacksmithShopConfig {
         }
     }
 
-    public boolean requireWarriorBranch() {
-        return requireWarriorBranch;
+    public String getDefaultMarketProfile() {
+        return defaultMarketProfile;
     }
 
-    public String getDefaultProfileId() {
-        return defaultProfileId;
-    }
-
-    public String resolveProfileId(String profileId) {
-        if (profileId == null || profileId.isBlank()) {
-            return defaultProfileId;
-        }
-        String normalized = profileId.toLowerCase(Locale.ROOT);
-        if (profiles.containsKey(normalized)) {
+    public String resolveMarketProfile(String requestedProfile) {
+        String normalized = normalizeProfileId(requestedProfile);
+        if (normalized != null && marketProfiles.containsKey(normalized)) {
             return normalized;
         }
-        return defaultProfileId;
+        if (marketProfiles.containsKey(defaultMarketProfile)) {
+            return defaultMarketProfile;
+        }
+        return marketProfiles.isEmpty()
+            ? "guerrero"
+            : marketProfiles.keySet().iterator().next();
     }
 
-    public TierProfile getProfile(String profileId) {
-        return profiles.get(resolveProfileId(profileId));
+    public boolean hasMarketProfile(String profileId) {
+        String normalized = normalizeProfileId(profileId);
+        return normalized != null && marketProfiles.containsKey(normalized);
     }
 
-    public Map<String, TierProfile> getProfiles() {
-        return Collections.unmodifiableMap(profiles);
+    public Set<String> getMarketProfileIds() {
+        return Collections.unmodifiableSet(marketProfiles.keySet());
     }
 
-    public boolean isAllowedWeaponKey(String weaponKey) {
-        return weaponKey != null && allowedWeaponKeys.contains(weaponKey.toUpperCase(Locale.ROOT));
+    public String getMarketDisplayName(String marketProfile) {
+        String resolved = resolveMarketProfile(marketProfile);
+        MarketProfile profile = marketProfiles.get(resolved);
+        return profile != null ? profile.displayName() : resolved;
     }
 
-    public Set<String> getAllowedWeaponKeys() {
-        return Collections.unmodifiableSet(allowedWeaponKeys);
+    public Set<String> getAllowedWeaponKeysForMarket(String marketProfile) {
+        String resolved = resolveMarketProfile(marketProfile);
+        MarketProfile profile = marketProfiles.get(resolved);
+        if (profile == null) return Set.of();
+        return profile.allowedWeaponKeys();
+    }
+
+    public boolean hasAnyBuyCatalog(String marketProfile) {
+        return !getAllowedWeaponKeysForMarket(marketProfile).isEmpty();
+    }
+
+    public boolean isWeaponKeyAllowedForMarket(String marketProfile, String weaponKey) {
+        if (weaponKey == null) return false;
+        return getAllowedWeaponKeysForMarket(marketProfile).contains(weaponKey.toUpperCase(Locale.ROOT));
+    }
+
+    public Set<Branch> getRequiredBranchesForMarket(String marketProfile) {
+        String resolved = resolveMarketProfile(marketProfile);
+        MarketProfile profile = marketProfiles.get(resolved);
+        if (profile == null) return Set.of();
+        return profile.requiredBranches();
+    }
+
+    public String describeRequiredBranches(String marketProfile) {
+        Set<Branch> required = getRequiredBranchesForMarket(marketProfile);
+        if (required.isEmpty()) {
+            return "Cualquier rama";
+        }
+        List<String> names = new ArrayList<>();
+        for (Branch branch : Branch.values()) {
+            if (required.contains(branch)) {
+                names.add(branch.getDisplayName());
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    public String getDefaultVendorProfile() {
+        return defaultVendorProfile;
     }
 
     public long getBuyPrice(String weaponId) {
@@ -281,5 +302,202 @@ public final class BlacksmithShopConfig {
 
     public Map<String, Double> getRepairCategoryMultipliers() {
         return Collections.unmodifiableMap(repairCategoryMultipliers);
+    }
+
+    public String resolveVendorProfile(String requestedProfile) {
+        String normalized = normalizeProfileId(requestedProfile);
+        if (normalized != null && vendorTierProfiles.containsKey(normalized)) {
+            return normalized;
+        }
+        if (vendorTierProfiles.containsKey(defaultVendorProfile)) {
+            return defaultVendorProfile;
+        }
+        return vendorTierProfiles.isEmpty()
+            ? "default"
+            : vendorTierProfiles.keySet().iterator().next();
+    }
+
+    public boolean hasVendorProfile(String profileId) {
+        String normalized = normalizeProfileId(profileId);
+        return normalized != null && vendorTierProfiles.containsKey(normalized);
+    }
+
+    public Set<String> getVendorProfileIds() {
+        return Collections.unmodifiableSet(vendorTierProfiles.keySet());
+    }
+
+    public boolean isTierAllowedForVendor(String profileId, WeaponTier tier) {
+        if (tier == null) return false;
+        String resolved = resolveVendorProfile(profileId);
+        Set<WeaponTier> allowed = vendorTierProfiles.get(resolved);
+        return allowed != null && allowed.contains(tier);
+    }
+
+    public String describeVendorTiers(String profileId) {
+        String resolved = resolveVendorProfile(profileId);
+        Set<WeaponTier> tiers = vendorTierProfiles.getOrDefault(resolved, Set.of());
+        if (tiers.isEmpty()) return "none";
+        List<String> names = new ArrayList<>();
+        for (WeaponTier tier : WeaponTier.values()) {
+            if (tiers.contains(tier)) {
+                names.add(tier.displayName);
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    // Legacy helpers for old call sites
+    public boolean isAllowedWeaponKey(String weaponKey) {
+        return isWeaponKeyAllowedForMarket(defaultMarketProfile, weaponKey);
+    }
+
+    public Set<String> getAllowedWeaponKeys() {
+        return getAllowedWeaponKeysForMarket(defaultMarketProfile);
+    }
+
+    private void loadMarketProfiles() {
+        marketProfiles = new LinkedHashMap<>();
+
+        ConfigurationSection legacyShop = yaml.getConfigurationSection("shop");
+        Set<String> legacyAllowed = parseWeaponKeySet(
+            legacyShop != null ? legacyShop.getStringList("allowed-weapon-keys") : List.of()
+        );
+        boolean requireWarriorBranch = yaml.getBoolean("shop.require-warrior-branch", true);
+
+        ConfigurationSection profiles = yaml.getConfigurationSection("shop.market-profiles");
+        if (profiles != null) {
+            for (String rawId : profiles.getKeys(false)) {
+                String id = normalizeProfileId(rawId);
+                if (id == null) continue;
+
+                String path = "shop.market-profiles." + rawId;
+                String display = yaml.getString(path + ".display-name", rawId);
+                Set<String> allowedKeys = parseWeaponKeySet(yaml.getStringList(path + ".allowed-weapon-keys"));
+                Set<Branch> required = parseBranchSet(yaml.getStringList(path + ".required-branches"));
+                marketProfiles.put(id, new MarketProfile(
+                    id,
+                    display,
+                    Collections.unmodifiableSet(allowedKeys),
+                    Collections.unmodifiableSet(required)
+                ));
+            }
+        }
+
+        if (marketProfiles.isEmpty()) {
+            createDefaultMarketProfiles(legacyAllowed, requireWarriorBranch);
+        }
+
+        if (!marketProfiles.containsKey(defaultMarketProfile)) {
+            defaultMarketProfile = marketProfiles.keySet().iterator().next();
+        }
+    }
+
+    private void createDefaultMarketProfiles(Set<String> legacyAllowed, boolean requireWarriorBranch) {
+        Set<String> warriorKeys = new LinkedHashSet<>(legacyAllowed);
+        if (warriorKeys.isEmpty()) {
+            warriorKeys = new LinkedHashSet<>(List.of("SWORD", "AXE", "HAMMER"));
+        }
+        Set<Branch> warriorReq = requireWarriorBranch
+            ? EnumSet.of(Branch.GUERRERO)
+            : EnumSet.noneOf(Branch.class);
+
+        addMarketProfile("guerrero", "Forja del Guerrero", warriorKeys, warriorReq);
+        addMarketProfile("tanque", "Arsenal del Tanque",
+            Set.of("HAMMER", "AXE", "SWORD"), EnumSet.of(Branch.TANQUE));
+        addMarketProfile("cazador", "Armería del Cazador",
+            Set.of("BOW"), EnumSet.of(Branch.CAZADOR));
+        addMarketProfile("mago", "Santuario Arcano",
+            Set.of("STAFF"), EnumSet.of(Branch.MAGO));
+
+        // Mercados de oficio (venta/recompra por rol, sin catálogo de armas custom por defecto)
+        addMarketProfile("lenyador", "Puesto del Leñador",
+            Set.of(), EnumSet.of(Branch.LENYADOR));
+        addMarketProfile("minero", "Puesto del Minero",
+            Set.of(), EnumSet.of(Branch.MINERO));
+        addMarketProfile("herrero_oficio", "Puesto del Herrero",
+            Set.of(), EnumSet.of(Branch.HERRERO));
+        addMarketProfile("pescador", "Puesto del Pescador",
+            Set.of(), EnumSet.of(Branch.PESCADOR));
+        addMarketProfile("don_hierbas", "Puesto de Hierbas",
+            Set.of(), EnumSet.of(Branch.DON_HIERBAS));
+    }
+
+    private void addMarketProfile(String id, String display, Set<String> keys, Set<Branch> branches) {
+        marketProfiles.put(id, new MarketProfile(
+            id,
+            display,
+            Collections.unmodifiableSet(new LinkedHashSet<>(keys)),
+            Collections.unmodifiableSet(EnumSet.copyOf(branches))
+        ));
+    }
+
+    private void loadVendorTierProfiles() {
+        vendorTierProfiles = new LinkedHashMap<>();
+
+        ConfigurationSection profiles = yaml.getConfigurationSection("shop.vendor-profiles");
+        if (profiles != null) {
+            for (String rawId : profiles.getKeys(false)) {
+                String profileId = normalizeProfileId(rawId);
+                if (profileId == null) continue;
+                List<String> tierNames = profiles.getStringList(rawId + ".allowed-tiers");
+                Set<WeaponTier> allowed = parseTierSet(tierNames);
+                if (allowed.isEmpty()) {
+                    allowed = EnumSet.allOf(WeaponTier.class);
+                }
+                vendorTierProfiles.put(profileId, allowed);
+            }
+        }
+
+        if (vendorTierProfiles.isEmpty()) {
+            vendorTierProfiles.put("default", EnumSet.allOf(WeaponTier.class));
+        }
+
+        if (!vendorTierProfiles.containsKey(defaultVendorProfile)) {
+            defaultVendorProfile = "default";
+            vendorTierProfiles.putIfAbsent(defaultVendorProfile, EnumSet.allOf(WeaponTier.class));
+        }
+    }
+
+    private Set<String> parseWeaponKeySet(List<String> values) {
+        Set<String> out = new LinkedHashSet<>();
+        if (values == null) return out;
+        for (String raw : values) {
+            if (raw == null || raw.isBlank()) continue;
+            out.add(raw.trim().toUpperCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    private Set<Branch> parseBranchSet(List<String> values) {
+        Set<Branch> out = EnumSet.noneOf(Branch.class);
+        if (values == null) return out;
+        for (String raw : values) {
+            if (raw == null || raw.isBlank()) continue;
+            try {
+                out.add(Branch.valueOf(raw.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning("Rama inválida en market profile: " + raw);
+            }
+        }
+        return out;
+    }
+
+    private Set<WeaponTier> parseTierSet(List<String> tierNames) {
+        Set<WeaponTier> out = EnumSet.noneOf(WeaponTier.class);
+        if (tierNames == null) return out;
+        for (String raw : tierNames) {
+            if (raw == null || raw.isBlank()) continue;
+            try {
+                out.add(WeaponTier.valueOf(raw.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private String normalizeProfileId(String raw) {
+        if (raw == null) return null;
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        return normalized.isBlank() ? null : normalized;
     }
 }

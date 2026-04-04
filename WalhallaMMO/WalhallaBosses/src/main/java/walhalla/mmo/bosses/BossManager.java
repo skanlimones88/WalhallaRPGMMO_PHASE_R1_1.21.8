@@ -7,6 +7,7 @@ import walhalla.mmo.combat.WalhallaCombatPlugin;
 import walhalla.mmo.combat.service.CombatService;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
 
 import net.kyori.adventure.text.Component;
@@ -161,9 +162,10 @@ public class BossManager {
             Player participant = Bukkit.getPlayer(uuid);
             if (participant == null || !participant.isOnline()) continue;
 
+            PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(participant);
             String weaponKey = WalhallaAPI.get().getWeaponPath()
                 .getWeaponKey(participant.getInventory().getItemInMainHand());
-            Branch branch = weaponKeyToBranch(weaponKey);
+            Branch branch = WalhallaAPI.get().getWeaponPath().resolveCombatBranch(profile, weaponKey);
             IntegrationBus.fireMobKill(participant, boss.entity, weaponKey, branch, 0L, 0L);
         }
     }
@@ -317,13 +319,4 @@ public class BossManager {
         return finalDamage;
     }
 
-    private Branch weaponKeyToBranch(String key) {
-        if (key == null) return null;
-        return switch (key) {
-            case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
-            case "BOW" -> Branch.CAZADOR;
-            case "STAFF" -> Branch.MAGO;
-            default -> null;
-        };
-    }
 }

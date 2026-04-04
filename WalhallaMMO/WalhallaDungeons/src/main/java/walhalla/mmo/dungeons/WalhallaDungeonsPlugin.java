@@ -1,10 +1,11 @@
 package walhalla.mmo.dungeons;
 
-import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.db.DungeonDatabase;
 import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.party.PartyManager;
 import walhalla.mmo.party.WalhallaPartyPlugin;
+
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.sql.SQLException;
@@ -15,8 +16,6 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     private DungeonManager dungeonManager;
     private TokenManager tokenManager;
     private KeyDropManager keyDropManager;
-    private DungeonPortalManager portalManager;
-    private org.bukkit.scheduler.BukkitTask tickTask;
 
     @Override
     public void onEnable() {
@@ -33,62 +32,33 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         }
 
         DungeonKey.init(this);
-        tokenManager = new TokenManager(db, this);
 
+        tokenManager   = new TokenManager(db, this);
         PartyManager partyManager = null;
         var partyPlugin = getServer().getPluginManager().getPlugin("WalhallaParty");
         if (partyPlugin instanceof WalhallaPartyPlugin wp) {
             partyManager = wp.getPartyManager();
-            getLogger().info("WalhallaParty detected; dungeons use party roster.");
+            getLogger().info("WalhallaParty detected — dungeon teams use party membership source-of-truth.");
         }
 
-        dungeonManager = new DungeonManager(this, tokenManager, partyManager);
+        dungeonManager = new DungeonManager(tokenManager, partyManager);
         dungeonManager.loadDefinitions(getConfig());
         keyDropManager = new KeyDropManager(dungeonManager);
-        portalManager = new DungeonPortalManager(this, dungeonManager);
-        portalManager.bootstrapPermanentPortals();
 
-        DungeonCommand dungeonCmd = new DungeonCommand(this, dungeonManager, tokenManager, portalManager);
+        DungeonCommand dungeonCmd = new DungeonCommand(dungeonManager, tokenManager);
         getCommand("dungeon").setExecutor(dungeonCmd);
         getCommand("dungeon").setTabCompleter(dungeonCmd);
 
         getServer().getPluginManager().registerEvents(
-            new DungeonListener(dungeonManager, keyDropManager, portalManager), this);
+            new DungeonListener(dungeonManager, keyDropManager), this);
 
-        tickTask = getServer().getScheduler().runTaskTimer(this, () -> {
-            dungeonManager.tickActiveSessions();
-            portalManager.tick();
-        }, 20L, 20L);
-
-        getLogger().info("WalhallaDungeons enabled - " + dungeonManager.getAllDefinitions().size()
-            + " dungeons loaded; active portals: " + portalManager.getActivePortalCount());
+        getLogger().info("WalhallaDungeons enabled — "
+            + dungeonManager.getAllDefinitions().size() + " dungeons loaded.");
     }
 
     @Override
     public void onDisable() {
-        if (tickTask != null) {
-            tickTask.cancel();
-            tickTask = null;
-        }
-        if (portalManager != null) {
-            portalManager.shutdown();
-            portalManager = null;
-        }
         if (db != null) db.close();
         getLogger().info("WalhallaDungeons disabled.");
-    }
-
-    public void reloadDungeonRuntime() {
-        reloadConfig();
-        dungeonManager.loadDefinitions(getConfig());
-        portalManager.bootstrapPermanentPortals();
-    }
-
-    public DungeonManager getDungeonManager() {
-        return dungeonManager;
-    }
-
-    public DungeonPortalManager getPortalManager() {
-        return portalManager;
     }
 }

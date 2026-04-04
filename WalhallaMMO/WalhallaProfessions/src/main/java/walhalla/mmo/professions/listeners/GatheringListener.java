@@ -30,17 +30,14 @@ public class GatheringListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFish(PlayerFishEvent event) {
         if (event.getState() != PlayerFishEvent.State.CAUGHT_FISH) return;
-        Player player = event.getPlayer();
-        xpManager.onFishCatch(player);
-        dropManager.onFishCatch(player, player.getLocation());
+        xpManager.onFishCatch(event.getPlayer());
+        dropManager.onFishCatch(event.getPlayer(), event.getPlayer().getLocation());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMobKill(EntityDeathEvent event) {
         Player killer = event.getEntity().getKiller();
-        if (killer == null) {
-            return;
-        }
+        if (killer == null) return;
         dropManager.onMobKill(killer, event.getEntityType(), event.getEntity().getLocation());
     }
 }

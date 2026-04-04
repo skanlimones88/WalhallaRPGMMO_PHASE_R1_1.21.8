@@ -7,197 +7,137 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 
 public final class ShopCommand implements CommandExecutor, TabCompleter {
 
-    private enum ShopTarget {
-        BLACKSMITH,
-        MAGE,
-        HERBALIST
-    }
-
-    private static final Set<String> BLACKSMITH_ALIASES = Set.of("herrero", "blacksmith", "smith", "forja");
-    private static final Set<String> MAGE_ALIASES = Set.of("mago", "mage", "arcanista");
-    private static final Set<String> HERBALIST_ALIASES = Set.of(
-        "donhierbas", "herbalist", "hierbas", "hierbero", "boticario", "alquimista"
-    );
-
     private final BlacksmithGui blacksmithGui;
-    private final HerbalistGui herbalistGui;
-    private final MageGui mageGui;
-    private final BlacksmithShopConfig blacksmithConfig;
-    private final HerbalistShopConfig herbalistConfig;
-    private final MageShopConfig mageConfig;
+    private final BranchMarketGui branchMarketGui;
+    private final BlacksmithShopConfig config;
+    private final BlacksmithShopService service;
 
-    public ShopCommand(
-        BlacksmithGui blacksmithGui,
-        HerbalistGui herbalistGui,
-        MageGui mageGui,
-        BlacksmithShopConfig blacksmithConfig,
-        HerbalistShopConfig herbalistConfig,
-        MageShopConfig mageConfig
-    ) {
+    public ShopCommand(BlacksmithGui blacksmithGui,
+                       BranchMarketGui branchMarketGui,
+                       BlacksmithShopConfig config,
+                       BlacksmithShopService service) {
         this.blacksmithGui = blacksmithGui;
-        this.herbalistGui = herbalistGui;
-        this.mageGui = mageGui;
-        this.blacksmithConfig = blacksmithConfig;
-        this.herbalistConfig = herbalistConfig;
-        this.mageConfig = mageConfig;
+        this.branchMarketGui = branchMarketGui;
+        this.config = config;
+        this.service = service;
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("Only players can use this command.");
+            sender.sendMessage("Ã‚Â§cSolo jugadores.");
             return true;
         }
 
-        String labelKey = label.toLowerCase(Locale.ROOT);
-        ShopTarget byLabel = targetFromToken(labelKey);
-
-        if (args.length == 0) {
-            if (byLabel != null) {
-                openTarget(player, byLabel, null);
-            } else {
-                openTarget(player, ShopTarget.BLACKSMITH, null);
-            }
-            return true;
-        }
-
-        if ("reload".equalsIgnoreCase(args[0])) {
+        boolean directBlacksmithCommand = isDirectBlacksmith(command.getName(), label);
+        if (!directBlacksmithCommand && args.length > 0 && args[0].equalsIgnoreCase("reload")) {
             if (!sender.hasPermission("walhalla.admin")) {
-                sender.sendMessage(c("&cNo permission."));
+                sender.sendMessage("Ã‚Â§cSin permiso.");
                 return true;
             }
-            blacksmithConfig.reload();
-            herbalistConfig.reload();
-            mageConfig.reload();
-            sender.sendMessage(c("&aShops reloaded: blacksmith, herbalist, mage."));
+            config.reload();
+            sender.sendMessage("Ã‚Â§ablacksmith-shop.yml recargado.");
             return true;
         }
 
-        if (byLabel != null) {
-            openTarget(player, byLabel, args[0]);
+        if (directBlacksmithCommand) {
+            String vendorProfile = args.length >= 1 ? args[0] : null;
+            return openMarket(player, "guerrero", vendorProfile);
+        }
+
+        if (args.length == 0) {
+            return openMarket(player, service.getDefaultMarketProfile(), null);
+        }
+
+        String market = args[0];
+        String vendor = args.length >= 2 ? args[1] : null;
+        return openMarket(player, market, vendor);
+    }
+
+    private boolean openMarket(Player player, String marketIdRaw, String vendorProfile) {
+        String normalizedMarket = normalizeMarketAlias(marketIdRaw);
+        if (normalizedMarket != null && !normalizedMarket.isBlank() && !service.hasMarketProfile(normalizedMarket)) {
+            player.sendMessage("Ã‚Â§cMercado desconocido: Ã‚Â§f" + marketIdRaw);
+            player.sendMessage("Ã‚Â§7Disponibles: Ã‚Â§f" + String.join(", ", service.getMarketProfiles()));
+            return true;
+        }
+        if (vendorProfile != null && !vendorProfile.isBlank() && !service.hasVendorProfile(vendorProfile)) {
+            player.sendMessage("Ã‚Â§cPerfil de vendedor desconocido: Ã‚Â§f" + vendorProfile);
+            player.sendMessage("Ã‚Â§7Disponibles: Ã‚Â§f" + String.join(", ", service.getVendorProfiles()));
             return true;
         }
 
-        ShopTarget byArg = targetFromToken(args[0]);
-        if (byArg != null) {
-            String profileId = args.length >= 2 ? args[1] : null;
-            openTarget(player, byArg, profileId);
-            return true;
+        String resolvedMarket = service.resolveMarketProfile(normalizedMarket);
+        String resolvedVendor = service.resolveVendorProfile(vendorProfile);
+        if ("guerrero".equalsIgnoreCase(resolvedMarket)) {
+            blacksmithGui.openMain(player, resolvedVendor);
+        } else {
+            branchMarketGui.openMain(player, resolvedMarket, resolvedVendor);
         }
-
-        sender.sendMessage(c("&eUsage: /shop <herrero|mago|donhierbas> [perfil]"));
         return true;
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
-        String labelKey = label.toLowerCase(Locale.ROOT);
-        ShopTarget byLabel = targetFromToken(labelKey);
+        boolean directBlacksmithCommand = isDirectBlacksmith(command.getName(), label);
+
+        if (directBlacksmithCommand) {
+            if (args.length == 1) {
+                return filter(new ArrayList<>(service.getVendorProfiles()), args[0]);
+            }
+            return Collections.emptyList();
+        }
 
         if (args.length == 1) {
-            if (byLabel == null) {
-                List<String> values = new ArrayList<>();
-                values.add("herrero");
-                values.add("mago");
-                values.add("donhierbas");
-                if (sender.hasPermission("walhalla.admin")) {
-                    values.add("reload");
-                }
-                return filterByPrefix(values, args[0]);
+            List<String> values = new ArrayList<>(service.getMarketProfiles());
+            if (sender.hasPermission("walhalla.admin")) {
+                values.add("reload");
             }
-            return filterByPrefix(profileIdsFor(byLabel), args[0]);
+            return filter(values, args[0]);
         }
-
-        if (args.length == 2 && byLabel == null) {
-            ShopTarget byArg = targetFromToken(args[0]);
-            if (byArg == null) {
-                return List.of();
-            }
-            return filterByPrefix(profileIdsFor(byArg), args[1]);
+        if (args.length == 2) {
+            return filter(new ArrayList<>(service.getVendorProfiles()), args[1]);
         }
-
-        return List.of();
+        return Collections.emptyList();
     }
 
-    private void openTarget(Player player, ShopTarget target, String profileId) {
-        switch (target) {
-            case BLACKSMITH -> {
-                if (profileId == null || profileId.isBlank()) {
-                    blacksmithGui.openMain(player);
-                } else {
-                    blacksmithGui.openMain(player, profileId);
-                }
-            }
-            case MAGE -> {
-                if (profileId == null || profileId.isBlank()) {
-                    mageGui.openMain(player);
-                } else {
-                    mageGui.openMain(player, profileId);
-                }
-            }
-            case HERBALIST -> {
-                if (profileId == null || profileId.isBlank()) {
-                    herbalistGui.openMain(player);
-                } else {
-                    herbalistGui.openMain(player, profileId);
-                }
-            }
-        }
+    private boolean isDirectBlacksmith(String commandName, String label) {
+        return commandName.equalsIgnoreCase("herrero")
+            || commandName.equalsIgnoreCase("blacksmith")
+            || label.equalsIgnoreCase("herrero")
+            || label.equalsIgnoreCase("blacksmith")
+            || label.equalsIgnoreCase("smith");
     }
 
-    private ShopTarget targetFromToken(String token) {
-        if (token == null || token.isBlank()) {
-            return null;
-        }
-        String normalized = token.toLowerCase(Locale.ROOT);
-        if (BLACKSMITH_ALIASES.contains(normalized)) {
-            return ShopTarget.BLACKSMITH;
-        }
-        if (MAGE_ALIASES.contains(normalized)) {
-            return ShopTarget.MAGE;
-        }
-        if (HERBALIST_ALIASES.contains(normalized)) {
-            return ShopTarget.HERBALIST;
-        }
-        return null;
-    }
-
-    private List<String> profileIdsFor(ShopTarget target) {
-        Map<String, TierProfile> profiles = switch (target) {
-            case BLACKSMITH -> blacksmithConfig.getProfiles();
-            case MAGE -> mageConfig.getProfiles();
-            case HERBALIST -> herbalistConfig.getProfiles();
+    private String normalizeMarketAlias(String raw) {
+        if (raw == null) return null;
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if (low.isBlank()) return null;
+        return switch (low) {
+            case "herrero", "blacksmith", "smith" -> "guerrero";
+            case "hunter", "archer" -> "cazador";
+            case "wizard", "sorcerer" -> "mago";
+            case "tank" -> "tanque";
+            case "herbalista", "donhierbas" -> "don_hierbas";
+            case "herrero_oficio", "oficio_herrero" -> "herrero_oficio";
+            default -> low;
         };
+    }
 
-        String defaultProfile = switch (target) {
-            case BLACKSMITH -> blacksmithConfig.getDefaultProfileId();
-            case MAGE -> mageConfig.getDefaultProfileId();
-            case HERBALIST -> herbalistConfig.getDefaultProfileId();
-        };
-
-        List<String> ids = new ArrayList<>(profiles.keySet());
-        ids.sort(String::compareToIgnoreCase);
-        if (defaultProfile != null && !defaultProfile.isBlank() && ids.remove(defaultProfile)) {
-            ids.add(0, defaultProfile);
+    private List<String> filter(List<String> values, String token) {
+        String low = token == null ? "" : token.toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String value : values) {
+            if (value.toLowerCase(Locale.ROOT).startsWith(low)) {
+                out.add(value);
+            }
         }
-        return ids;
-    }
-
-    private static List<String> filterByPrefix(List<String> values, String token) {
-        String normalized = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        return values.stream()
-            .filter(v -> v.toLowerCase(Locale.ROOT).startsWith(normalized))
-            .toList();
-    }
-
-    private static String c(String text) {
-        return text.replace('&', '\u00A7');
+        return out;
     }
 }

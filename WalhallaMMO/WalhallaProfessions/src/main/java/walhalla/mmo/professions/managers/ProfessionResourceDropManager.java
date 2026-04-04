@@ -58,21 +58,15 @@ public final class ProfessionResourceDropManager {
     }
 
     public void onBlockBreak(Player player, Material broken, Location location) {
-        if (player == null || broken == null || location == null) {
-            return;
-        }
+        if (player == null || broken == null || location == null) return;
         Material bonus = bonusForBlock(broken);
-        if (bonus == null) {
-            return;
-        }
+        if (bonus == null) return;
         int amount = bonusAmountForBlock(broken);
         drop(location, bonus, amount);
     }
 
     public void onFishCatch(Player player, Location location) {
-        if (player == null || location == null) {
-            return;
-        }
+        if (player == null || location == null) return;
         Material[] pool = {
             Material.COD,
             Material.SALMON,
@@ -86,13 +80,9 @@ public final class ProfessionResourceDropManager {
     }
 
     public void onMobKill(Player killer, EntityType type, Location location) {
-        if (killer == null || type == null || location == null) {
-            return;
-        }
+        if (killer == null || type == null || location == null) return;
         Material material = resolveMobDrop(type);
-        if (material == null) {
-            return;
-        }
+        if (material == null) return;
         int tier = mobTier(type);
         int amount = tier >= 6 ? 1 : ThreadLocalRandom.current().nextInt(1, 3);
         drop(location, material, amount);
@@ -100,69 +90,35 @@ public final class ProfessionResourceDropManager {
 
     private void drop(Location location, Material material, int amount) {
         World world = location.getWorld();
-        if (world == null || amount <= 0) {
-            return;
-        }
+        if (world == null || amount <= 0) return;
         world.dropItemNaturally(location, new ItemStack(material, amount));
     }
 
     private Material bonusForBlock(Material material) {
         String name = material.name();
         if (name.contains("LOG") || name.contains("WOOD") || material == Material.BAMBOO_BLOCK) {
-            if (name.contains("CHERRY") || name.contains("MANGROVE") || name.contains("DARK_OAK")) {
-                return Material.DARK_OAK_LOG;
-            }
-            if (name.contains("JUNGLE") || name.contains("ACACIA")) {
-                return Material.ACACIA_LOG;
-            }
-            if (name.contains("SPRUCE")) {
-                return Material.SPRUCE_LOG;
-            }
-            if (name.contains("BIRCH")) {
-                return Material.BIRCH_LOG;
-            }
+            if (name.contains("CHERRY") || name.contains("MANGROVE") || name.contains("DARK_OAK")) return Material.DARK_OAK_LOG;
+            if (name.contains("JUNGLE") || name.contains("ACACIA")) return Material.ACACIA_LOG;
+            if (name.contains("SPRUCE")) return Material.SPRUCE_LOG;
+            if (name.contains("BIRCH")) return Material.BIRCH_LOG;
             return Material.OAK_LOG;
         }
         if (name.contains("ORE") || material == Material.ANCIENT_DEBRIS) {
-            if (material == Material.ANCIENT_DEBRIS) {
-                return Material.NETHERITE_SCRAP;
-            }
-            if (name.contains("DIAMOND")) {
-                return Material.DIAMOND;
-            }
-            if (name.contains("EMERALD")) {
-                return Material.EMERALD;
-            }
-            if (name.contains("GOLD")) {
-                return Material.RAW_GOLD;
-            }
-            if (name.contains("IRON")) {
-                return Material.RAW_IRON;
-            }
-            if (name.contains("COPPER")) {
-                return Material.RAW_COPPER;
-            }
-            if (name.contains("LAPIS")) {
-                return Material.LAPIS_LAZULI;
-            }
-            if (name.contains("REDSTONE")) {
-                return Material.REDSTONE;
-            }
-            if (name.contains("QUARTZ")) {
-                return Material.QUARTZ;
-            }
+            if (material == Material.ANCIENT_DEBRIS) return Material.NETHERITE_SCRAP;
+            if (name.contains("DIAMOND")) return Material.DIAMOND;
+            if (name.contains("EMERALD")) return Material.EMERALD;
+            if (name.contains("GOLD")) return Material.RAW_GOLD;
+            if (name.contains("IRON")) return Material.RAW_IRON;
+            if (name.contains("COPPER")) return Material.RAW_COPPER;
+            if (name.contains("LAPIS")) return Material.LAPIS_LAZULI;
+            if (name.contains("REDSTONE")) return Material.REDSTONE;
+            if (name.contains("QUARTZ")) return Material.QUARTZ;
             return Material.COAL;
         }
         if (isHerb(material)) {
-            if (material == Material.NETHER_WART) {
-                return Material.NETHER_WART;
-            }
-            if (material == Material.SUGAR_CANE) {
-                return Material.SUGAR_CANE;
-            }
-            if (material == Material.BROWN_MUSHROOM || material == Material.RED_MUSHROOM) {
-                return material;
-            }
+            if (material == Material.NETHER_WART) return Material.NETHER_WART;
+            if (material == Material.SUGAR_CANE) return Material.SUGAR_CANE;
+            if (material == Material.BROWN_MUSHROOM || material == Material.RED_MUSHROOM) return material;
             return Material.WHEAT_SEEDS;
         }
         return null;
@@ -170,15 +126,9 @@ public final class ProfessionResourceDropManager {
 
     private int bonusAmountForBlock(Material material) {
         String name = material.name().toUpperCase(Locale.ROOT);
-        if (name.contains("DIAMOND") || name.contains("EMERALD") || name.contains("ANCIENT_DEBRIS")) {
-            return 1;
-        }
-        if (name.contains("ORE")) {
-            return 2;
-        }
-        if (name.contains("LOG") || name.contains("WOOD")) {
-            return 2;
-        }
+        if (name.contains("DIAMOND") || name.contains("EMERALD") || name.contains("ANCIENT_DEBRIS")) return 1;
+        if (name.contains("ORE")) return 2;
+        if (name.contains("LOG") || name.contains("WOOD")) return 2;
         return 1;
     }
 
@@ -197,55 +147,25 @@ public final class ProfessionResourceDropManager {
     }
 
     private Material resolveMobDrop(EntityType type) {
-        if (MOB_T8.containsKey(type)) {
-            return MOB_T8.get(type);
-        }
-        if (MOB_T7.containsKey(type)) {
-            return MOB_T7.get(type);
-        }
-        if (MOB_T6.containsKey(type)) {
-            return MOB_T6.get(type);
-        }
-        if (MOB_T5.containsKey(type)) {
-            return MOB_T5.get(type);
-        }
-        if (MOB_T4.containsKey(type)) {
-            return MOB_T4.get(type);
-        }
-        if (MOB_T3.containsKey(type)) {
-            return MOB_T3.get(type);
-        }
-        if (MOB_T2.containsKey(type)) {
-            return MOB_T2.get(type);
-        }
+        if (MOB_T8.containsKey(type)) return MOB_T8.get(type);
+        if (MOB_T7.containsKey(type)) return MOB_T7.get(type);
+        if (MOB_T6.containsKey(type)) return MOB_T6.get(type);
+        if (MOB_T5.containsKey(type)) return MOB_T5.get(type);
+        if (MOB_T4.containsKey(type)) return MOB_T4.get(type);
+        if (MOB_T3.containsKey(type)) return MOB_T3.get(type);
+        if (MOB_T2.containsKey(type)) return MOB_T2.get(type);
         return MOB_T1.get(type);
     }
 
     private int mobTier(EntityType type) {
-        if (MOB_T8.containsKey(type)) {
-            return 8;
-        }
-        if (MOB_T7.containsKey(type)) {
-            return 7;
-        }
-        if (MOB_T6.containsKey(type)) {
-            return 6;
-        }
-        if (MOB_T5.containsKey(type)) {
-            return 5;
-        }
-        if (MOB_T4.containsKey(type)) {
-            return 4;
-        }
-        if (MOB_T3.containsKey(type)) {
-            return 3;
-        }
-        if (MOB_T2.containsKey(type)) {
-            return 2;
-        }
-        if (MOB_T1.containsKey(type)) {
-            return 1;
-        }
+        if (MOB_T8.containsKey(type)) return 8;
+        if (MOB_T7.containsKey(type)) return 7;
+        if (MOB_T6.containsKey(type)) return 6;
+        if (MOB_T5.containsKey(type)) return 5;
+        if (MOB_T4.containsKey(type)) return 4;
+        if (MOB_T3.containsKey(type)) return 3;
+        if (MOB_T2.containsKey(type)) return 2;
+        if (MOB_T1.containsKey(type)) return 1;
         return 0;
     }
 }
