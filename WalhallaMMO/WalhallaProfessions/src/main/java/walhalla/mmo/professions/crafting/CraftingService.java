@@ -1,0 +1,544 @@
+package walhalla.mmo.professions.crafting;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Keyed;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.FurnaceRecipe;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.SmokingRecipe;
+import org.bukkit.inventory.StonecuttingRecipe;
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public final class CraftingService {
+
+    public record CraftResult(boolean success, String message, int crafted) {
+    }
+
+    private final CraftingConfig config;
+    private final Map<String, CraftingRecipe> allRecipes = new LinkedHashMap<>();
+    private final Map<String, List<CraftingRecipe>> recipesByStation = new LinkedHashMap<>();
+
+    public CraftingService(CraftingConfig config) {
+        this.config = config;
+        rebuildRecipeIndex();
+    }
+
+    public void reload() {
+        config.load();
+        rebuildRecipeIndex();
+    }
+
+    public String getStationForBlock(Material block) {
+        return config.getStationForBlock(block);
+    }
+
+    public boolean hasStation(String stationId) {
+        return stationId != null && config.getStations().containsKey(stationId.toLowerCase(Locale.ROOT));
+    }
+
+    public CraftingStation getStation(String stationId) {
+        if (stationId == null) {
+            return null;
+        }
+        return config.getStations().get(stationId.toLowerCase(Locale.ROOT));
+    }
+
+    public Map<String, CraftingStation> getStations() {
+        return config.getStations();
+    }
+
+    public List<CraftingRecipe> getRecipesForStation(String stationId) {
+        String key = stationId == null ? "" : stationId.toLowerCase(Locale.ROOT);
+        return new ArrayList<>(recipesByStation.getOrDefault(key, List.of()));
+    }
+
+    public List<CraftingRecipe> getAccessibleRecipes(PlayerProfile profile, String stationId) {
+        List<CraftingRecipe> source = getRecipesForStation(stationId);
+        if (profile == null) {
+            return List.of();
+        }
+        List<CraftingRecipe> out = new ArrayList<>();
+        for (CraftingRecipe recipe : source) {
+            if (!profile.hasBranch(recipe.getBranch())) {
+                continue;
+            }
+            if (unlockedTier(profile, recipe.getBranch()) < recipe.getTier()) {
+                continue;
+            }
+            out.add(recipe);
+        }
+        return out;
+    }
+
+    public CraftingRecipe findRecipe(String recipeId) {
+        if (recipeId == null || recipeId.isBlank()) {
+            return null;
+        }
+        return allRecipes.get(recipeId.toLowerCase(Locale.ROOT));
+    }
+
+    public List<String> allRecipeIds() {
+        return new ArrayList<>(allRecipes.keySet());
+    }
+
+    public int unlockedTier(PlayerProfile profile, Branch branch) {
+        if (profile == null || branch == null) {
+            return 1;
+        }
+        long xp = profile.getBranchXP(branch);
+        int[] thresholds = config.getTierXpThresholds();
+        int tier = 1;
+        for (int i = 0; i < thresholds.length; i++) {
+            if (xp >= thresholds[i]) {
+                tier = i + 1;
+            } else {
+                break;
+            }
+        }
+        return Math.max(1, Math.min(8, tier));
+    }
+
+    public int maxCraftsByInputs(Player player, CraftingRecipe recipe) {
+        Map<Material, Integer> available = countInventory(player);
+        int max = Integer.MAX_VALUE;
+        for (Map.Entry<Material, Integer> req : recipe.getInputs().entrySet()) {
+            int have = available.getOrDefault(req.getKey(), 0);
+            int can = have / req.getValue();
+            max = Math.min(max, can);
+        }
+        return max == Integer.MAX_VALUE ? 0 : max;
+    }
+
+    public int maxCraftsByWcraft(PlayerProfile profile, CraftingRecipe recipe) {
+        if (profile == null) {
+            return 0;
+        }
+        if (recipe.getWcraftCost() <= 0L) {
+            return Integer.MAX_VALUE;
+        }
+        return (int) Math.min(Integer.MAX_VALUE, profile.getWcraft() / recipe.getWcraftCost());
+    }
+
+    public CraftResult craft(Player player, CraftingRecipe recipe, int amount) {
+        if (player == null || recipe == null) {
+            return new CraftResult(false, "Invalid craft request.", 0);
+        }
+
+        int count = Math.max(1, amount);
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null) {
+            return new CraftResult(false, "Your profile is not loaded yet.", 0);
+        }
+
+        if (!profile.hasBranch(recipe.getBranch())) {
+            return new CraftResult(
+                false,
+                "You need branch " + recipe.getBranch().getDisplayName() + " to craft this recipe.",
+                0
+            );
+        }
+
+        int unlocked = unlockedTier(profile, recipe.getBranch());
+        if (unlocked < recipe.getTier()) {
+            return new CraftResult(
+                false,
+                "Tier locked. " + recipe.getBranch().getDisplayName() + " is T" + unlocked
+                    + " and recipe requires T" + recipe.getTier() + ".",
+                0
+            );
+        }
+
+        int possibleByInputs = maxCraftsByInputs(player, recipe);
+        if (possibleByInputs <= 0) {
+            return new CraftResult(false, "Not enough materials.", 0);
+        }
+
+        int possibleByWcraft = maxCraftsByWcraft(profile, recipe);
+        int craftable = Math.min(count, Math.min(possibleByInputs, possibleByWcraft));
+        if (craftable <= 0) {
+            return new CraftResult(false, "Not enough WCRAFT.", 0);
+        }
+
+        consumeInputs(player, recipe, craftable);
+        long totalCost = recipe.getWcraftCost() * craftable;
+        if (totalCost > 0L) {
+            profile.withdrawWcraft(totalCost);
+        }
+
+        giveOutput(player, recipe, craftable);
+
+        int totalXp = recipe.getBranchXpReward() * craftable;
+        long totalReward = recipe.getWcraftReward() * craftable;
+        WalhallaAPI.get().getBranch().grantXP(player, recipe.getBranch(), totalXp);
+        if (totalReward > 0L) {
+            profile.depositWcraft(totalReward);
+        }
+
+        String message = "Crafted " + craftable + "x " + prettyMaterial(recipe.getOutputMaterial())
+            + " at " + recipe.getStationId().toUpperCase(Locale.ROOT)
+            + ". XP +" + totalXp
+            + (totalReward > 0L ? " | WCRAFT +" + totalReward : "");
+
+        return new CraftResult(true, message, craftable);
+    }
+
+    private Map<Material, Integer> countInventory(Player player) {
+        Map<Material, Integer> map = new LinkedHashMap<>();
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.getType().isAir()) {
+                continue;
+            }
+            map.merge(stack.getType(), stack.getAmount(), Integer::sum);
+        }
+        return map;
+    }
+
+    private void consumeInputs(Player player, CraftingRecipe recipe, int crafts) {
+        Map<Material, Integer> needed = new LinkedHashMap<>();
+        for (Map.Entry<Material, Integer> req : recipe.getInputs().entrySet()) {
+            needed.put(req.getKey(), req.getValue() * crafts);
+        }
+
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        for (int i = 0; i < storage.length; i++) {
+            ItemStack stack = storage[i];
+            if (stack == null || stack.getType().isAir()) {
+                continue;
+            }
+            Material material = stack.getType();
+            int required = needed.getOrDefault(material, 0);
+            if (required <= 0) {
+                continue;
+            }
+
+            int remove = Math.min(required, stack.getAmount());
+            int left = stack.getAmount() - remove;
+            if (left <= 0) {
+                storage[i] = null;
+            } else {
+                stack.setAmount(left);
+                storage[i] = stack;
+            }
+            needed.put(material, required - remove);
+        }
+        player.getInventory().setStorageContents(storage);
+    }
+
+    private void giveOutput(Player player, CraftingRecipe recipe, int crafts) {
+        int total = recipe.getOutputAmount() * crafts;
+        Material output = recipe.getOutputMaterial();
+        List<ItemStack> drops = new ArrayList<>();
+
+        while (total > 0) {
+            int stackSize = Math.min(total, output.getMaxStackSize());
+            ItemStack out = new ItemStack(output, stackSize);
+            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(out);
+            if (!leftovers.isEmpty()) {
+                drops.addAll(leftovers.values());
+            }
+            total -= stackSize;
+        }
+
+        for (ItemStack drop : drops) {
+            player.getWorld().dropItemNaturally(player.getLocation(), drop);
+        }
+    }
+
+    public String prettyMaterial(Material material) {
+        String[] parts = material.name().toLowerCase(Locale.ROOT).split("_");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (part.isBlank()) {
+                continue;
+            }
+            if (!out.isEmpty()) {
+                out.append(' ');
+            }
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.toString();
+    }
+
+    private void rebuildRecipeIndex() {
+        allRecipes.clear();
+        recipesByStation.clear();
+
+        for (CraftingRecipe recipe : config.getRecipes().values()) {
+            registerRecipe(recipe);
+        }
+
+        if (config.importVanillaRecipes()) {
+            importVanillaRecipes();
+        }
+    }
+
+    private void registerRecipe(CraftingRecipe recipe) {
+        allRecipes.put(recipe.getId(), recipe);
+        recipesByStation.computeIfAbsent(recipe.getStationId(), ignored -> new ArrayList<>()).add(recipe);
+        recipesByStation.get(recipe.getStationId()).sort(
+            Comparator.comparingInt(CraftingRecipe::getTier).thenComparing(CraftingRecipe::getId)
+        );
+    }
+
+    private void importVanillaRecipes() {
+        Iterator<Recipe> iterator = Bukkit.recipeIterator();
+        int generatedCounter = 0;
+        while (iterator.hasNext()) {
+            Recipe recipe = iterator.next();
+            CraftingRecipe converted = convertVanillaRecipe(recipe, generatedCounter);
+            if (converted == null) {
+                continue;
+            }
+
+            String id = converted.getId();
+            if (allRecipes.containsKey(id)) {
+                id = id + "_" + generatedCounter;
+                converted = new CraftingRecipe(
+                    id,
+                    converted.getStationId(),
+                    converted.getBranch(),
+                    converted.getTier(),
+                    converted.getOutputMaterial(),
+                    converted.getOutputAmount(),
+                    converted.getInputs(),
+                    converted.getWcraftCost(),
+                    converted.getBranchXpReward(),
+                    converted.getWcraftReward()
+                );
+            }
+            registerRecipe(converted);
+            generatedCounter++;
+        }
+    }
+
+    private CraftingRecipe convertVanillaRecipe(Recipe recipe, int fallbackIndex) {
+        if (recipe == null || recipe.getResult() == null || recipe.getResult().getType().isAir()) {
+            return null;
+        }
+
+        Map<Material, Integer> inputs = extractInputs(recipe);
+        if (inputs.isEmpty()) {
+            return null;
+        }
+
+        ItemStack output = recipe.getResult();
+        Material outType = output.getType();
+
+        int tier = classifyTier(outType);
+        String station = classifyStation(outType);
+        if (!hasStation(station)) {
+            station = fallbackStationForBranch(stationBranch(station));
+        }
+        Branch branch = stationBranch(station);
+
+        long wcraftCost = Math.max(0L, tier - 1L);
+        int xpReward = 6 + (tier * 2);
+        long wcraftReward = Math.max(1L, tier / 2L);
+
+        String id = "vanilla:" + toRecipeId(recipe, fallbackIndex);
+        return new CraftingRecipe(
+            id,
+            station,
+            branch,
+            tier,
+            outType,
+            Math.max(1, output.getAmount()),
+            inputs,
+            wcraftCost,
+            xpReward,
+            wcraftReward
+        );
+    }
+
+    private String fallbackStationForBranch(Branch branch) {
+        for (CraftingStation station : config.getStations().values()) {
+            if (station.getBranch() == branch) {
+                return station.getId();
+            }
+        }
+        return config.getStations().isEmpty()
+            ? "forge"
+            : config.getStations().values().iterator().next().getId();
+    }
+
+    private String toRecipeId(Recipe recipe, int fallbackIndex) {
+        if (recipe instanceof Keyed keyed) {
+            return keyed.getKey().toString().toLowerCase(Locale.ROOT).replace('/', '_');
+        }
+        return "generated_" + fallbackIndex;
+    }
+
+    private Map<Material, Integer> extractInputs(Recipe recipe) {
+        Map<Material, Integer> inputs = new EnumMap<>(Material.class);
+
+        if (recipe instanceof ShapedRecipe shaped) {
+            Map<Character, RecipeChoice> choiceMap = shaped.getChoiceMap();
+            for (String row : shaped.getShape()) {
+                if (row == null) {
+                    continue;
+                }
+                for (char c : row.toCharArray()) {
+                    if (c == ' ') {
+                        continue;
+                    }
+                    RecipeChoice choice = choiceMap.get(c);
+                    Material mat = resolveChoiceMaterial(choice);
+                    if (mat == null) {
+                        continue;
+                    }
+                    inputs.merge(mat, 1, Integer::sum);
+                }
+            }
+            return inputs;
+        }
+
+        if (recipe instanceof ShapelessRecipe shapeless) {
+            for (RecipeChoice choice : shapeless.getChoiceList()) {
+                Material mat = resolveChoiceMaterial(choice);
+                if (mat == null) {
+                    continue;
+                }
+                inputs.merge(mat, 1, Integer::sum);
+            }
+            return inputs;
+        }
+
+        if (recipe instanceof SmithingTransformRecipe smithing) {
+            addChoice(inputs, smithing.getTemplate(), 1);
+            addChoice(inputs, smithing.getBase(), 1);
+            addChoice(inputs, smithing.getAddition(), 1);
+            return inputs;
+        }
+
+        if (recipe instanceof StonecuttingRecipe stonecutting) {
+            addChoice(inputs, stonecutting.getInputChoice(), 1);
+            return inputs;
+        }
+
+        if (recipe instanceof FurnaceRecipe furnace) {
+            addChoice(inputs, furnace.getInputChoice(), 1);
+            return inputs;
+        }
+        if (recipe instanceof SmokingRecipe smoking) {
+            addChoice(inputs, smoking.getInputChoice(), 1);
+            return inputs;
+        }
+        if (recipe instanceof CampfireRecipe campfire) {
+            addChoice(inputs, campfire.getInputChoice(), 1);
+            return inputs;
+        }
+        if (recipe instanceof CookingRecipe<?> genericCooking) {
+            addChoice(inputs, genericCooking.getInputChoice(), 1);
+            return inputs;
+        }
+
+        return inputs;
+    }
+
+    private void addChoice(Map<Material, Integer> inputs, RecipeChoice choice, int count) {
+        Material material = resolveChoiceMaterial(choice);
+        if (material == null) {
+            return;
+        }
+        inputs.merge(material, count, Integer::sum);
+    }
+
+    private Material resolveChoiceMaterial(RecipeChoice choice) {
+        if (choice == null) {
+            return null;
+        }
+        if (choice instanceof RecipeChoice.MaterialChoice materialChoice) {
+            List<Material> choices = materialChoice.getChoices();
+            return choices.isEmpty() ? null : choices.get(0);
+        }
+        if (choice instanceof RecipeChoice.ExactChoice exactChoice) {
+            List<ItemStack> choices = exactChoice.getChoices();
+            return choices.isEmpty() ? null : choices.get(0).getType();
+        }
+        return null;
+    }
+
+    private int classifyTier(Material material) {
+        String name = material.name();
+        if (name.contains("NETHERITE") || name.contains("END_CRYSTAL") || name.contains("DRAGON")) {
+            return 8;
+        }
+        if (name.contains("DIAMOND") || name.contains("ANCIENT_DEBRIS") || name.contains("NETHER_STAR")) {
+            return 7;
+        }
+        if (name.contains("OBSIDIAN") || name.contains("EMERALD") || name.contains("TRIDENT")) {
+            return 6;
+        }
+        if (name.contains("GOLD")) {
+            return 5;
+        }
+        if (name.contains("IRON") || name.contains("LAPIS")) {
+            return 4;
+        }
+        if (name.contains("COPPER") || name.contains("REDSTONE")) {
+            return 3;
+        }
+        if (name.contains("STONE") || name.contains("CHAINMAIL")) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private String classifyStation(Material material) {
+        String name = material.name();
+        Set<String> fishFood = Set.of("COD", "SALMON", "TROPICAL_FISH", "PUFFERFISH", "KELP");
+
+        if (name.contains("SWORD") || name.contains("AXE") || name.contains("PICKAXE")
+            || name.contains("CHESTPLATE") || name.contains("HELMET") || name.contains("LEGGINGS")
+            || name.contains("BOOTS") || name.contains("SHIELD") || name.contains("MACE")) {
+            return "forge";
+        }
+        if (name.contains("POTION") || name.contains("BREWING") || name.contains("SPIDER_EYE")
+            || name.contains("BLAZE_POWDER") || name.contains("GHAST_TEAR")) {
+            return "alchemy";
+        }
+        if (name.contains("PLANK") || name.contains("WOOD") || name.contains("LOG") || name.contains("STICK")
+            || name.contains("BOOKSHELF") || name.contains("CHEST")) {
+            return "sawmill";
+        }
+        if (name.contains("INGOT") || name.contains("NUGGET") || name.contains("ORE")
+            || name.contains("STONE") || name.contains("GLASS") || name.contains("BRICK")) {
+            return "smelter";
+        }
+        if (fishFood.stream().anyMatch(name::contains) || name.contains("COOKED") || name.contains("BREAD")
+            || name.contains("STEW") || name.contains("PIE")) {
+            return "kitchen";
+        }
+        return "smelter";
+    }
+
+    private Branch stationBranch(String station) {
+        return switch (station) {
+            case "sawmill" -> Branch.LENYADOR;
+            case "smelter" -> Branch.MINERO;
+            case "alchemy" -> Branch.DON_HIERBAS;
+            case "kitchen" -> Branch.PESCADOR;
+            default -> Branch.HERRERO;
+        };
+    }
+}
