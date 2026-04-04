@@ -1,0 +1,174 @@
+package walhalla.mmo.core.api.player;
+
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public class PlayerProfile {
+
+    private final UUID uuid;
+    private final String playerName;
+
+    // Branch system — chosen once, irreversible
+    private final Set<Branch> branches = EnumSet.noneOf(Branch.class);
+    private final Map<Branch, Long> branchXP = new EnumMap<>(Branch.class);
+
+    // Economy
+    private long wcoin;
+    private long wcraft;
+
+    // Weapon affinity: material name → affinity points
+    private final Map<String, Integer> weaponAffinity = new java.util.HashMap<>();
+
+    // Skill XP: skillId → XP acumulada (e.g., "sword_estocada" → 340)
+    private final Map<String, Integer> skillXP = new HashMap<>();
+
+    // Dirty flag — true means unsaved changes exist
+    private volatile boolean dirty = false;
+
+    // Set to true when profile was just created (first ever join)
+    private boolean firstJoin = false;
+    // Set to true once onboarding flow has been completed.
+    private boolean onboardingComplete = false;
+
+    public PlayerProfile(UUID uuid, String playerName) {
+        this.uuid = uuid;
+        this.playerName = playerName;
+        this.wcoin = 0;
+        this.wcraft = 0;
+    }
+
+    // ── Branch ──────────────────────────────────────────────────────────────
+
+    public boolean hasBranchesSelected() {
+        return !branches.isEmpty();
+    }
+
+    public boolean hasBranch(Branch branch) {
+        return branches.contains(branch);
+    }
+
+    public Set<Branch> getBranches() {
+        return Collections.unmodifiableSet(branches);
+    }
+
+    /** Select initial branches. Can only be called when no branches are set. */
+    public boolean selectBranches(Set<Branch> selected) {
+        if (!branches.isEmpty()) return false;
+        if (selected.size() != 4) return false;
+        branches.addAll(selected);
+        for (Branch b : selected) branchXP.put(b, 0L);
+        dirty = true;
+        return true;
+    }
+
+    /** Admin-only: force-add a single branch (e.g. unlock 5th branch). */
+    public void addBranch(Branch branch) {
+        branches.add(branch);
+        branchXP.putIfAbsent(branch, 0L);
+        dirty = true;
+    }
+
+    public long getBranchXP(Branch branch) {
+        return branchXP.getOrDefault(branch, 0L);
+    }
+
+    public void addBranchXP(Branch branch, long amount) {
+        if (!branches.contains(branch)) return;
+        branchXP.merge(branch, amount, Long::sum);
+        dirty = true;
+    }
+
+    // ── Economy ─────────────────────────────────────────────────────────────
+
+    public long getWcoin() { return wcoin; }
+    public long getWcraft() { return wcraft; }
+
+    public void setWcoin(long amount) { wcoin = Math.max(0, amount); dirty = true; }
+    public void setWcraft(long amount) { wcraft = Math.max(0, amount); dirty = true; }
+
+    public boolean withdrawWcoin(long amount) {
+        if (wcoin < amount) return false;
+        wcoin -= amount;
+        dirty = true;
+        return true;
+    }
+
+    public boolean withdrawWcraft(long amount) {
+        if (wcraft < amount) return false;
+        wcraft -= amount;
+        dirty = true;
+        return true;
+    }
+
+    public void depositWcoin(long amount) { wcoin += Math.max(0, amount); dirty = true; }
+    public void depositWcraft(long amount) { wcraft += Math.max(0, amount); dirty = true; }
+
+    // ── Weapon Affinity ──────────────────────────────────────────────────────
+
+    public int getWeaponAffinity(String weaponKey) {
+        return weaponAffinity.getOrDefault(weaponKey, 0);
+    }
+
+    public void addWeaponAffinity(String weaponKey, int amount) {
+        weaponAffinity.merge(weaponKey, amount, Integer::sum);
+        dirty = true;
+    }
+
+    public Map<String, Integer> getAllWeaponAffinity() {
+        return Collections.unmodifiableMap(weaponAffinity);
+    }
+
+    // ── Internal ─────────────────────────────────────────────────────────────
+
+    public UUID getUuid() { return uuid; }
+    public String getPlayerName() { return playerName; }
+
+    public boolean isDirty() { return dirty; }
+    public void markClean() { dirty = false; }
+    public void markDirty() { dirty = true; }
+
+    public boolean isFirstJoin() { return firstJoin; }
+    public void setFirstJoin(boolean firstJoin) { this.firstJoin = firstJoin; }
+
+    public boolean isOnboardingComplete() { return onboardingComplete; }
+    public void setOnboardingComplete(boolean onboardingComplete) {
+        this.onboardingComplete = onboardingComplete;
+        dirty = true;
+    }
+
+    // Used when loading from DB
+    public void loadBranch(Branch branch, long xp) {
+        branches.add(branch);
+        branchXP.put(branch, xp);
+    }
+
+    public void loadWeaponAffinity(String weaponKey, int points) {
+        weaponAffinity.put(weaponKey, points);
+    }
+
+    // ── Skill XP ─────────────────────────────────────────────────────────────
+
+    public int getSkillXP(String skillId) {
+        return skillXP.getOrDefault(skillId, 0);
+    }
+
+    public void addSkillXP(String skillId, int amount) {
+        skillXP.merge(skillId, amount, Integer::sum);
+        dirty = true;
+    }
+
+    public Map<String, Integer> getSkillXPMap() {
+        return Collections.unmodifiableMap(skillXP);
+    }
+
+    /** Used only by DatabaseManager when loading. */
+    public void loadSkillXP(Map<String, Integer> data) {
+        skillXP.clear();
+        skillXP.putAll(data);
+    }
+}

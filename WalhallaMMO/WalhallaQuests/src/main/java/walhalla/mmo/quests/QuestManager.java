@@ -1,0 +1,311 @@
+package walhalla.mmo.quests;
+
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.events.WalhallaQuestObjectiveProgressEvent;
+import walhalla.mmo.core.integration.IntegrationBus;
+import walhalla.mmo.quests.db.QuestDatabase;
+import walhalla.mmo.quests.model.ObjectiveType;
+import walhalla.mmo.quests.model.QuestDefinition;
+import walhalla.mmo.quests.model.QuestObjective;
+
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+public class QuestManager {
+
+    private final QuestDatabase  db;
+    private final QuestRegistry  registry;
+    private final Plugin         plugin;
+    private final Object         dbLock = new Object();
+
+    public QuestManager(QuestDatabase db, QuestRegistry registry, Plugin plugin) {
+        this.db       = db;
+        this.registry = registry;
+        this.plugin   = plugin;
+    }
+
+    // ── Start ─────────────────────────────────────────────────────────────────
+
+    public enum StartResult { OK, ALREADY_ACTIVE, ALREADY_CLAIMED, NOT_FOUND, TIER_TOO_LOW }
+
+    public StartResult startQuest(Player player, String questId) {
+        QuestDefinition def = registry.get(questId).orElse(null);
+        if (def == null) return StartResult.NOT_FOUND;
+
+        // Check tier requirement
+        if (def.minAffinityTier > 0) {
+            var profile = WalhallaAPI.get().getPlayerData().get(player);
+            if (profile != null) {
+                // Check highest affinity tier across all weapons
+                int bestTier = 0;
+                for (String wk : List.of("SWORD","AXE","HAMMER","BOW","STAFF")) {
+                    int t = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, wk);
+                    if (t > bestTier) bestTier = t;
+                }
+                if (bestTier < def.minAffinityTier) return StartResult.TIER_TOO_LOW;
+            }
+        }
+
+        synchronized (dbLock) {
+            var existing = db.getQuest(player.getUniqueId(), questId);
+            if (existing.isPresent()) {
+                String status = existing.get().status();
+                if ("ACTIVE".equals(status))  return StartResult.ALREADY_ACTIVE;
+                if ("CLAIMED".equals(status) && !def.repeatable) return StartResult.ALREADY_CLAIMED;
+                if ("CLAIMED".equals(status) && def.repeatable) {
+                    db.deleteQuest(player.getUniqueId(), questId); // reset for repeat
+                }
+            }
+            db.startQuest(player.getUniqueId(), questId, def.objectives.size());
+        }
+        return StartResult.OK;
+    }
+
+    public void startQuestAsync(Player player, String questId, Consumer<StartResult> callback) {
+        QuestDefinition def = registry.get(questId).orElse(null);
+        if (def == null) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(StartResult.NOT_FOUND));
+            return;
+        }
+
+        if (def.minAffinityTier > 0) {
+            var profile = WalhallaAPI.get().getPlayerData().get(player);
+            if (profile != null) {
+                int bestTier = 0;
+                for (String wk : List.of("SWORD", "AXE", "HAMMER", "BOW", "STAFF")) {
+                    int t = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, wk);
+                    if (t > bestTier) bestTier = t;
+                }
+                if (bestTier < def.minAffinityTier) {
+                    plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(StartResult.TIER_TOO_LOW));
+                    return;
+                }
+            }
+        }
+
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            StartResult result = StartResult.OK;
+            synchronized (dbLock) {
+                var existing = db.getQuest(player.getUniqueId(), questId);
+                if (existing.isPresent()) {
+                    String status = existing.get().status();
+                    if ("ACTIVE".equals(status)) {
+                        result = StartResult.ALREADY_ACTIVE;
+                    } else if ("CLAIMED".equals(status) && !def.repeatable) {
+                        result = StartResult.ALREADY_CLAIMED;
+                    } else if ("CLAIMED".equals(status)) {
+                        db.deleteQuest(player.getUniqueId(), questId);
+                    }
+                }
+                if (result == StartResult.OK) {
+                    db.startQuest(player.getUniqueId(), questId, def.objectives.size());
+                }
+            }
+
+            StartResult finalResult = result;
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(finalResult));
+        });
+    }
+
+    // ── Progress ──────────────────────────────────────────────────────────────
+
+    /** Called by QuestListener for relevant events. */
+    public void progress(UUID uuid, ObjectiveType type, String target, int amount) {
+        synchronized (dbLock) {
+            for (var row : db.getActiveQuests(uuid)) {
+                QuestDefinition def = registry.get(row.questId()).orElse(null);
+                if (def == null) continue;
+
+                int[] prog = row.progress().clone();
+                boolean changed = false;
+                List<QuestPulse> pulses = new java.util.ArrayList<>();
+
+                for (int i = 0; i < def.objectives.size(); i++) {
+                    QuestObjective obj = def.objectives.get(i);
+                    if (obj.type() != type) continue;
+                    if (!obj.target().equals("any") && !obj.target().equalsIgnoreCase(target)) continue;
+                    if (prog[i] >= obj.required()) continue;
+
+                    prog[i] = Math.min(prog[i] + amount, obj.required());
+                    changed = true;
+                    pulses.add(new QuestPulse(i, obj.type(), obj.target(), prog[i], obj.required()));
+                }
+
+                if (!changed) continue;
+                db.updateProgress(uuid, row.questId(), prog);
+
+                // Check if all objectives met
+                boolean allDone = true;
+                for (int i = 0; i < def.objectives.size(); i++) {
+                    if (prog[i] < def.objectives.get(i).required()) { allDone = false; break; }
+                }
+                if (allDone) {
+                    db.setStatus(uuid, row.questId(), "COMPLETE");
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        var p = org.bukkit.Bukkit.getPlayer(uuid);
+                        if (p != null) p.sendMessage("§6[Quest] §e" + def.displayName + " §acompleta! Usa §f/quest claim " + def.id);
+                    });
+                }
+
+                final boolean questCompleted = allDone;
+                for (QuestPulse pulse : pulses) {
+                    fireQuestProgressPulse(uuid, row.questId(), pulse, questCompleted);
+                }
+            }
+        }
+    }
+
+    private void fireQuestProgressPulse(UUID uuid, String questId, QuestPulse pulse, boolean questCompleted) {
+        Runnable fire = () -> plugin.getServer().getPluginManager().callEvent(
+            new WalhallaQuestObjectiveProgressEvent(
+                uuid,
+                questId,
+                pulse.objectiveIndex(),
+                pulse.objectiveType().name(),
+                pulse.targetId(),
+                pulse.progress(),
+                pulse.required(),
+                questCompleted
+            )
+        );
+        if (plugin.getServer().isPrimaryThread()) {
+            fire.run();
+        } else {
+            plugin.getServer().getScheduler().runTask(plugin, fire);
+        }
+    }
+
+    private record QuestPulse(int objectiveIndex, ObjectiveType objectiveType, String targetId, int progress, int required) {}
+
+    public void progressAsync(UUID uuid, ObjectiveType type, String target, int amount) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () ->
+            progress(uuid, type, target, amount));
+    }
+
+    // ── Claim ─────────────────────────────────────────────────────────────────
+
+    public enum ClaimResult { OK, NOT_COMPLETE, NOT_ACTIVE, NOT_FOUND }
+
+    public ClaimResult claimReward(Player player, String questId) {
+        QuestDefinition def = registry.get(questId).orElse(null);
+        if (def == null) return ClaimResult.NOT_FOUND;
+
+        QuestDatabase.QuestRow row;
+        synchronized (dbLock) {
+            row = db.getQuest(player.getUniqueId(), questId).orElse(null);
+        }
+        if (row == null || "ACTIVE".equals(row.status())) return ClaimResult.NOT_ACTIVE;
+        if (!"COMPLETE".equals(row.status())) return ClaimResult.NOT_COMPLETE;
+
+        // Give rewards
+        WalhallaAPI.get().getEconomy().depositWcoin(player, def.rewardWcoin);
+        if (def.rewardAffinityKey != null && def.rewardAffinityXp > 0)
+            WalhallaAPI.get().getWeaponPath().grantAffinity(player, def.rewardAffinityKey, def.rewardAffinityXp);
+
+        // Gloria
+        if (def.rewardGloria > 0) {
+            IntegrationBus.fireGloriaAward(player.getUniqueId(), def.rewardGloria, "Quest: " + def.id);
+        }
+
+        synchronized (dbLock) {
+            db.setStatus(player.getUniqueId(), questId, "CLAIMED");
+        }
+        return ClaimResult.OK;
+    }
+
+    public void claimRewardAsync(Player player, String questId, Consumer<ClaimResult> callback) {
+        QuestDefinition def = registry.get(questId).orElse(null);
+        if (def == null) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_FOUND));
+            return;
+        }
+
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            QuestDatabase.QuestRow row;
+            synchronized (dbLock) {
+                row = db.getQuest(player.getUniqueId(), questId).orElse(null);
+            }
+            if (row == null || "ACTIVE".equals(row.status())) {
+                plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_ACTIVE));
+                return;
+            }
+            if (!"COMPLETE".equals(row.status())) {
+                plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_COMPLETE));
+                return;
+            }
+
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                WalhallaAPI.get().getEconomy().depositWcoin(player, def.rewardWcoin);
+                if (def.rewardAffinityKey != null && def.rewardAffinityXp > 0) {
+                    WalhallaAPI.get().getWeaponPath().grantAffinity(player, def.rewardAffinityKey, def.rewardAffinityXp);
+                }
+
+                if (def.rewardGloria > 0) {
+                    IntegrationBus.fireGloriaAward(player.getUniqueId(), def.rewardGloria, "Quest: " + def.id);
+                }
+
+                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                    synchronized (dbLock) {
+                        db.setStatus(player.getUniqueId(), questId, "CLAIMED");
+                    }
+                    plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.OK));
+                });
+            });
+        });
+    }
+
+    public void getActiveQuestsAsync(UUID uuid, Consumer<List<QuestDatabase.QuestRow>> callback) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            List<QuestDatabase.QuestRow> rows;
+            synchronized (dbLock) {
+                rows = db.getActiveQuests(uuid);
+            }
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(rows));
+        });
+    }
+
+    public void getAllQuestsAsync(UUID uuid, Consumer<List<QuestDatabase.QuestRow>> callback) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            List<QuestDatabase.QuestRow> rows;
+            synchronized (dbLock) {
+                rows = db.getAllQuests(uuid);
+            }
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(rows));
+        });
+    }
+
+    public void getQuestRowAsync(UUID uuid, String questId, Consumer<Optional<QuestDatabase.QuestRow>> callback) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            Optional<QuestDatabase.QuestRow> row;
+            synchronized (dbLock) {
+                row = db.getQuest(uuid, questId);
+            }
+            plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(row));
+        });
+    }
+
+    // ── Query ─────────────────────────────────────────────────────────────────
+
+    public List<QuestDatabase.QuestRow> getActiveQuests(UUID uuid) {
+        synchronized (dbLock) {
+            return db.getActiveQuests(uuid);
+        }
+    }
+
+    public List<QuestDatabase.QuestRow> getAllQuests(UUID uuid) {
+        synchronized (dbLock) {
+            return db.getAllQuests(uuid);
+        }
+    }
+
+    public Optional<QuestDatabase.QuestRow> getQuestRow(UUID uuid, String questId) {
+        synchronized (dbLock) {
+            return db.getQuest(uuid, questId);
+        }
+    }
+}

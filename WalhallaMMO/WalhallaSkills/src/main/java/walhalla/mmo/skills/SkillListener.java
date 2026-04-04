@@ -1,0 +1,68 @@
+package walhalla.mmo.skills;
+
+import walhalla.mmo.skills.model.SkillSlot;
+
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+
+/**
+ * Routes the 4 skill keybinds to SkillEngine.
+ *
+ * SLOT_1 → Q  (PlayerDropItemEvent)    — weaponKey passed from dropped item
+ * SLOT_2 → F  not sneaking             — only triggers if weapon in hand
+ * SLOT_3 → Sneak + Right-click         — only triggers if weapon in hand
+ * SLOT_4 → F  while sneaking           — only triggers if weapon in hand
+ */
+public class SkillListener implements Listener {
+
+    private final SkillEngine engine;
+
+    public SkillListener(SkillEngine engine) {
+        this.engine = engine;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onDrop(PlayerDropItemEvent event) {
+        Player p = event.getPlayer();
+        // The item is already removed from hand when this fires — read from the dropped entity.
+        String weaponKey = walhalla.mmo.core.api.WalhallaAPI.get()
+            .getWeaponPath().getWeaponKey(event.getItemDrop().getItemStack());
+        if (weaponKey == null) return;   // not a Walhalla weapon — allow normal drop
+        event.setCancelled(true);
+        engine.trigger(p, SkillSlot.SLOT_1, weaponKey);  // pass key explicitly
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        Player p = event.getPlayer();
+        // Only intercept when holding a weapon
+        String weaponKey = walhalla.mmo.core.api.WalhallaAPI.get()
+            .getWeaponPath().getWeaponKey(p.getInventory().getItemInMainHand());
+        if (weaponKey == null) return;
+        event.setCancelled(true);
+        if (p.isSneaking()) {
+            engine.trigger(p, SkillSlot.SLOT_4, weaponKey);
+        } else {
+            engine.trigger(p, SkillSlot.SLOT_2, weaponKey);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInteract(PlayerInteractEvent event) {
+        Player p = event.getPlayer();
+        if (!p.isSneaking()) return;
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        // Only intercept when holding a weapon
+        String weaponKey = walhalla.mmo.core.api.WalhallaAPI.get()
+            .getWeaponPath().getWeaponKey(p.getInventory().getItemInMainHand());
+        if (weaponKey == null) return;
+        event.setCancelled(true);
+        engine.trigger(p, SkillSlot.SLOT_3, weaponKey);
+    }
+}

@@ -75,7 +75,7 @@ Thumbs.db
 # === Old deployment packages ===
 SERVER_REPLACEMENT_PACKAGE/
 ubuntu/
-walhalla/
+/walhalla/
 
 # Old documentation
 CLEANUP_SUMMARY.txt

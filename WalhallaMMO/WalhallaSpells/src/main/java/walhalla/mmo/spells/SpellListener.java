@@ -1,0 +1,380 @@
+package walhalla.mmo.spells;
+
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.PlayerProfile;
+import walhalla.mmo.spells.model.SpellDefinition;
+
+import net.kyori.adventure.text.Component;
+
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitRunnable;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Handles:
+ * - Player login/logout lifecycle (mana init, passive registration)
+ * - ActionBar mana display (every 40 ticks)
+ * - Passive aura tick
+ * - Spell scroll right-click cast
+ * - Scroll cooldown tracking (separate from WalhallaSkills cooldowns)
+ */
+public class SpellListener implements Listener {
+
+    private final ManaManager       manaManager;
+    private final SpellRegistry     registry;
+    private final SpellScrollItem   scrollItem;
+    private final PassiveAuraManager passives;
+    private final Plugin            plugin;
+    private final walhalla.mmo.combat.service.CombatService combatService;
+
+    /** Per-player scroll cooldowns: spellId → expiry ms. */
+    private final Map<UUID, Map<String, Long>> scrollCooldowns = new ConcurrentHashMap<>();
+
+    public SpellListener(ManaManager mana, SpellRegistry registry,
+                         SpellScrollItem scrollItem, PassiveAuraManager passives, Plugin plugin) {
+        this.manaManager = mana;
+        this.registry    = registry;
+        this.scrollItem  = scrollItem;
+        this.passives    = passives;
+        this.plugin      = plugin;
+        var combatPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaCombat");
+        this.combatService = combatPlugin instanceof walhalla.mmo.combat.WalhallaCombatPlugin cp
+            ? cp.getCombatService()
+            : null;
+
+        // Passive aura tick every 40 ticks (2s)
+        // Mana display is now handled by WalhallaCore's WalhallaHud (BossBar)
+        new BukkitRunnable() {
+            @Override public void run() {
+                for (Player p : plugin.getServer().getOnlinePlayers()) {
+                    passives.tick(p);
+                }
+            }
+        }.runTaskTimer(plugin, 40L, 40L);
+    }
+
+    // ── Login / Logout ────────────────────────────────────────────────────────
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        UUID uuid = p.getUniqueId();
+
+        // Step 1: init immediately at tier 0 — initPlayer handles null profile internally.
+        // Adapted from MagicSpells (nisovin/MagicSpells ManaSystem.createManaBar):
+        // always init on join, then schedule a delayed re-init once async data is ready.
+        manaManager.initPlayer(uuid, 0);
+
+        // Step 2: 40-tick delayed re-init — by then PlayerDataManager async load is done.
+        new BukkitRunnable() {
+            @Override public void run() {
+                if (!p.isOnline()) return;
+                PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(p);
+                if (profile == null) return;
+                int tier = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, "STAFF");
+                manaManager.initPlayer(uuid, tier);
+                registerPassiveFromProfile(p, profile);
+            }
+        }.runTaskLater(plugin, 40L);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        Player p = e.getPlayer();
+        manaManager.remove(p);
+        passives.remove(p.getUniqueId());
+        scrollCooldowns.remove(p.getUniqueId());
+    }
+
+    // ── Scroll usage ──────────────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onInteract(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+
+        Player p = e.getPlayer();
+        ItemStack held = p.getInventory().getItemInMainHand();
+        if (!scrollItem.isScroll(held)) return;
+
+        e.setCancelled(true);
+
+        String spellId = scrollItem.getSpellId(held).orElse(null);
+        if (spellId == null) return;
+
+        SpellDefinition spell = registry.get(spellId).orElse(null);
+        if (spell == null) { p.sendMessage("§cEste pergamino contiene un hechizo desconocido."); return; }
+
+        // Check affinity tier
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(p);
+        if (profile != null && spell.minAffinityTier > 0) {
+            String staffKey = "STAFF";
+            int tier = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, staffKey);
+            if (tier < spell.minAffinityTier) {
+                p.sendMessage("§cNecesitas afinidad tier §e" + spell.minAffinityTier + " §ccon STAFF para usar este pergamino.");
+                return;
+            }
+        }
+
+        // Check scroll cooldown
+        if (isScrollOnCooldown(p.getUniqueId(), spellId)) {
+            long remaining = scrollCooldownRemaining(p.getUniqueId(), spellId);
+            p.sendMessage("§c" + spell.displayName + " §7— §e" + (remaining / 1000) + "s§7 restantes.");
+            return;
+        }
+
+        // Consume mana
+        if (spell.manaCost > 0 && !manaManager.consume(p.getUniqueId(), spell.manaCost)) {
+            p.sendMessage("§cManá insuficiente. §8(" + manaManager.getMana(p.getUniqueId()) + "/" + spell.manaCost + " MP)");
+            return;
+        }
+
+        // Consume one scroll
+        held.setAmount(held.getAmount() - 1);
+
+        // Set cooldown
+        setScrollCooldown(p.getUniqueId(), spellId, spell.cooldownTicks);
+
+        p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(pergamino)"));
+        castSpell(p, spell);
+    }
+
+    // ── Spell casting (basic implementations) ─────────────────────────────────
+
+    /** Package-private: shared by GrimoireListener. */
+    void castSpell(Player caster, SpellDefinition spell) {
+        double ampMult = getSpellAmpMultiplier(caster);
+        switch (spell.school) {
+            case FUEGO  -> castFuego(caster, spell, ampMult);
+            case HIELO  -> castHielo(caster, spell, ampMult);
+            case RAYO   -> castRayo(caster, spell, ampMult);
+            case ARCANO -> castArcano(caster, spell, ampMult);
+        }
+    }
+
+    private static final org.bukkit.NamespacedKey KEY_SPELL_AMP =
+        new org.bukkit.NamespacedKey("walhalla", "spell_amp");
+
+    /**
+     * Returns the SPELL_AMP multiplier (1.0 + bonus) from the weapon's PDC.
+     * Written by WalhallaWeaponMods when arcane_amp mod is applied — no cross-dep needed.
+     */
+    private double getSpellAmpMultiplier(Player caster) {
+        var held = caster.getInventory().getItemInMainHand();
+        if (held.getType().isAir() || !held.hasItemMeta()) return 1.0;
+        var meta = held.getItemMeta();
+        double bonus = meta.getPersistentDataContainer()
+            .getOrDefault(KEY_SPELL_AMP, org.bukkit.persistence.PersistentDataType.DOUBLE, 0.0);
+        return 1.0 + bonus;
+    }
+
+    // ampMult: 1.0 normally, 1.2 with arcane_amp mod — scales fire ticks, freeze, AoE radius, etc.
+
+    private void castFuego(Player p, SpellDefinition spell, double amp) {
+        int fireTicks = (int)(60 * amp);
+        switch (spell.id) {
+            case "fuego_bola" -> p.launchProjectile(org.bukkit.entity.Fireball.class);
+            case "fuego_muro" -> {
+                var loc = p.getTargetBlockExact(4);
+                if (loc != null) for (int i = -2; i <= 2; i++) {
+                    p.getWorld().spawnEntity(loc.getLocation().add(i, 0, 0),
+                        org.bukkit.entity.EntityType.BLAZE);
+                }
+            }
+            case "fuego_meteoro" -> {
+                var fb = p.launchProjectile(org.bukkit.entity.LargeFireball.class);
+                fb.setYield((float)(3.0 * amp));
+            }
+            case "fuego_inferno" -> {
+                double radius = 8 * amp;
+                for (var e : p.getNearbyEntities(radius, 4, radius)) {
+                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                        le.setFireTicks(fireTicks);
+                        dealSpellDamage(p, le, 6.0 * amp);
+                    }
+                }
+                p.getWorld().createExplosion(p.getLocation(), 0, true, false, p);
+            }
+        }
+    }
+
+    private void castHielo(Player p, SpellDefinition spell, double amp) {
+        int slowDur = (int)(60 * amp);
+        int freezeTicks = (int)(80 * amp);
+        switch (spell.id) {
+            case "hielo_lanza" -> {
+                var arrow = p.launchProjectile(org.bukkit.entity.Arrow.class);
+                arrow.setCustomName("§b[IceLance]");
+                arrow.setDamage(6 * amp);
+            }
+            case "hielo_ventisca" -> p.getNearbyEntities(6 * amp, 3, 6 * amp).forEach(e -> {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                    dealSpellDamage(p, le, 4.0 * amp);
+                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                        org.bukkit.potion.PotionEffectType.SLOWNESS, slowDur, 1));
+                }
+            });
+            case "hielo_tormenta" -> p.getNearbyEntities(5 * amp, 3, 5 * amp).forEach(e -> {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                    dealSpellDamage(p, le, 5.0 * amp);
+                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                        org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 3));
+                    le.setFreezeTicks(freezeTicks);
+                }
+            });
+            case "hielo_glaciar" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).forEach(e -> {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                    dealSpellDamage(p, le, 7.0 * amp);
+                    le.setFreezeTicks((int)(100 * amp));
+                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                        org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 4));
+                }
+            });
+        }
+    }
+
+    private void castRayo(Player p, SpellDefinition spell, double amp) {
+        switch (spell.id) {
+            case "rayo_descarga" -> {
+                LivingEntity target = getPrimaryTarget(p, 16.0);
+                if (target == null) return;
+                p.getWorld().strikeLightningEffect(target.getLocation());
+                dealSpellDamage(p, target, 8.0 * amp);
+            }
+            case "rayo_sobrecarga" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
+                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                .limit(3)
+                .forEach(e -> {
+                    p.getWorld().strikeLightningEffect(e.getLocation());
+                    dealSpellDamage(p, (LivingEntity) e, 6.0 * amp);
+                });
+            case "rayo_tormenta" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
+                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                .limit((int)(5 * amp))
+                .forEach(e -> {
+                    p.getWorld().strikeLightningEffect(e.getLocation());
+                    dealSpellDamage(p, (LivingEntity) e, 7.0 * amp);
+                });
+            case "rayo_supernova" -> {
+                p.getNearbyEntities(8 * amp, 5, 8 * amp).stream()
+                    .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                    .forEach(e -> {
+                        p.getWorld().strikeLightningEffect(e.getLocation());
+                        dealSpellDamage(p, (LivingEntity) e, 10.0 * amp);
+                        ((org.bukkit.entity.LivingEntity) e).addPotionEffect(
+                            new org.bukkit.potion.PotionEffect(
+                                org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(40 * amp), 2));
+                    });
+            }
+        }
+    }
+
+    private void castArcano(Player p, SpellDefinition spell, double amp) {
+        switch (spell.id) {
+            case "arcano_escudo" -> p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                org.bukkit.potion.PotionEffectType.ABSORPTION, (int)(160 * amp), amp >= 1.1 ? 2 : 1));
+            case "arcano_proyectil" -> {
+                LivingEntity target = getPrimaryTarget(p, 20.0);
+                if (target == null) return;
+                dealSpellDamage(p, target, 9.0 * amp);
+                p.getWorld().spawnParticle(org.bukkit.Particle.ENCHANT, target.getLocation().add(0, 1, 0),
+                    25, 0.35, 0.45, 0.35, 0.25);
+                p.getWorld().playSound(target.getLocation(),
+                    org.bukkit.Sound.ENTITY_ILLUSIONER_CAST_SPELL, 0.8f, 1.5f);
+            }
+            case "arcano_vision" -> p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                org.bukkit.potion.PotionEffectType.NIGHT_VISION, (int)(200 * amp), 0));
+            case "arcano_teletransporte" -> {
+                var target = p.getTargetBlockExact((int)(15 * amp));
+                if (target != null) p.teleport(target.getLocation().add(0.5, 1, 0.5));
+            }
+            case "arcano_tiempo" -> {
+                p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                    org.bukkit.potion.PotionEffectType.HASTE, (int)(100 * amp), amp >= 1.1 ? 2 : 1));
+                p.getNearbyEntities(5 * amp, 3, 5 * amp).forEach(e -> {
+                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                        dealSpellDamage(p, le, 4.0 * amp);
+                        le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                            org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(100 * amp), 1));
+                    }
+                });
+            }
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private LivingEntity getPrimaryTarget(Player caster, double maxDistance) {
+        int range = Math.max(1, (int) Math.ceil(maxDistance));
+        var target = caster.getTargetEntity(range);
+        if (target instanceof LivingEntity living && living != caster) return living;
+        return null;
+    }
+
+    private void dealSpellDamage(Player caster, LivingEntity target, double baseDamage) {
+        if (baseDamage <= 0) return;
+        if (combatService != null) {
+            combatService.applySkillDamage(caster, target, baseDamage);
+            return;
+        }
+        target.damage(baseDamage, caster);
+    }
+
+    private void updateActionBar(Player p) {
+        // Only show mana bar if player has mana tracked (MAGO path)
+        if (manaManager.getMaxMana(p.getUniqueId()) > 0) {
+            p.sendActionBar(Component.text(manaManager.buildManaBar(p.getUniqueId())));
+        }
+    }
+
+    private void registerPassiveFromProfile(Player p, PlayerProfile profile) {
+        // Try to detect MAGO branch from subramas stored in WalhallaSkills
+        // Passive school defaults to null until a STAFF subrama is chosen
+    }
+
+    /** Called externally by WalhallaSpellsPlugin when a STAFF subrama is chosen. */
+    public void onStaffSubramaChosen(UUID uuid, String subrama) {
+        walhalla.mmo.spells.model.SpellSchool school = switch (subrama.toUpperCase()) {
+            case "FUEGO" -> walhalla.mmo.spells.model.SpellSchool.FUEGO;
+            case "HIELO" -> walhalla.mmo.spells.model.SpellSchool.HIELO;
+            case "RAYO"  -> walhalla.mmo.spells.model.SpellSchool.RAYO;
+            default      -> walhalla.mmo.spells.model.SpellSchool.ARCANO;
+        };
+        passives.setSchool(uuid, school);
+    }
+
+    // ── Scroll cooldown helpers ───────────────────────────────────────────────
+
+    private boolean isScrollOnCooldown(UUID uuid, String spellId) {
+        Map<String, Long> cds = scrollCooldowns.get(uuid);
+        if (cds == null) return false;
+        Long exp = cds.get(spellId);
+        return exp != null && exp > System.currentTimeMillis();
+    }
+
+    private long scrollCooldownRemaining(UUID uuid, String spellId) {
+        Map<String, Long> cds = scrollCooldowns.get(uuid);
+        if (cds == null) return 0;
+        Long exp = cds.get(spellId);
+        return exp == null ? 0 : Math.max(0, exp - System.currentTimeMillis());
+    }
+
+    private void setScrollCooldown(UUID uuid, String spellId, int ticks) {
+        scrollCooldowns.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
+            .put(spellId, System.currentTimeMillis() + ticks * 50L);
+    }
+}
