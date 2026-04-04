@@ -31,6 +31,7 @@ public class DailyObjectiveManager {
     private final Random rng = new Random();
     private final Map<UUID, CacheEntry> cache = new ConcurrentHashMap<>();
     private final Set<String> loadInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> claimInFlight = ConcurrentHashMap.newKeySet();
 
     public DailyObjectiveManager(EventsDatabase db, Plugin plugin) {
         this.db = db;
@@ -128,6 +129,7 @@ public class DailyObjectiveManager {
      * Claims the daily reward. Returns false if already claimed or not complete.
      */
     public boolean claim(Player player) {
+        if (claimInFlight.contains(player.getUniqueId())) return false;
         DailyRecord cached = getOrCreate(player.getUniqueId());
         if (cached.claimed() || cached.progress() < cached.target()) return false;
         claimAsync(player, ignored -> {});
@@ -139,28 +141,46 @@ public class DailyObjectiveManager {
      */
     public void claimAsync(Player player, Consumer<Boolean> callback) {
         UUID uuid = player.getUniqueId();
+        if (!claimInFlight.add(uuid)) {
+            if (Bukkit.isPrimaryThread()) callback.accept(false);
+            else Bukkit.getScheduler().runTask(plugin, () -> callback.accept(false));
+            return;
+        }
+
         String today = todayKey();
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            DailyRecord rec = loadOrCreateFromDb(uuid, today);
-            boolean success = !rec.claimed() && rec.progress() >= rec.target();
-            DailyRecord resolved = rec;
-            if (success) {
-                db.claimDaily(uuid, today);
-                resolved = new DailyRecord(rec.objectiveType(), rec.target(), rec.progress(), true);
-                cache.put(uuid, new CacheEntry(today, resolved));
-            } else {
-                cache.put(uuid, new CacheEntry(today, rec));
-            }
-
-            DailyRecord finalRecord = resolved;
-            Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                DailyRecord rec = loadOrCreateFromDb(uuid, today);
+                boolean success = !rec.claimed() && rec.progress() >= rec.target();
+                DailyRecord resolved = rec;
                 if (success) {
-                    WalhallaAPI.get().getEconomy().awardWcoin(player, REWARD_WCOIN, "daily_claim");
-                    player.sendMessage("§a[Daily] Objective complete! §e+" + REWARD_WCOIN + " WCOIN §a(x2 bonus)!");
-                    fireDailyProgress(uuid, finalRecord.objectiveType(), finalRecord.progress(), finalRecord.target(), true);
+                    db.claimDaily(uuid, today);
+                    resolved = new DailyRecord(rec.objectiveType(), rec.target(), rec.progress(), true);
+                    cache.put(uuid, new CacheEntry(today, resolved));
+                } else {
+                    cache.put(uuid, new CacheEntry(today, rec));
                 }
-                callback.accept(success);
-            });
+
+                DailyRecord finalRecord = resolved;
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    try {
+                        if (success) {
+                            WalhallaAPI.get().getEconomy().awardWcoin(player, REWARD_WCOIN, "daily_claim");
+                            player.sendMessage("§a[Daily] Objective complete! §e+" + REWARD_WCOIN + " WCOIN §a(x2 bonus)!");
+                            fireDailyProgress(uuid, finalRecord.objectiveType(), finalRecord.progress(), finalRecord.target(), true);
+                        }
+                    } finally {
+                        claimInFlight.remove(uuid);
+                        callback.accept(success);
+                    }
+                });
+            } catch (Exception ex) {
+                plugin.getLogger().warning("[WalhallaEvents] daily claim failed for " + uuid + ": " + ex.getMessage());
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    claimInFlight.remove(uuid);
+                    callback.accept(false);
+                });
+            }
         });
     }
 

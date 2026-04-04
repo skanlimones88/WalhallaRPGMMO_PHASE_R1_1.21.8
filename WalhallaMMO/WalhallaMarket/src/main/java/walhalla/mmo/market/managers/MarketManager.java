@@ -122,16 +122,15 @@ public class MarketManager {
             }
 
             plugin.getServer().getScheduler().runTask(plugin, () -> {
-                PlayerProfile buyerProfile = WalhallaAPI.get().getPlayerData().get(buyer);
-                if (buyerProfile == null || !buyerProfile.withdrawWcoin(listing.getPriceWcoin())) {
-                    future.complete(BuyResult.INSUFFICIENT_FUNDS);
+                ItemStack item = ItemStack.deserializeBytes(listing.getItemData());
+                if (buyer.getInventory().firstEmpty() == -1) {
+                    future.complete(BuyResult.INVENTORY_FULL);
                     return;
                 }
 
-                ItemStack item = ItemStack.deserializeBytes(listing.getItemData());
-                if (buyer.getInventory().firstEmpty() == -1) {
-                    buyerProfile.depositWcoin(listing.getPriceWcoin());
-                    future.complete(BuyResult.INVENTORY_FULL);
+                PlayerProfile buyerProfile = WalhallaAPI.get().getPlayerData().get(buyer);
+                if (buyerProfile == null || !buyerProfile.withdrawWcoin(listing.getPriceWcoin())) {
+                    future.complete(BuyResult.INSUFFICIENT_FUNDS);
                     return;
                 }
 

@@ -115,7 +115,11 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
             String[] opts = SubramaManager.OPTIONS.getOrDefault(weaponKey, new String[0]);
             p.sendMessage("§cInvalid subrama. Options: §e" + String.join("§c, §e", opts));
         } else {
-            p.sendMessage("§a[Subrama] §ePermanently chose §f" + args[1].toUpperCase() + "§e for " + weaponKey + "§a!");
+            String chosen = args[1].toUpperCase(Locale.ROOT);
+            p.sendMessage("§a[Subrama] §ePermanently chose §f" + chosen + "§e for " + weaponKey + "§a!");
+            if ("STAFF".equals(weaponKey)) {
+                notifySpellsSubrama(p.getUniqueId(), chosen);
+            }
         }
     }
 
@@ -124,8 +128,12 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
         if (args.length < 3) { p.sendMessage("§eUsage: /skills reset <player> <weaponKey>"); return; }
         var target = p.getServer().getPlayerExact(args[1]);
         if (target == null) { p.sendMessage("§cPlayer not online."); return; }
-        engine.getSubramaManager().resetSubrama(target.getUniqueId(), args[2].toUpperCase());
-        p.sendMessage("§aSubrama reset for " + target.getName() + " / " + args[2].toUpperCase() + ".");
+        String weaponKey = args[2].toUpperCase(Locale.ROOT);
+        engine.getSubramaManager().resetSubrama(target.getUniqueId(), weaponKey);
+        if ("STAFF".equals(weaponKey)) {
+            clearSpellPassive(target.getUniqueId());
+        }
+        p.sendMessage("§aSubrama reset for " + target.getName() + " / " + weaponKey + ".");
     }
 
     private String slotLabel(SkillSlot slot) {
@@ -146,5 +154,31 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
             if (wk != null) return Arrays.asList(SubramaManager.OPTIONS.getOrDefault(wk, new String[0]));
         }
         return Collections.emptyList();
+    }
+
+    private void notifySpellsSubrama(UUID uuid, String subrama) {
+        var spellsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSpells");
+        if (spellsPlugin == null || !spellsPlugin.isEnabled()) return;
+        try {
+            spellsPlugin.getClass()
+                .getMethod("notifyStaffSubrama", UUID.class, String.class)
+                .invoke(spellsPlugin, uuid, subrama);
+        } catch (ReflectiveOperationException ignored) {
+        }
+    }
+
+    private void clearSpellPassive(UUID uuid) {
+        var spellsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSpells");
+        if (spellsPlugin == null || !spellsPlugin.isEnabled()) return;
+        try {
+            Object auraManager = spellsPlugin.getClass()
+                .getMethod("getPassiveAuraManager")
+                .invoke(spellsPlugin);
+            if (auraManager == null) return;
+            auraManager.getClass()
+                .getMethod("remove", UUID.class)
+                .invoke(auraManager, uuid);
+        } catch (ReflectiveOperationException ignored) {
+        }
     }
 }

@@ -342,19 +342,62 @@ public class SpellListener implements Listener {
     }
 
     private void registerPassiveFromProfile(Player p, PlayerProfile profile) {
-        // Try to detect MAGO branch from subramas stored in WalhallaSkills
-        // Passive school defaults to null until a STAFF subrama is chosen
+        UUID uuid = p.getUniqueId();
+        int staffTier = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, "STAFF");
+        if (staffTier <= 0) {
+            passives.remove(uuid);
+            return;
+        }
+
+        String subrama = resolveStaffSubrama(uuid);
+        var school = subramaToSchool(subrama);
+        if (school == null) {
+            passives.remove(uuid);
+            return;
+        }
+
+        passives.setSchool(uuid, school);
+        // Apply on login immediately; next periodic tick will keep it refreshed.
+        passives.tick(p);
     }
 
     /** Called externally by WalhallaSpellsPlugin when a STAFF subrama is chosen. */
     public void onStaffSubramaChosen(UUID uuid, String subrama) {
-        walhalla.mmo.spells.model.SpellSchool school = switch (subrama.toUpperCase()) {
+        var school = subramaToSchool(subrama);
+        if (school == null) return;
+        passives.setSchool(uuid, school);
+    }
+
+    private String resolveStaffSubrama(UUID uuid) {
+        var skillsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSkills");
+        if (skillsPlugin == null || !skillsPlugin.isEnabled()) return null;
+        try {
+            Object skillEngine = skillsPlugin.getClass().getMethod("getSkillEngine").invoke(skillsPlugin);
+            if (skillEngine == null) return null;
+
+            Object subramaManager = skillEngine.getClass()
+                .getMethod("getSubramaManager")
+                .invoke(skillEngine);
+            if (subramaManager == null) return null;
+
+            Object raw = subramaManager.getClass()
+                .getMethod("getSubrama", UUID.class, String.class)
+                .invoke(subramaManager, uuid, "STAFF");
+            return raw instanceof String s ? s : null;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private walhalla.mmo.spells.model.SpellSchool subramaToSchool(String subrama) {
+        if (subrama == null) return null;
+        return switch (subrama.toUpperCase()) {
             case "FUEGO" -> walhalla.mmo.spells.model.SpellSchool.FUEGO;
             case "HIELO" -> walhalla.mmo.spells.model.SpellSchool.HIELO;
             case "RAYO"  -> walhalla.mmo.spells.model.SpellSchool.RAYO;
-            default      -> walhalla.mmo.spells.model.SpellSchool.ARCANO;
+            case "ARCANO" -> walhalla.mmo.spells.model.SpellSchool.ARCANO;
+            default -> null;
         };
-        passives.setSchool(uuid, school);
     }
 
     // ── Scroll cooldown helpers ───────────────────────────────────────────────

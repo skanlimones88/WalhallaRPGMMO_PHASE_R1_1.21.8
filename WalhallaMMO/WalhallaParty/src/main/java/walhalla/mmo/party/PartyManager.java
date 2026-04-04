@@ -47,18 +47,26 @@ public class PartyManager {
         return InviteResult.OK;
     }
 
-    public enum AcceptResult { OK, NO_INVITE, PARTY_FULL }
+    public enum AcceptResult { OK, NO_INVITE, PARTY_FULL, ALREADY_IN_PARTY, INVITER_UNAVAILABLE }
 
     public AcceptResult accept(Player acceptor) {
+        if (isInParty(acceptor.getUniqueId())) {
+            pendingInvites.remove(acceptor.getUniqueId());
+            return AcceptResult.ALREADY_IN_PARTY;
+        }
+
         UUID inviterUuid = pendingInvites.remove(acceptor.getUniqueId());
         if (inviterUuid == null) return AcceptResult.NO_INVITE;
 
         Party party = playerParty.get(inviterUuid);
         if (party == null) {
+            Player inviter = Bukkit.getPlayer(inviterUuid);
+            if (inviter == null || !inviter.isOnline()) return AcceptResult.INVITER_UNAVAILABLE;
             // Inviter has no party yet — create one
             party = new Party(inviterUuid);
             playerParty.put(inviterUuid, party);
         }
+        if (isInParty(acceptor.getUniqueId())) return AcceptResult.ALREADY_IN_PARTY;
         if (party.isFull()) return AcceptResult.PARTY_FULL;
 
         party.addMember(acceptor.getUniqueId());

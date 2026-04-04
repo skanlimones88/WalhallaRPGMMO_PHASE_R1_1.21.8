@@ -1,6 +1,7 @@
 package walhalla.mmo.events.boss;
 
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.integration.IntegrationBus;
 import walhalla.mmo.events.gloria.GloriaManager;
 
@@ -106,10 +107,44 @@ public class WorldBossManager {
         // Reward guilds that met minimum contribution threshold
         for (Map.Entry<String, Double> e : contributions.entrySet()) {
             if (e.getValue() < type.minContribPercent) continue;
-            long wcoinShare = Math.round(type.baseWcoinReward * e.getValue());
+            long guildShare = Math.round(type.baseWcoinReward * e.getValue());
+            if (guildShare <= 0) continue;
 
-            // Distribute share equally among online guild members who participated
-            giveWcoinToGuildParticipants(e.getKey(), session, wcoinShare);
+            // Distribute share among participating online members (no rounding loss).
+            Map<UUID, Long> payouts = buildGuildParticipantPayouts(e.getKey(), session, guildShare);
+            payouts.forEach((uuid, basePayout) -> {
+                Player participant = Bukkit.getPlayer(uuid);
+                if (participant == null || !participant.isOnline()) return;
+
+                String weaponKey = WalhallaAPI.get().getWeaponPath()
+                    .getWeaponKey(participant.getInventory().getItemInMainHand());
+                Branch branch = weaponKeyToBranch(weaponKey);
+
+                // Route world-boss kills through the shared bus so Zones/Quests/Dailies/Visuals can react.
+                var mobKillEvent = IntegrationBus.fireMobKill(
+                    participant,
+                    session.getEntity(),
+                    weaponKey,
+                    branch,
+                    0L,
+                    basePayout
+                );
+                if (mobKillEvent.isCancelled()) return;
+
+                long finalPayout = mobKillEvent.getWcoinReward();
+                if (finalPayout > 0) {
+                    WalhallaAPI.get().getEconomy().awardWcoin(
+                        participant,
+                        finalPayout,
+                        "world_boss:" + session.getType().name().toLowerCase(Locale.ROOT)
+                    );
+                }
+
+                long branchXp = mobKillEvent.getBranchXpReward();
+                if (mobKillEvent.getBranch() != null && branchXp > 0) {
+                    WalhallaAPI.get().getBranch().grantXP(participant, mobKillEvent.getBranch(), branchXp);
+                }
+            });
         }
 
         // Gloria rewards: everyone who dealt ≥ minContrib % gets GLORIA_WORLD_BOSS
@@ -150,7 +185,9 @@ public class WorldBossManager {
         return "solo:" + player.getUniqueId();
     }
 
-    private void giveWcoinToGuildParticipants(String guildKey, WorldBossSession session, long totalWcoin) {
+    private Map<UUID, Long> buildGuildParticipantPayouts(String guildKey, WorldBossSession session, long totalWcoin) {
+        if (totalWcoin <= 0) return Map.of();
+
         // Collect participants that belong to this guild key
         List<UUID> participants = new ArrayList<>();
         for (Map.Entry<UUID, Double> e : session.getPlayerDamage().entrySet()) {
@@ -159,17 +196,31 @@ public class WorldBossManager {
             if (online == null) continue;
             if (resolveGuildKey(online).equals(guildKey)) participants.add(uuid);
         }
-        if (participants.isEmpty()) return;
-        long perPlayer = Math.max(1, totalWcoin / participants.size());
+        if (participants.isEmpty()) return Map.of();
+
+        participants.sort(Comparator.comparing(UUID::toString));
+
+        long base = totalWcoin / participants.size();
+        long remainder = totalWcoin % participants.size();
+
+        Map<UUID, Long> payouts = new LinkedHashMap<>();
         for (UUID uuid : participants) {
-            Player online = Bukkit.getPlayer(uuid);
-            if (online != null) {
-                WalhallaAPI.get().getEconomy().awardWcoin(
-                    online,
-                    perPlayer,
-                    "world_boss:" + session.getType().name().toLowerCase(Locale.ROOT)
-                );
+            long payout = base + (remainder > 0 ? 1L : 0L);
+            if (remainder > 0) remainder--;
+            if (payout > 0) {
+                payouts.put(uuid, payout);
             }
         }
+        return payouts;
+    }
+
+    private Branch weaponKeyToBranch(String key) {
+        if (key == null) return null;
+        return switch (key) {
+            case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
+            case "BOW" -> Branch.CAZADOR;
+            case "STAFF" -> Branch.MAGO;
+            default -> null;
+        };
     }
 }
