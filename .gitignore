@@ -76,6 +76,7 @@ Thumbs.db
 SERVER_REPLACEMENT_PACKAGE/
 ubuntu/
 /walhalla/
+/references/
 
 # Old documentation
 CLEANUP_SUMMARY.txt
