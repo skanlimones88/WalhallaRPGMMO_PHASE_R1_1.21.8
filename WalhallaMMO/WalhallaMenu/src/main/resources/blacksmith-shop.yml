@@ -5,6 +5,21 @@ shop:
     - AXE
     - HAMMER
 
+default-profile: guardia_ciudad
+profiles:
+  guardia_ciudad:
+    display: "&fHerrero de Guardia"
+    min-tier: 1
+    max-tier: 3
+  campamento_guerra:
+    display: "&6Armero de Campamento"
+    min-tier: 4
+    max-tier: 6
+  fortaleza_legendaria:
+    display: "&cForjador Legendario"
+    min-tier: 7
+    max-tier: 8
+
 buy-prices:
   iron_longsword: 120
   steel_blade: 260

@@ -16,11 +16,13 @@ import walhalla.mmo.weapons.model.WeaponDefinition;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 public final class BlacksmithShopService {
 
@@ -41,6 +43,7 @@ public final class BlacksmithShopService {
 
     private final Plugin plugin;
     private final BlacksmithShopConfig config;
+    private final Map<UUID, String> activeProfiles = new HashMap<>();
 
     public BlacksmithShopService(Plugin plugin, BlacksmithShopConfig config) {
         this.plugin = plugin;
@@ -57,13 +60,41 @@ public final class BlacksmithShopService {
         return "§cEste herrero solo comercia con aventureros de la rama §6Guerrero§c.";
     }
 
+    public String activateProfile(Player player, String profileId) {
+        String resolved = config.resolveProfileId(profileId);
+        activeProfiles.put(player.getUniqueId(), resolved);
+        return resolved;
+    }
+
+    public void clearSession(Player player) {
+        if (player != null) {
+            activeProfiles.remove(player.getUniqueId());
+        }
+    }
+
+    public TierProfile getActiveProfile(Player player) {
+        String id = player == null ? config.getDefaultProfileId() : activeProfiles.get(player.getUniqueId());
+        return config.getProfile(id);
+    }
+
+    public String getActiveProfileLabel(Player player) {
+        TierProfile profile = getActiveProfile(player);
+        return profile.displayName() + " (" + profile.rangeLabel() + ")";
+    }
+
     public List<WeaponDefinition> getAllowedWeaponsFor(String weaponKey) {
+        return getAllowedWeaponsFor(null, weaponKey);
+    }
+
+    public List<WeaponDefinition> getAllowedWeaponsFor(Player player, String weaponKey) {
         WalhallaWeaponsPlugin weapons = WalhallaWeaponsPlugin.getInstance();
         if (weapons == null || weaponKey == null || !config.isAllowedWeaponKey(weaponKey)) {
             return List.of();
         }
+        TierProfile profile = getActiveProfile(player);
         return weapons.getRegistry().getByWeaponKey(weaponKey).stream()
             .filter(w -> config.getBuyPrice(w.id) >= 0L)
+            .filter(w -> profile.allows(tierOf(w)))
             .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
             .toList();
     }
@@ -78,6 +109,9 @@ public final class BlacksmithShopService {
         }
         if (!config.isAllowedWeaponKey(definition.weaponKey)) {
             return new PurchaseResult(false, "§cEsa arma no pertenece a la forja de Guerrero.");
+        }
+        if (!getActiveProfile(player).allows(tierOf(definition))) {
+            return new PurchaseResult(false, "Â§cEste vendedor no ofrece ese tier de arma.");
         }
         if (!canBuyWarriorGear(player)) {
             return new PurchaseResult(false, getBranchRestrictionMessage());
@@ -523,6 +557,10 @@ public final class BlacksmithShopService {
             }
         }
         return -1;
+    }
+
+    private int tierOf(WeaponDefinition definition) {
+        return definition.tier.ordinal() + 1;
     }
 
     private String prettyMaterial(Material material) {

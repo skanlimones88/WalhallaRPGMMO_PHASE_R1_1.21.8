@@ -42,6 +42,15 @@ public final class MageGui {
         this.service = service;
     }
 
+    public void clearSession(Player player) {
+        service.clearSession(player);
+    }
+
+    public void openMain(Player player, String profileId) {
+        service.activateProfile(player, profileId);
+        openMain(player);
+    }
+
     public void openMain(Player player) {
         Gui gui = Gui.gui().title(TITLE_MAIN).rows(5).disableAllInteractions().create();
         paintTheme(gui, 5, DyeColor.PURPLE, DyeColor.BLACK);
@@ -50,17 +59,18 @@ public final class MageGui {
         List<String> lore = new ArrayList<>();
         lore.add("§7Comercio arcano de bastones, pergaminos y servicios de imbuición.");
         lore.add("§7Saldo actual: §6" + balance + " WCOIN");
+        lore.add("§7Perfil de vendedor: §f" + service.getActiveProfileLabel(player));
         lore.add("§8────────────────────");
         lore.add(service.canUseMageShop(player)
             ? "§aAutorizado para comerciar con magia."
             : "§cNo perteneces a la rama Mago.");
         gui.setItem(4, new GuiItem(wrap(Material.ENCHANTING_TABLE, "§d§lTorre Arcana", lore)));
 
-        gui.setItem(10, new GuiItem(buildStaffCategory(), e -> openStaffs((Player) e.getWhoClicked())));
-        gui.setItem(12, new GuiItem(buildSpellCategory(SpellSchool.FUEGO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.FUEGO)));
-        gui.setItem(13, new GuiItem(buildSpellCategory(SpellSchool.HIELO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.HIELO)));
-        gui.setItem(14, new GuiItem(buildSpellCategory(SpellSchool.RAYO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.RAYO)));
-        gui.setItem(16, new GuiItem(buildSpellCategory(SpellSchool.ARCANO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.ARCANO)));
+        gui.setItem(10, new GuiItem(buildStaffCategory(player), e -> openStaffs((Player) e.getWhoClicked())));
+        gui.setItem(12, new GuiItem(buildSpellCategory(player, SpellSchool.FUEGO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.FUEGO)));
+        gui.setItem(13, new GuiItem(buildSpellCategory(player, SpellSchool.HIELO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.HIELO)));
+        gui.setItem(14, new GuiItem(buildSpellCategory(player, SpellSchool.RAYO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.RAYO)));
+        gui.setItem(16, new GuiItem(buildSpellCategory(player, SpellSchool.ARCANO), e -> openSpellSchool((Player) e.getWhoClicked(), SpellSchool.ARCANO)));
 
         gui.setItem(29, new GuiItem(buildEnchantHeldEntry(player), e -> openEnchantHeld((Player) e.getWhoClicked())));
         gui.setItem(31, new GuiItem(buildEnchantTargetsEntry(player), e -> openEnchantTargets((Player) e.getWhoClicked())));
@@ -76,7 +86,7 @@ public final class MageGui {
         Gui gui = Gui.gui().title(TITLE_STAFFS).rows(4).disableAllInteractions().create();
         paintTheme(gui, 4, DyeColor.PURPLE, DyeColor.BLACK);
 
-        List<WeaponDefinition> staffs = service.getAllowedStaffs().stream()
+        List<WeaponDefinition> staffs = service.getAllowedStaffs(player).stream()
             .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
             .toList();
         int[] slots = {10, 11, 12, 13, 14, 15, 16};
@@ -120,7 +130,7 @@ public final class MageGui {
         Gui gui = Gui.gui().title(titleForSchool(school)).rows(4).disableAllInteractions().create();
         paintTheme(gui, 4, accentForSchool(school), DyeColor.BLACK);
 
-        List<SpellDefinition> spells = service.getSpellsForSchool(school);
+        List<SpellDefinition> spells = service.getSpellsForSchool(player, school);
         int[] slots = {10, 11, 12, 13, 14, 15, 16};
         for (int i = 0; i < spells.size() && i < slots.length; i++) {
             SpellDefinition spell = spells.get(i);
@@ -196,7 +206,7 @@ public final class MageGui {
     }
 
     private void openEnchantOffers(Player player, ItemStack item, MageShopService.EnchantSource source, Runnable backAction) {
-        List<MageShopConfig.EnchantOffer> offers = service.getApplicableOffers(item);
+        List<MageShopConfig.EnchantOffer> offers = service.getApplicableOffers(player, item);
         Gui gui = Gui.gui().title(TITLE_ENCHANT_OFFERS).rows(4).disableAllInteractions().create();
         paintTheme(gui, 4, DyeColor.LIGHT_BLUE, DyeColor.BLACK);
 
@@ -247,8 +257,8 @@ public final class MageGui {
         gui.open(player);
     }
 
-    private ItemStack buildStaffCategory() {
-        List<WeaponDefinition> defs = service.getAllowedStaffs();
+    private ItemStack buildStaffCategory(Player player) {
+        List<WeaponDefinition> defs = service.getAllowedStaffs(player);
         List<String> lore = new ArrayList<>();
         lore.add("§7Canales para toda la rama §dMago§7.");
         lore.add("§7Catálogo disponible: §f" + defs.size() + " bastones");
@@ -259,8 +269,8 @@ public final class MageGui {
         return wrap(Material.BLAZE_ROD, "§5§lBastones", lore);
     }
 
-    private ItemStack buildSpellCategory(SpellSchool school) {
-        List<SpellDefinition> spells = service.getSpellsForSchool(school);
+    private ItemStack buildSpellCategory(Player player, SpellSchool school) {
+        List<SpellDefinition> spells = service.getSpellsForSchool(player, school);
         List<String> lore = new ArrayList<>();
         lore.add("§7Hechizos disponibles: §f" + spells.size());
         lore.add("§8────────────────────");
@@ -309,7 +319,7 @@ public final class MageGui {
 
     private ItemStack buildEnchantHeldEntry(Player player) {
         ItemStack held = player.getInventory().getItemInMainHand();
-        List<MageShopConfig.EnchantOffer> offers = service.getApplicableOffers(held);
+        List<MageShopConfig.EnchantOffer> offers = service.getApplicableOffers(player, held);
         List<String> lore = new ArrayList<>();
         lore.add("§7Imbuir el objeto que llevas en la mano principal.");
         lore.add("§7Objeto actual: §f" + MageShopService.resolveDisplayName(held));

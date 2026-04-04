@@ -56,6 +56,11 @@ public final class BlacksmithGui {
         this.service = service;
     }
 
+    public void openMain(Player player, String profileId) {
+        service.activateProfile(player, profileId);
+        openMain(player);
+    }
+
     public void openMain(Player player) {
         Gui gui = Gui.gui().title(TITLE_MAIN).rows(5).disableAllInteractions().create();
         paintTheme(gui, 5, DyeColor.ORANGE, DyeColor.BLACK);
@@ -65,6 +70,7 @@ public final class BlacksmithGui {
         bannerLore.add("§7Forja especializada en armas para la rama §6Guerrero§7.");
         bannerLore.add("§7Saldo actual: §6" + balance + " WCOIN");
         bannerLore.add("§8────────────────────");
+        bannerLore.add("§7Perfil de vendedor: §f" + service.getActiveProfileLabel(player));
         if (service.canBuyWarriorGear(player)) {
             bannerLore.add("§aAutorizado para comprar equipo de guerra.");
         } else {
@@ -77,15 +83,15 @@ public final class BlacksmithGui {
         gui.setItem(4, new GuiItem(wrapItem(Material.SMITHING_TABLE, "§6§lForja del Guerrero", bannerLore)));
 
         gui.setItem(10, new GuiItem(
-            MenuItemBuilder.category(Material.IRON_SWORD, "§f§lEspadas", "SWORD", service),
+            MenuItemBuilder.category(player, Material.IRON_SWORD, "§f§lEspadas", "SWORD", service),
             event -> openCategory((Player) event.getWhoClicked(), "SWORD")
         ));
         gui.setItem(12, new GuiItem(
-            MenuItemBuilder.category(Material.IRON_AXE, "§6§lHachas", "AXE", service),
+            MenuItemBuilder.category(player, Material.IRON_AXE, "§6§lHachas", "AXE", service),
             event -> openCategory((Player) event.getWhoClicked(), "AXE")
         ));
         gui.setItem(14, new GuiItem(
-            MenuItemBuilder.category(Material.MACE, "§7§lMartillos", "HAMMER", service),
+            MenuItemBuilder.category(player, Material.MACE, "§7§lMartillos", "HAMMER", service),
             event -> openCategory((Player) event.getWhoClicked(), "HAMMER")
         ));
 
@@ -126,7 +132,7 @@ public final class BlacksmithGui {
         Gui gui = Gui.gui().title(title).rows(4).disableAllInteractions().create();
         paintTheme(gui, 4, DyeColor.GRAY, DyeColor.BLACK);
 
-        List<WeaponDefinition> weapons = service.getAllowedWeaponsFor(weaponKey).stream()
+        List<WeaponDefinition> weapons = service.getAllowedWeaponsFor(player, weaponKey).stream()
             .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
             .toList();
 
@@ -559,6 +565,7 @@ public final class BlacksmithGui {
     public void clearSelection(Player player) {
         if (player != null) {
             selections.remove(player.getUniqueId());
+            service.clearSession(player);
         }
     }
 
@@ -623,8 +630,8 @@ public final class BlacksmithGui {
     }
 
     private static final class MenuItemBuilder {
-        private static ItemStack category(Material icon, String name, String key, BlacksmithShopService service) {
-            List<WeaponDefinition> defs = service.getAllowedWeaponsFor(key);
+        private static ItemStack category(Player player, Material icon, String name, String key, BlacksmithShopService service) {
+            List<WeaponDefinition> defs = service.getAllowedWeaponsFor(player, key);
             List<String> lore = new ArrayList<>();
             lore.add("§7Catálogo disponible: §f" + defs.size() + " armas");
             lore.add("§8────────────────────");

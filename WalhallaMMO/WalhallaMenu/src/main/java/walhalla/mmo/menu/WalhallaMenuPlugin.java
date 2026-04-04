@@ -140,6 +140,9 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         if (herbalistGui != null) {
             herbalistGui.clearSelection(event.getPlayer());
         }
+        if (mageGui != null) {
+            mageGui.clearSession(event.getPlayer());
+        }
     }
 
     private void registerShopCommand(String name, ShopCommand executor) {
