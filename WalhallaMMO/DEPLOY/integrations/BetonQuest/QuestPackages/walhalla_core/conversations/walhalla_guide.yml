@@ -1,0 +1,37 @@
+conversations:
+  WalhallaGuide:
+    quester: "WalhallaGuide"
+    first: "intro_new,intro_progress,intro_turnin,intro_done"
+    NPC_options:
+      intro_new:
+        text: "Bienvenido a Walhalla, %player%. Antes de elegir tus ramas, demuestra tu valor en una prueba corta."
+        conditions: "!onboarding_started,!onboarding_complete"
+        pointer: "accept_trial,decline_trial"
+      intro_progress:
+        text: "Aun no terminas. Derrota 3 criaturas y vuelve conmigo."
+        conditions: "onboarding_started,!onboarding_kill_done,!onboarding_complete"
+      intro_turnin:
+        text: "Excelente trabajo. Traes la experiencia de combate que necesitabas."
+        conditions: "onboarding_started,onboarding_kill_done,!onboarding_complete"
+        pointer: "claim_trial_reward"
+      intro_done:
+        text: "Ya completaste tu iniciacion. Si no elegiste ramas aun, usa /branch."
+        conditions: "onboarding_complete"
+      accepted_trial:
+        text: "Perfecto. Ve a cazar y vuelve cuando termines."
+      declined_trial:
+        text: "Estare aqui cuando decidas empezar."
+      reward_done:
+        text: "Te entregue 250 WCOIN y desbloquee tu seleccion de ramas. Elige bien: son permanentes."
+    player_options:
+      accept_trial:
+        text: "Acepto la prueba."
+        events: "onboarding_start"
+        pointer: "accepted_trial"
+      decline_trial:
+        text: "Luego vuelvo."
+        pointer: "declined_trial"
+      claim_trial_reward:
+        text: "Mision cumplida. Quiero mi recompensa."
+        events: "onboarding_complete"
+        pointer: "reward_done"

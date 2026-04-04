@@ -1,0 +1,4 @@
+conditions:
+  onboarding_started: "tag onboarding_started"
+  onboarding_kill_done: "tag onboarding_kill_done"
+  onboarding_complete: "tag onboarding_complete"
