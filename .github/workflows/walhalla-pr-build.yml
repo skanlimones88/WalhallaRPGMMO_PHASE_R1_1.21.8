@@ -1,6 +1,13 @@
 name: Walhalla PR Build
 
 on:
+  push:
+    branches:
+      - master
+    paths:
+      - "WalhallaMMO/**"
+      - ".github/workflows/**"
+      - ".github/pull_request_template.md"
   pull_request:
     branches:
       - master
