@@ -169,7 +169,9 @@ public class ZoneEncounterDirector implements Listener {
     @EventHandler
     public void onEncounterDeath(EntityDeathEvent event) {
         UUID entityId = event.getEntity().getUniqueId();
+        if (!activeEncounters.containsKey(entityId)) return;
         activeEncounters.remove(entityId);
+        removeEncounterMetadata(event.getEntity());
     }
 
     private void tick() {
@@ -212,6 +214,7 @@ public class ZoneEncounterDirector implements Listener {
             if (removeExpiredOnly && !expired) return false;
 
             if (entity != null && entity.isValid() && !entity.isDead()) {
+                removeEncounterMetadata(entity);
                 entity.remove();
             }
             return true;
@@ -400,6 +403,18 @@ public class ZoneEncounterDirector implements Listener {
             maxLevel,
             mobWeights
         ));
+    }
+
+    private void removeEncounterMetadata(Entity entity) {
+        entity.removeMetadata("elite_mob",      plugin);
+        entity.removeMetadata("EliteMobs",      plugin);
+        entity.removeMetadata("EliteMobLevel",  plugin);
+        entity.removeScoreboardTag("elite");
+        entity.removeScoreboardTag("elitemob");
+        entity.removeScoreboardTag("walhalla_encounter");
+        for (ZoneType zt : ZoneType.values()) {
+            entity.removeScoreboardTag("walhalla_" + zt.name().toLowerCase(Locale.ROOT));
+        }
     }
 
     private double clamp(double value, double min, double max) {

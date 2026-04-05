@@ -12,6 +12,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 public class BossListener implements Listener {
 
     private final BossManager bossManager;
+    private final java.util.Random random = new java.util.Random();
 
     public BossListener(BossManager bossManager) {
         this.bossManager = bossManager;
@@ -45,7 +46,6 @@ public class BossListener implements Listener {
             // Drop 1-2 random weapons from this weapon category
             var candidates = wp.getRegistry().getByWeaponKey(boss.definition.affinityKey);
             if (!candidates.isEmpty()) {
-                var random = new java.util.Random();
                 var def = candidates.get(random.nextInt(candidates.size()));
                 e.getDrops().add(wp.getWeaponItem().create(def));
             }

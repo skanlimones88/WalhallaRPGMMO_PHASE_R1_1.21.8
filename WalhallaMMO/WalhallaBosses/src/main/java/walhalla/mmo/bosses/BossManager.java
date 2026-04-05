@@ -43,6 +43,9 @@ public class BossManager {
         this.plugin   = plugin;
         var combatPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaCombat");
         this.combatService = combatPlugin instanceof WalhallaCombatPlugin cp ? cp.getCombatService() : null;
+        if (this.combatService == null) {
+            plugin.getLogger().warning("[WalhallaBosses] WalhallaCombat not found — boss ability damage will use vanilla formula (no armor scaling).");
+        }
 
         // Periodic HP bar update + phase check
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10L, HP_UPDATE_INTERVAL);
@@ -53,6 +56,12 @@ public class BossManager {
     public ActiveBoss spawnBoss(String bossId, Location location) {
         BossDefinition def = registry.get(bossId).orElse(null);
         if (def == null) return null;
+
+        // Sort phases descending by hpThreshold so checkPhase() activates them in correct order
+        // (0.75 fires before 0.5, etc.). YAML order is not guaranteed.
+        if (def.phases != null && def.phases.size() > 1) {
+            def.phases.sort(Comparator.comparingDouble(BossPhase::hpThreshold).reversed());
+        }
 
         ActiveBoss boss = spawner.spawn(def, location);
         activeBosses.put(boss.entity.getUniqueId(), boss);
