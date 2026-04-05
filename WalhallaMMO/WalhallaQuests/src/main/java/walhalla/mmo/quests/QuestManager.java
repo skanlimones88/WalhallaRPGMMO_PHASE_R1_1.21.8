@@ -131,7 +131,12 @@ public class QuestManager {
                     if (!obj.target().equals("any") && !obj.target().equalsIgnoreCase(target)) continue;
                     if (prog[i] >= obj.required()) continue;
 
-                    prog[i] = Math.min(prog[i] + amount, obj.required());
+                    if (obj.type() == ObjectiveType.REACH_AFFINITY) {
+                        // REACH_AFFINITY events send absolute tier reached, not incremental delta.
+                        prog[i] = Math.min(amount, obj.required());
+                    } else {
+                        prog[i] = Math.min(prog[i] + amount, obj.required());
+                    }
                     changed = true;
                     pulses.add(new QuestPulse(i, obj.type(), obj.target(), prog[i], obj.required()));
                 }
