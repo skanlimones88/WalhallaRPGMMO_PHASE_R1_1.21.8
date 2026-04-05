@@ -240,6 +240,10 @@ public class QuestManager {
             }
 
             plugin.getServer().getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) {
+                    callback.accept(ClaimResult.NOT_ACTIVE);
+                    return;
+                }
                 WalhallaAPI.get().getEconomy().depositWcoin(player, def.rewardWcoin);
                 if (def.rewardAffinityKey != null && def.rewardAffinityXp > 0) {
                     WalhallaAPI.get().getWeaponPath().grantAffinity(player, def.rewardAffinityKey, def.rewardAffinityXp);

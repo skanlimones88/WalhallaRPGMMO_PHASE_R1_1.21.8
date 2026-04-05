@@ -240,6 +240,11 @@ public class DungeonManager {
         if (session == null || session.isCompleted()) return;
         session.markCompleted();
         tokenManager.rewardClear(session);
+        long gloriaReward = switch (session.getDef().getType()) {
+            case BLACK, CORRUPTED -> 40L;
+            case DANGEROUS        -> 20L;
+            default               -> 0L;
+        };
         for (UUID playerUuid : session.getPlayers()) {
             IntegrationBus.fireQuestProgress(
                 playerUuid,
@@ -250,6 +255,10 @@ public class DungeonManager {
         }
         for (UUID playerUuid : session.getPlayers()) {
             IntegrationBus.fireDailyObjectiveIncrement(playerUuid, "DUNGEON", 1);
+            if (gloriaReward > 0) {
+                IntegrationBus.fireGloriaAward(playerUuid, gloriaReward,
+                    "dungeon_" + session.getDef().getType().name().toLowerCase());
+            }
         }
         teleportPlayersToReturn(session);
         closeSession(sessionId);

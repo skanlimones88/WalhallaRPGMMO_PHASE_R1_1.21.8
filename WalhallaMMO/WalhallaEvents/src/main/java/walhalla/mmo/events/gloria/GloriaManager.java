@@ -80,7 +80,7 @@ public class GloriaManager {
                 Player online = Bukkit.getPlayer(uuid);
                 if (online != null) {
                     online.sendMessage("§6+" + amount + " Gloria §7(" + reason + ") §8— total: §e" + total);
-                    checkRankUp(online, total);
+                    checkRankUp(online, total, total - amount);
                 }
             });
         });
@@ -88,14 +88,12 @@ public class GloriaManager {
         return optimistic;
     }
 
-    private void checkRankUp(Player p, long total) {
-        GloriaRank rank = GloriaRank.fromGloria(total);
-        if (rank == GloriaRank.SIN_TITULO) return;
-        // Announce rank threshold crossings (simple: check if total is just above threshold)
-        if (total == rank.threshold) {
-            Bukkit.broadcastMessage("§6[Gloria] §e" + p.getName()
-                + " §7has reached rank §" + rank.color.replace("§","") + "§l" + rank.displayName + "§r§7!");
-        }
+    private void checkRankUp(Player p, long total, long previousTotal) {
+        GloriaRank newRank  = GloriaRank.fromGloria(total);
+        GloriaRank prevRank = GloriaRank.fromGloria(previousTotal);
+        if (newRank == prevRank || newRank == GloriaRank.SIN_TITULO) return;
+        Bukkit.broadcastMessage("§6[Gloria] §e" + p.getName()
+            + " §7has reached rank §" + newRank.color.replace("§","") + "§l" + newRank.displayName + "§r§7!");
     }
 
     // ── Leaderboard ───────────────────────────────────────────────────────────

@@ -10,7 +10,9 @@ import org.bukkit.scheduler.BukkitTask;
 import walhalla.mmo.combat.api.StatusEffect;
 import walhalla.mmo.combat.service.CombatService;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -94,15 +96,18 @@ public class StatusEffectManager {
             if (entity == null || !entity.isValid() || entity.isDead()) return true;
 
             Map<StatusEffect, ActiveEffect> effects = entry.getValue();
-            effects.entrySet().removeIf(e -> {
+            // Snapshot to avoid ConcurrentModificationException if tickEffect
+            // triggers apply/remove on this entity (e.g. damage → counter-effects).
+            List<Map.Entry<StatusEffect, ActiveEffect>> snapshot = new ArrayList<>(effects.entrySet());
+            for (Map.Entry<StatusEffect, ActiveEffect> e : snapshot) {
                 ActiveEffect ae = e.getValue();
                 if (ae.isExpired()) {
+                    effects.remove(e.getKey());
                     removeVisualEffect(entity, e.getKey());
-                    return true;
+                } else {
+                    tickEffect(entity, e.getKey(), ae);
                 }
-                tickEffect(entity, e.getKey(), ae);
-                return false;
-            });
+            }
 
             return effects.isEmpty();
         });

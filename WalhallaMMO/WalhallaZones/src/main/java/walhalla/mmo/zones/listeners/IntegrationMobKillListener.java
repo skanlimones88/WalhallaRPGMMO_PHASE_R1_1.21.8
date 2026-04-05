@@ -15,12 +15,16 @@ import walhalla.mmo.zones.managers.ZoneManager;
 public class IntegrationMobKillListener implements Listener {
 
     private final ZoneManager zoneManager;
-    private final double blackZoneRewardMultiplier;
+    private final double contestedMultiplier;
+    private final double dangerousMultiplier;
+    private final double blackMultiplier;
 
     public IntegrationMobKillListener(ZoneManager zoneManager, JavaPlugin plugin) {
         this.zoneManager = zoneManager;
-        this.blackZoneRewardMultiplier = plugin.getConfig()
-            .getDouble("integration.mob-kill.black-zone-reward-multiplier", 1.5D);
+        var cfg = plugin.getConfig();
+        this.contestedMultiplier = cfg.getDouble("integration.mob-kill.contested-zone-reward-multiplier", 1.2D);
+        this.dangerousMultiplier = cfg.getDouble("integration.mob-kill.dangerous-zone-reward-multiplier", 1.5D);
+        this.blackMultiplier     = cfg.getDouble("integration.mob-kill.black-zone-reward-multiplier",     2.0D);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -29,11 +33,16 @@ public class IntegrationMobKillListener implements Listener {
         ZoneType zoneType = zone.getType();
         event.setZoneContext(zone.getId(), zone.getName(), zoneType.name());
 
-        if (zoneType == ZoneType.BLACK && blackZoneRewardMultiplier > 1.0D) {
-            long boostedXp = Math.round(event.getBranchXpReward() * blackZoneRewardMultiplier);
-            long boostedWcoin = Math.round(event.getWcoinReward() * blackZoneRewardMultiplier);
-            event.setBranchXpReward(boostedXp);
-            event.setWcoinReward(boostedWcoin);
+        double mult = switch (zoneType) {
+            case CONTESTED -> contestedMultiplier;
+            case DANGEROUS -> dangerousMultiplier;
+            case BLACK     -> blackMultiplier;
+            default        -> 1.0D;
+        };
+
+        if (mult > 1.0D) {
+            event.setBranchXpReward(Math.round(event.getBranchXpReward() * mult));
+            event.setWcoinReward(Math.round(event.getWcoinReward() * mult));
         }
     }
 }
