@@ -46,14 +46,21 @@ public class DungeonManager {
 
     private final JavaPlugin plugin;
     private final TokenManager tokenManager;
+    private final DungeonBlueprintManager blueprintManager;
     private final walhalla.mmo.party.PartyManager partyManager;
 
     private static final record DefaultEntry(double x, double y, double z, float yaw, float pitch) {}
     public static final record PartyRange(int minPlayers, int maxPlayers, String policy) {}
 
-    public DungeonManager(JavaPlugin plugin, TokenManager tokenManager, walhalla.mmo.party.PartyManager partyManager) {
+    public DungeonManager(
+        JavaPlugin plugin,
+        TokenManager tokenManager,
+        DungeonBlueprintManager blueprintManager,
+        walhalla.mmo.party.PartyManager partyManager
+    ) {
         this.plugin = plugin;
         this.tokenManager = tokenManager;
+        this.blueprintManager = blueprintManager;
         this.partyManager = partyManager;
     }
 
@@ -94,6 +101,7 @@ public class DungeonManager {
             boolean randomRiftEnabled = d.getBoolean("random-rift-enabled", mode == DungeonMode.WORLD_RIFT);
             ConfigurationSection layoutSec = d.getConfigurationSection("layout");
             String mapPresetId = layoutSec == null ? "default" : layoutSec.getString("map-preset", "default");
+            String blueprintId = layoutSec == null ? mapPresetId : layoutSec.getString("blueprint", mapPresetId);
             String mapBiome = layoutSec == null ? "generic" : layoutSec.getString("biome", "generic");
             int sectionCount = layoutSec == null ? waveCount : layoutSec.getInt("sections", waveCount);
             boolean indestructibleMap = layoutSec != null && layoutSec.getBoolean("indestructible", mode == DungeonMode.ADMIN_CAVE);
@@ -117,8 +125,12 @@ public class DungeonManager {
                 sessionRadius, portalTtlSeconds, permanentPortal, randomRiftEnabled,
                 entryX, entryY, entryZ, entryYaw, entryPitch,
                 parseEncounterMobs(d, type),
-                mapPresetId, mapBiome, sectionCount, indestructibleMap, bossArenaRadius, bossPhases
+                mapPresetId, mapBiome, sectionCount, indestructibleMap, bossArenaRadius, bossPhases, blueprintId
             ));
+
+            if (blueprintManager != null && !blueprintManager.hasBlueprint(blueprintId)) {
+                plugin.getLogger().warning("Dungeon '" + id + "' references unknown blueprint '" + blueprintId + "'.");
+            }
         }
         if (definitions.isEmpty()) registerDefault();
     }

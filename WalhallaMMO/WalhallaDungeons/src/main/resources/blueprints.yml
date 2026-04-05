@@ -1,0 +1,268 @@
+pack:
+  version: 3
+  active: v3
+
+blueprints:
+  default:
+    display-name: "Fallback Generic Arena"
+    category: generic
+    biome: generic
+    tier: 1
+    min-players: 1
+    max-players: 1
+    sections: 1
+    boss-arena-radius: 12.0
+    schematic: ""
+    tags: [fallback]
+
+  v3_static_biome_forest_t2:
+    display-name: "Forest Gallery (T2)"
+    category: type4_static
+    biome: forest
+    tier: 2
+    min-players: 1
+    max-players: 2
+    sections: 4
+    boss-arena-radius: 14.0
+    schematic: "v3/walhalla_v3_static_biome_forest_t2.schem"
+    tags: [safe, static]
+
+  v3_static_biome_desert_t3:
+    display-name: "Desert Gallery (T3)"
+    category: type4_static
+    biome: desert
+    tier: 3
+    min-players: 1
+    max-players: 2
+    sections: 4
+    boss-arena-radius: 14.0
+    schematic: "v3/walhalla_v3_static_biome_desert_t3.schem"
+    tags: [contested, static]
+
+  v3_static_biome_swamp_t4:
+    display-name: "Swamp Gallery (T4)"
+    category: type4_static
+    biome: swamp
+    tier: 4
+    min-players: 1
+    max-players: 2
+    sections: 5
+    boss-arena-radius: 15.0
+    schematic: "v3/walhalla_v3_static_biome_swamp_t4.schem"
+    tags: [contested, static]
+
+  v3_static_biome_mountain_t5:
+    display-name: "Mountain Gallery (T5)"
+    category: type4_static
+    biome: mountain
+    tier: 5
+    min-players: 1
+    max-players: 2
+    sections: 5
+    boss-arena-radius: 15.0
+    schematic: "v3/walhalla_v3_static_biome_mountain_t5.schem"
+    tags: [dangerous, static]
+
+  v3_static_biome_ruins_t6:
+    display-name: "Ruins Gallery (T6)"
+    category: type4_static
+    biome: ruins
+    tier: 6
+    min-players: 1
+    max-players: 2
+    sections: 5
+    boss-arena-radius: 16.0
+    schematic: "v3/walhalla_v3_static_biome_ruins_t6.schem"
+    tags: [dangerous, static]
+
+  v3_static_biome_ice_t6:
+    display-name: "Ice Gallery (T6)"
+    category: type4_static
+    biome: ice
+    tier: 6
+    min-players: 1
+    max-players: 2
+    sections: 5
+    boss-arena-radius: 16.0
+    schematic: "v3/walhalla_v3_static_biome_ice_t6.schem"
+    tags: [dangerous, static]
+
+  v3_static_biome_volcanic_t7:
+    display-name: "Volcanic Gallery (T7)"
+    category: type4_static
+    biome: volcanic
+    tier: 7
+    min-players: 1
+    max-players: 4
+    sections: 6
+    boss-arena-radius: 18.0
+    schematic: "v3/walhalla_v3_static_biome_volcanic_t7.schem"
+    tags: [black, epic, static]
+
+  v3_static_biome_undead_t8:
+    display-name: "Undead Gallery (T8)"
+    category: type4_static
+    biome: undead
+    tier: 8
+    min-players: 1
+    max-players: 4
+    sections: 6
+    boss-arena-radius: 20.0
+    schematic: "v3/walhalla_v3_static_biome_undead_t8.schem"
+    tags: [black, epic, static]
+
+  v3_tower_floor_01:
+    display-name: "Tower Floor 01"
+    category: type3_tower
+    biome: city
+    tier: 3
+    min-players: 1
+    max-players: 5
+    sections: 1
+    boss-arena-radius: 12.0
+    schematic: "v3/walhalla_v3_tower_floor_01.schem"
+    tags: [tower, floor1]
+
+  v3_tower_floor_02:
+    display-name: "Tower Floor 02"
+    category: type3_tower
+    biome: city
+    tier: 4
+    min-players: 1
+    max-players: 5
+    sections: 1
+    boss-arena-radius: 13.0
+    schematic: "v3/walhalla_v3_tower_floor_02.schem"
+    tags: [tower, floor2]
+
+  v3_tower_floor_03:
+    display-name: "Tower Floor 03"
+    category: type3_tower
+    biome: city
+    tier: 5
+    min-players: 1
+    max-players: 5
+    sections: 1
+    boss-arena-radius: 14.0
+    schematic: "v3/walhalla_v3_tower_floor_03.schem"
+    tags: [tower, floor3]
+
+  v3_tower_floor_04:
+    display-name: "Tower Floor 04"
+    category: type3_tower
+    biome: city
+    tier: 6
+    min-players: 1
+    max-players: 5
+    sections: 1
+    boss-arena-radius: 15.0
+    schematic: "v3/walhalla_v3_tower_floor_04.schem"
+    tags: [tower, floor4]
+
+  v3_tower_floor_05:
+    display-name: "Tower Floor 05"
+    category: type3_tower
+    biome: city
+    tier: 7
+    min-players: 1
+    max-players: 5
+    sections: 1
+    boss-arena-radius: 16.0
+    schematic: "v3/walhalla_v3_tower_floor_05.schem"
+    tags: [tower, floor5]
+
+  crypt_frost:
+    display-name: "Legacy Frost Crypt"
+    category: type4_static
+    biome: snow
+    tier: 4
+    min-players: 1
+    max-players: 5
+    sections: 4
+    boss-arena-radius: 14.0
+    schematic: "v3/walhalla_v3_static_biome_ice_t6.schem"
+    tags: [legacy, admin_cave]
+
+  grotto_swamp:
+    display-name: "Legacy Swamp Grotto"
+    category: type4_static
+    biome: swamp
+    tier: 4
+    min-players: 1
+    max-players: 5
+    sections: 4
+    boss-arena-radius: 14.0
+    schematic: "v3/walhalla_v3_static_biome_swamp_t4.schem"
+    tags: [legacy, admin_cave]
+
+  cavern_desert:
+    display-name: "Legacy Desert Cavern"
+    category: type4_static
+    biome: desert
+    tier: 5
+    min-players: 1
+    max-players: 5
+    sections: 5
+    boss-arena-radius: 15.0
+    schematic: "v3/walhalla_v3_static_biome_desert_t3.schem"
+    tags: [legacy, admin_cave]
+
+  forge_volcanic:
+    display-name: "Legacy Volcanic Forge"
+    category: type4_static
+    biome: volcanic
+    tier: 7
+    min-players: 1
+    max-players: 5
+    sections: 5
+    boss-arena-radius: 16.0
+    schematic: "v3/walhalla_v3_static_biome_volcanic_t7.schem"
+    tags: [legacy, admin_cave]
+
+  mines_crystal:
+    display-name: "Legacy Crystal Mines"
+    category: type4_static
+    biome: mountain
+    tier: 6
+    min-players: 1
+    max-players: 5
+    sections: 5
+    boss-arena-radius: 16.0
+    schematic: "v3/walhalla_v3_static_biome_mountain_t5.schem"
+    tags: [legacy, admin_cave]
+
+  catacomb_shadow:
+    display-name: "Legacy Shadow Catacomb"
+    category: type4_static
+    biome: ruins
+    tier: 6
+    min-players: 1
+    max-players: 5
+    sections: 6
+    boss-arena-radius: 17.0
+    schematic: "v3/walhalla_v3_static_biome_ruins_t6.schem"
+    tags: [legacy, admin_cave]
+
+  temple_jungle:
+    display-name: "Legacy Jungle Temple"
+    category: type4_static
+    biome: forest
+    tier: 6
+    min-players: 1
+    max-players: 5
+    sections: 6
+    boss-arena-radius: 18.0
+    schematic: "v3/walhalla_v3_static_biome_forest_t2.schem"
+    tags: [legacy, admin_cave]
+
+  bastion_abyss:
+    display-name: "Legacy Abyss Bastion"
+    category: type4_static
+    biome: undead
+    tier: 8
+    min-players: 1
+    max-players: 5
+    sections: 6
+    boss-arena-radius: 20.0
+    schematic: "v3/walhalla_v3_static_biome_undead_t8.schem"
+    tags: [legacy, admin_cave]

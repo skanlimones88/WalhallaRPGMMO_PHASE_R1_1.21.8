@@ -13,6 +13,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
     private DungeonDatabase db;
     private DungeonManager dungeonManager;
+    private DungeonBlueprintManager blueprintManager;
     private TokenManager tokenManager;
     private KeyDropManager keyDropManager;
     private DungeonPortalManager portalManager;
@@ -34,6 +35,8 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
         DungeonKey.init(this);
         tokenManager = new TokenManager(db, this);
+        blueprintManager = new DungeonBlueprintManager(this);
+        blueprintManager.load();
 
         PartyManager partyManager = null;
         var partyPlugin = getServer().getPluginManager().getPlugin("WalhallaParty");
@@ -42,7 +45,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
             getLogger().info("WalhallaParty detected; dungeons use party roster.");
         }
 
-        dungeonManager = new DungeonManager(this, tokenManager, partyManager);
+        dungeonManager = new DungeonManager(this, tokenManager, blueprintManager, partyManager);
         dungeonManager.loadDefinitions(getConfig());
         keyDropManager = new KeyDropManager(dungeonManager);
         portalManager = new DungeonPortalManager(this, dungeonManager);
@@ -80,6 +83,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
     public void reloadDungeonRuntime() {
         reloadConfig();
+        blueprintManager.reload();
         dungeonManager.loadDefinitions(getConfig());
         portalManager.bootstrapPermanentPortals();
     }
@@ -90,5 +94,9 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
     public DungeonPortalManager getPortalManager() {
         return portalManager;
+    }
+
+    public DungeonBlueprintManager getBlueprintManager() {
+        return blueprintManager;
     }
 }

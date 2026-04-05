@@ -8,6 +8,6 @@ softdepend: [WalhallaParty, WalhallaEvents, WalhallaZones]
 commands:
   dungeon:
     description: Dungeon system - portals, keys, sessions, tokens
-    usage: /dungeon <list|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key>
+    usage: /dungeon <list|maps|mapinfo|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key>
 
 permissions:

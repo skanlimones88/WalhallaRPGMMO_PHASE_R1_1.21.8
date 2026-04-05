@@ -8,6 +8,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.dungeons.model.DungeonBlueprint;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.dungeons.model.DungeonMode;
@@ -22,7 +23,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * /dungeon list|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key
+ * /dungeon list|maps|mapinfo|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key
  */
 public class DungeonCommand implements CommandExecutor, TabCompleter {
 
@@ -35,6 +36,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private final DungeonManager dungeonManager;
     private final TokenManager tokenManager;
     private final DungeonPortalManager portalManager;
+    private final DungeonBlueprintManager blueprintManager;
 
     public DungeonCommand(
         WalhallaDungeonsPlugin plugin,
@@ -46,13 +48,17 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         this.dungeonManager = dungeonManager;
         this.tokenManager = tokenManager;
         this.portalManager = portalManager;
+        this.blueprintManager = plugin.getBlueprintManager();
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 0) {
-            if (sender instanceof Player p) sendHelp(p);
-            else sender.sendMessage("Usage: /dungeon <start|complete> ...");
+            if (sender instanceof Player p) {
+                sendHelp(p);
+            } else {
+                sender.sendMessage("Usage: /dungeon <start|complete> ...");
+            }
             return true;
         }
 
@@ -67,6 +73,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "list" -> cmdList(p);
+            case "maps" -> cmdMaps(p);
+            case "mapinfo" -> cmdMapInfo(p, args);
             case "info" -> cmdInfo(p, args);
             case "start" -> cmdStart(p, args);
             case "tokens" -> cmdTokens(p, args);
@@ -87,71 +95,111 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
     private void cmdList(Player p) {
         Collection<DungeonDefinition> defs = dungeonManager.getAllDefinitions();
-        p.sendMessage("§6=== Dungeons (" + defs.size() + ") ===");
+        p.sendMessage("\u00A76=== Dungeons (" + defs.size() + ") ===");
         for (DungeonDefinition d : defs) {
-            String tier = "§" + tierColor(d.getType()) + d.getType().name();
-            p.sendMessage("§e" + d.getId() + " §7- " + d.getDisplayName()
-                + " §8[" + d.getMode().name() + "] §7[" + tier + "§7]"
-                + " §f(" + d.getMinPlayers() + "-" + d.getMaxPlayers() + "p)");
+            String tier = "\u00A7" + tierColor(d.getType()) + d.getType().name();
+            p.sendMessage("\u00A7e" + d.getId() + " \u00A77- " + d.getDisplayName()
+                + " \u00A78[" + d.getMode().name() + "] \u00A77[" + tier + "\u00A77]"
+                + " \u00A7f(" + d.getMinPlayers() + "-" + d.getMaxPlayers() + "p)");
         }
+    }
+
+    private void cmdMaps(Player p) {
+        Collection<DungeonBlueprint> all = blueprintManager.getAll();
+        if (all.isEmpty()) {
+            p.sendMessage("\u00A77No dungeon blueprints loaded.");
+            return;
+        }
+        p.sendMessage("\u00A76=== Dungeon Blueprints (" + all.size() + ") ===");
+        for (DungeonBlueprint blueprint : all) {
+            p.sendMessage("\u00A7e" + blueprint.id() + " \u00A77- " + blueprint.displayName()
+                + " \u00A78[" + blueprint.category() + "] \u00A77T" + blueprint.tier()
+                + " \u00A7f(" + blueprint.minPlayers() + "-" + blueprint.maxPlayers() + "p)");
+        }
+    }
+
+    private void cmdMapInfo(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("\u00A7eUsage: /dungeon mapinfo <blueprint_id>");
+            return;
+        }
+        DungeonBlueprint blueprint = blueprintManager.get(args[1]);
+        if (blueprint == null) {
+            p.sendMessage("\u00A7cUnknown blueprint: " + args[1]);
+            return;
+        }
+        p.sendMessage("\u00A76=== Blueprint: " + blueprint.id() + " ===");
+        p.sendMessage("\u00A77Name: \u00A7f" + blueprint.displayName());
+        p.sendMessage("\u00A77Category: \u00A7f" + blueprint.category());
+        p.sendMessage("\u00A77Biome: \u00A7f" + blueprint.biome());
+        p.sendMessage("\u00A77Tier: \u00A7fT" + blueprint.tier());
+        p.sendMessage("\u00A77Players: \u00A7f" + blueprint.minPlayers() + "-" + blueprint.maxPlayers());
+        p.sendMessage("\u00A77Sections: \u00A7f" + blueprint.sections());
+        p.sendMessage("\u00A77Boss Arena Radius: \u00A7f" + fmt(blueprint.bossArenaRadius()));
+        p.sendMessage("\u00A77Schematic: \u00A7f" + blueprint.schematicPath());
     }
 
     private void cmdInfo(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("§eUsage: /dungeon info <id>");
+            p.sendMessage("\u00A7eUsage: /dungeon info <id>");
             return;
         }
         DungeonDefinition d = dungeonManager.getDefinition(args[1]);
         if (d == null) {
-            p.sendMessage("§cUnknown dungeon: " + args[1]);
+            p.sendMessage("\u00A7cUnknown dungeon: " + args[1]);
             return;
         }
-        p.sendMessage("§6=== " + d.getDisplayName() + " ===");
-        p.sendMessage("§7ID: §f" + d.getId());
-        p.sendMessage("§7Mode: §f" + d.getMode().name());
-        p.sendMessage("§7Tier: §f" + d.getType().name());
-        p.sendMessage("§7Players: §f" + d.getMinPlayers() + "-" + d.getMaxPlayers());
-        p.sendMessage("§7Waves: §f" + d.getWaveCount() + " §7Boss: §f" + d.getBossType().name());
+        p.sendMessage("\u00A76=== " + d.getDisplayName() + " ===");
+        p.sendMessage("\u00A77ID: \u00A7f" + d.getId());
+        p.sendMessage("\u00A77Mode: \u00A7f" + d.getMode().name());
+        p.sendMessage("\u00A77Tier: \u00A7f" + d.getType().name());
+        p.sendMessage("\u00A77Players: \u00A7f" + d.getMinPlayers() + "-" + d.getMaxPlayers());
+        p.sendMessage("\u00A77Blueprint: \u00A7f" + d.getBlueprintId());
+        p.sendMessage("\u00A77Waves: \u00A7f" + d.getWaveCount() + " \u00A77Boss: \u00A7f" + d.getBossType().name());
         if (d.getMode() == DungeonMode.CITY_TOWER) {
-            p.sendMessage("§7Rewards: §eWCOIN stash per floor (scales each round).");
+            p.sendMessage("\u00A77Rewards: \u00A7eWCOIN stash per floor (scales each round).");
         } else {
-            p.sendMessage("§7Rewards base: §e" + d.getType().baseWcoin + " WCOIN §7+ §b" + d.getType().baseTokens + " tokens");
+            p.sendMessage("\u00A77Rewards base: \u00A7e" + d.getType().baseWcoin + " WCOIN \u00A77+ \u00A7b" + d.getType().baseTokens + " tokens");
         }
-        p.sendMessage("§7Entry: §f" + d.getWorldName() + " §7(" + fmt(d.getEntryX()) + ", " + fmt(d.getEntryY()) + ", " + fmt(d.getEntryZ()) + ")");
-        if (d.isKeyRequired()) p.sendMessage("§7Needs key: §aYes");
+        p.sendMessage("\u00A77Entry: \u00A7f" + d.getWorldName() + " \u00A77(" + fmt(d.getEntryX()) + ", " + fmt(d.getEntryY()) + ", " + fmt(d.getEntryZ()) + ")");
+        if (d.isKeyRequired()) {
+            p.sendMessage("\u00A77Needs key: \u00A7aYes");
+        }
     }
 
     private void cmdStart(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("§eUsage: /dungeon start <id>");
+            p.sendMessage("\u00A7eUsage: /dungeon start <id>");
             return;
         }
         String dungeonId = args[1];
         boolean adminBypass = p.hasPermission("walhalla.admin") || p.isOp();
         List<Player> party = dungeonManager.resolvePartyMembers(p);
         if (adminBypass && !dungeonManager.hasKey(p, dungeonId)) {
-            p.sendMessage("§7Admin bypass active: starting without key.");
+            p.sendMessage("\u00A77Admin bypass active: starting without key.");
         }
 
         switch (dungeonManager.startSession(p, dungeonId, party, adminBypass)) {
             case OK -> {
                 String names = party.stream().map(Player::getName).reduce((a, b) -> a + ", " + b).orElse(p.getName());
-                for (Player m : party) m.sendMessage("§aDungeon started: §e" + dungeonId + " §7party: " + names);
+                for (Player m : party) {
+                    m.sendMessage("\u00A7aDungeon started: \u00A7e" + dungeonId + " \u00A77party: " + names);
+                }
             }
-            case DUNGEON_NOT_FOUND -> p.sendMessage("§cUnknown dungeon: " + dungeonId);
-            case WORLD_NOT_FOUND -> p.sendMessage("§cDungeon world is not loaded.");
-            case ALREADY_IN_DUNGEON -> p.sendMessage("§cA party member is already in dungeon.");
+            case DUNGEON_NOT_FOUND -> p.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            case WORLD_NOT_FOUND -> p.sendMessage("\u00A7cDungeon world is not loaded.");
+            case ALREADY_IN_DUNGEON -> p.sendMessage("\u00A7cA party member is already in dungeon.");
             case NOT_ENOUGH_PLAYERS -> {
                 DungeonDefinition d = dungeonManager.getDefinition(dungeonId);
                 int min = dungeonManager.getEffectivePartyRange(d).minPlayers();
-                p.sendMessage("§cNeed at least " + min + " players.");
+                p.sendMessage("\u00A7cNeed at least " + min + " players.");
             }
             case TOO_MANY_PLAYERS -> {
                 DungeonDefinition d = dungeonManager.getDefinition(dungeonId);
                 int max = dungeonManager.getEffectivePartyRange(d).maxPlayers();
-                p.sendMessage("§cParty too large for this dungeon. Max: " + max);
+                p.sendMessage("\u00A7cParty too large for this dungeon. Max: " + max);
             }
-            case NO_KEY -> p.sendMessage("§cMissing key for dungeon §e" + dungeonId + "§c.");
+            case NO_KEY -> p.sendMessage("\u00A7cMissing key for dungeon \u00A7e" + dungeonId + "\u00A7c.");
         }
     }
 
@@ -167,14 +215,14 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         String finalName = name;
         tokenManager.getTokensAsync(target, tokens ->
-            p.sendMessage("§b" + finalName + " §7has §b" + tokens + " dungeon tokens§7."));
+            p.sendMessage("\u00A7b" + finalName + " \u00A77has \u00A7b" + tokens + " dungeon tokens\u00A77."));
     }
 
     private void cmdContinue(Player p) {
         if (!dungeonManager.decideTower(p.getUniqueId(), true)) {
-            p.sendMessage("§cNo tower decision pending or you are not the leader.");
+            p.sendMessage("\u00A7cNo tower decision pending or you are not the leader.");
         } else {
-            p.sendMessage("§aTower continued.");
+            p.sendMessage("\u00A7aTower continued.");
         }
     }
 
@@ -182,88 +230,90 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         if (!dungeonManager.decideTower(p.getUniqueId(), false)) {
             DungeonSession session = dungeonManager.getSessionOf(p.getUniqueId());
             if (session == null) {
-                p.sendMessage("§cYou are not in an active dungeon.");
+                p.sendMessage("\u00A7cYou are not in an active dungeon.");
                 return;
             }
             if (session.getDef().getMode() == DungeonMode.CITY_TOWER
                 && (p.hasPermission("walhalla.admin") || p.isOp())) {
                 dungeonManager.forceTowerExit(session.getSessionId());
-                p.sendMessage("§aTower force-exit executed.");
+                p.sendMessage("\u00A7aTower force-exit executed.");
                 return;
             }
-            p.sendMessage("§cNo tower decision pending.");
+            p.sendMessage("\u00A7cNo tower decision pending.");
         } else {
-            p.sendMessage("§eTower exited. Pending rewards paid.");
+            p.sendMessage("\u00A7eTower exited. Pending rewards paid.");
         }
     }
 
     private void cmdComplete(Player p) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         DungeonSession session = dungeonManager.getSessionOf(p.getUniqueId());
         if (session == null) {
-            p.sendMessage("§cYou are not in an active session.");
+            p.sendMessage("\u00A7cYou are not in an active session.");
             return;
         }
         dungeonManager.completeSession(session.getSessionId());
-        p.sendMessage("§aSession completed and rewards processed.");
+        p.sendMessage("\u00A7aSession completed and rewards processed.");
     }
 
     private void cmdKey(Player p, String[] args) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         if (args.length < 4 || !"give".equalsIgnoreCase(args[1])) {
-            p.sendMessage("§eUsage: /dungeon key give <type> <id> [player]");
+            p.sendMessage("\u00A7eUsage: /dungeon key give <type> <id> [player]");
             return;
         }
         DungeonType type;
         try {
             type = DungeonType.valueOf(args[2].toUpperCase(Locale.ROOT));
         } catch (Exception e) {
-            p.sendMessage("§cInvalid type. Use: CONTESTED, DANGEROUS, BLACK, CORRUPTED");
+            p.sendMessage("\u00A7cInvalid type. Use: CONTESTED, DANGEROUS, BLACK, CORRUPTED");
             return;
         }
 
         String dungeonId = args[3];
         Player target = args.length >= 5 ? Bukkit.getPlayerExact(args[4]) : p;
         if (target == null) {
-            p.sendMessage("§cPlayer not online.");
+            p.sendMessage("\u00A7cPlayer not online.");
             return;
         }
         target.getInventory().addItem(DungeonKey.create(type, dungeonId));
-        target.sendMessage("§aYou received a §e" + type.name() + " §akey for §f" + dungeonId + "§a.");
-        if (target != p) p.sendMessage("§aKey given to " + target.getName() + ".");
+        target.sendMessage("\u00A7aYou received a \u00A7e" + type.name() + " \u00A7akey for \u00A7f" + dungeonId + "\u00A7a.");
+        if (target != p) {
+            p.sendMessage("\u00A7aKey given to " + target.getName() + ".");
+        }
     }
 
     private void cmdBuyKey(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("§eUsage: /dungeon buykey <CONTESTED|DANGEROUS|BLACK|CORRUPTED>");
+            p.sendMessage("\u00A7eUsage: /dungeon buykey <CONTESTED|DANGEROUS|BLACK|CORRUPTED>");
             return;
         }
         DungeonType type;
         try {
             type = DungeonType.valueOf(args[1].toUpperCase(Locale.ROOT));
         } catch (Exception ex) {
-            p.sendMessage("§cInvalid type.");
+            p.sendMessage("\u00A7cInvalid type.");
             return;
         }
 
         String dungeonId = dungeonManager.randomDungeonIdForTier(type);
         if (dungeonId == null) {
-            p.sendMessage("§cNo dungeon definitions for tier " + type.name());
+            p.sendMessage("\u00A7cNo dungeon definitions for tier " + type.name());
             return;
         }
         int price = keyPrice(type);
         if (!WalhallaAPI.get().getEconomy().withdrawWcoin(p, price)) {
-            p.sendMessage("§cNot enough WCOIN. Price: " + price);
+            p.sendMessage("\u00A7cNot enough WCOIN. Price: " + price);
             return;
         }
         p.getInventory().addItem(DungeonKey.create(type, dungeonId));
-        p.sendMessage("§aCartographer sold key: §e" + type.name() + " §7for §6" + price + " WCOIN");
+        p.sendMessage("\u00A7aCartographer sold key: \u00A7e" + type.name() + " \u00A77for \u00A76" + price + " WCOIN");
     }
 
     private void cmdSellKeys(Player p) {
@@ -272,35 +322,39 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         var inv = p.getInventory();
         for (int i = 0; i < inv.getSize(); i++) {
             var stack = inv.getItem(i);
-            if (!DungeonKey.isKey(stack)) continue;
+            if (!DungeonKey.isKey(stack)) {
+                continue;
+            }
             DungeonType type = DungeonKey.getType(stack);
-            if (type == null) continue;
+            if (type == null) {
+                continue;
+            }
             int amount = stack.getAmount();
             sold += amount;
             total += Math.max(1, keyPrice(type) / 4) * amount;
             inv.setItem(i, null);
         }
         if (sold <= 0) {
-            p.sendMessage("§7No dungeon keys to sell.");
+            p.sendMessage("\u00A77No dungeon keys to sell.");
             return;
         }
         WalhallaAPI.get().getEconomy().awardWcoin(p, total, "cartographer_key_sell");
-        p.sendMessage("§aSold " + sold + " keys for §6" + total + " WCOIN");
+        p.sendMessage("\u00A7aSold " + sold + " keys for \u00A76" + total + " WCOIN");
     }
 
     private void cmdSetPortal(Player p, String[] args) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         if (args.length < 2) {
-            p.sendMessage("§eUsage: /dungeon setportal <dungeon_id>");
+            p.sendMessage("\u00A7eUsage: /dungeon setportal <dungeon_id>");
             return;
         }
         String dungeonId = args[1];
         DungeonDefinition def = dungeonManager.getDefinition(dungeonId);
         if (def == null) {
-            p.sendMessage("§cUnknown dungeon id: " + dungeonId);
+            p.sendMessage("\u00A7cUnknown dungeon id: " + dungeonId);
             return;
         }
         Location loc = p.getLocation();
@@ -312,48 +366,48 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set("dungeons." + dungeonId + ".entry.pitch", loc.getPitch());
         plugin.saveConfig();
         plugin.reloadDungeonRuntime();
-        p.sendMessage("§aPortal/entry updated for §e" + dungeonId + " §aat your location.");
+        p.sendMessage("\u00A7aPortal/entry updated for \u00A7e" + dungeonId + " \u00A7aat your location.");
     }
 
     private void cmdSetTier(Player p, String[] args) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         if (args.length < 3) {
-            p.sendMessage("§eUsage: /dungeon settier <dungeon_id> <CONTESTED|DANGEROUS|BLACK|CORRUPTED>");
+            p.sendMessage("\u00A7eUsage: /dungeon settier <dungeon_id> <CONTESTED|DANGEROUS|BLACK|CORRUPTED>");
             return;
         }
         String dungeonId = args[1];
         if (dungeonManager.getDefinition(dungeonId) == null) {
-            p.sendMessage("§cUnknown dungeon id: " + dungeonId);
+            p.sendMessage("\u00A7cUnknown dungeon id: " + dungeonId);
             return;
         }
         DungeonType tier;
         try {
             tier = DungeonType.valueOf(args[2].toUpperCase(Locale.ROOT));
         } catch (Exception ex) {
-            p.sendMessage("§cInvalid tier.");
+            p.sendMessage("\u00A7cInvalid tier.");
             return;
         }
         plugin.getConfig().set("dungeons." + dungeonId + ".type", tier.name());
         plugin.saveConfig();
         plugin.reloadDungeonRuntime();
-        p.sendMessage("§aTier updated: §e" + dungeonId + " -> " + tier.name());
+        p.sendMessage("\u00A7aTier updated: \u00A7e" + dungeonId + " -> " + tier.name());
     }
 
     private void cmdSetPlayers(Player p, String[] args) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         if (args.length < 4) {
-            p.sendMessage("§eUsage: /dungeon setplayers <dungeon_id> <min> <max>");
+            p.sendMessage("\u00A7eUsage: /dungeon setplayers <dungeon_id> <min> <max>");
             return;
         }
         String dungeonId = args[1];
         if (dungeonManager.getDefinition(dungeonId) == null) {
-            p.sendMessage("§cUnknown dungeon id: " + dungeonId);
+            p.sendMessage("\u00A7cUnknown dungeon id: " + dungeonId);
             return;
         }
         int min;
@@ -362,46 +416,50 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             min = Math.max(1, Integer.parseInt(args[2]));
             max = Math.max(min, Integer.parseInt(args[3]));
         } catch (Exception ex) {
-            p.sendMessage("§cInvalid numbers.");
+            p.sendMessage("\u00A7cInvalid numbers.");
             return;
         }
         plugin.getConfig().set("dungeons." + dungeonId + ".min-players", min);
         plugin.getConfig().set("dungeons." + dungeonId + ".max-players", max);
         plugin.saveConfig();
         plugin.reloadDungeonRuntime();
-        p.sendMessage("§aPlayers updated: §e" + dungeonId + " §7(" + min + "-" + max + ")");
+        p.sendMessage("\u00A7aPlayers updated: \u00A7e" + dungeonId + " \u00A77(" + min + "-" + max + ")");
     }
 
     private void cmdSetMap(Player p, String[] args) {
         if (!p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§cNo permission.");
+            p.sendMessage("\u00A7cNo permission.");
             return;
         }
         if (args.length < 3) {
-            p.sendMessage("§eUsage: /dungeon setmap <dungeon_id> <preset>");
+            p.sendMessage("\u00A7eUsage: /dungeon setmap <dungeon_id> <blueprint_id>");
             return;
         }
         String dungeonId = args[1];
         DungeonDefinition definition = dungeonManager.getDefinition(dungeonId);
         if (definition == null) {
-            p.sendMessage("§cUnknown dungeon id: " + dungeonId);
+            p.sendMessage("\u00A7cUnknown dungeon id: " + dungeonId);
             return;
         }
-        if (definition.getMode() != DungeonMode.ADMIN_CAVE) {
-            p.sendMessage("§csetmap is only for ADMIN_CAVE dungeons.");
+
+        String blueprintId = args[2].toLowerCase(Locale.ROOT);
+        DungeonBlueprint blueprint = blueprintManager.get(blueprintId);
+        if (blueprint == null) {
+            p.sendMessage("\u00A7cUnknown blueprint: " + blueprintId + " \u00A77(use \u00A7e/dungeon maps\u00A77).");
             return;
         }
-        String preset = args[2].toLowerCase(Locale.ROOT);
-        plugin.getConfig().set("dungeons." + dungeonId + ".layout.map-preset", preset);
-        var presetSection = plugin.getConfig().getConfigurationSection("admin-cave-map-presets." + preset);
-        if (presetSection != null) {
-            plugin.getConfig().set("dungeons." + dungeonId + ".layout.biome", presetSection.getString("biome", "generic"));
-            plugin.getConfig().set("dungeons." + dungeonId + ".layout.sections", presetSection.getInt("sections", 4));
-            plugin.getConfig().set("dungeons." + dungeonId + ".layout.boss-arena-radius", presetSection.getDouble("boss-arena-radius", 16.0));
+
+        plugin.getConfig().set("dungeons." + dungeonId + ".layout.blueprint", blueprint.id());
+        plugin.getConfig().set("dungeons." + dungeonId + ".layout.map-preset", blueprint.id());
+        plugin.getConfig().set("dungeons." + dungeonId + ".layout.biome", blueprint.biome());
+        plugin.getConfig().set("dungeons." + dungeonId + ".layout.sections", blueprint.sections());
+        plugin.getConfig().set("dungeons." + dungeonId + ".layout.boss-arena-radius", blueprint.bossArenaRadius());
+        if (definition.getMode() == DungeonMode.ADMIN_CAVE) {
+            plugin.getConfig().set("dungeons." + dungeonId + ".layout.indestructible", true);
         }
         plugin.saveConfig();
         plugin.reloadDungeonRuntime();
-        p.sendMessage("§aMap preset updated: §e" + dungeonId + " -> " + preset);
+        p.sendMessage("\u00A7aBlueprint updated: \u00A7e" + dungeonId + " -> " + blueprint.id());
     }
 
     private int keyPrice(DungeonType type) {
@@ -427,21 +485,24 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     }
 
     private void sendHelp(Player p) {
-        p.sendMessage("§6=== /dungeon ===");
-        p.sendMessage("§e/dungeon list §7- list dungeons");
-        p.sendMessage("§e/dungeon info <id> §7- show dungeon details");
-        p.sendMessage("§e/dungeon start <id> §7- start with current party");
-        p.sendMessage("§e/dungeon continue §7- tower leader continues next floor");
-        p.sendMessage("§e/dungeon exit §7- tower leader exits and cashes out");
-        p.sendMessage("§e/dungeon buykey <tier> §7- buy key from cartographer");
-        p.sendMessage("§e/dungeon sellkeys §7- sell all keys to cartographer");
-        p.sendMessage("§e/dungeon tokens [player] §7- token balance");
+        p.sendMessage("\u00A76=== /dungeon ===");
+        p.sendMessage("\u00A7e/dungeon list \u00A77- list dungeons");
+        p.sendMessage("\u00A7e/dungeon maps \u00A77- list map blueprints");
+        p.sendMessage("\u00A7e/dungeon mapinfo <blueprint_id> \u00A77- show map blueprint details");
+        p.sendMessage("\u00A7e/dungeon info <id> \u00A77- show dungeon details");
+        p.sendMessage("\u00A7e/dungeon start <id> \u00A77- start with current party");
+        p.sendMessage("\u00A7e/dungeon continue \u00A77- tower leader continues next floor");
+        p.sendMessage("\u00A7e/dungeon exit \u00A77- tower leader exits and cashes out");
+        p.sendMessage("\u00A7e/dungeon buykey <tier> \u00A77- buy key from cartographer");
+        p.sendMessage("\u00A7e/dungeon sellkeys \u00A77- sell all keys to cartographer");
+        p.sendMessage("\u00A7e/dungeon tokens [player] \u00A77- token balance");
         if (p.hasPermission("walhalla.admin")) {
-            p.sendMessage("§e/dungeon setportal <id> §7- set portal/entry at your position");
-            p.sendMessage("§e/dungeon settier <id> <tier> §7- change dungeon tier");
-            p.sendMessage("§e/dungeon setplayers <id> <min> <max> §7- change allowed party size");
-            p.sendMessage("§e/dungeon complete §7- force complete current session");
-            p.sendMessage("§e/dungeon key give <tier> <id> [player] §7- grant key");
+            p.sendMessage("\u00A7e/dungeon setportal <id> \u00A77- set portal/entry at your position");
+            p.sendMessage("\u00A7e/dungeon settier <id> <tier> \u00A77- change dungeon tier");
+            p.sendMessage("\u00A7e/dungeon setplayers <id> <min> <max> \u00A77- change allowed party size");
+            p.sendMessage("\u00A7e/dungeon setmap <id> <blueprint_id> \u00A77- assign dungeon map blueprint");
+            p.sendMessage("\u00A7e/dungeon complete \u00A77- force complete current session");
+            p.sendMessage("\u00A7e/dungeon key give <tier> <id> [player] \u00A77- grant key");
         }
     }
 
@@ -490,7 +551,11 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "info", "start", "tokens", "continue", "exit", "complete", "key", "buykey", "sellkeys", "setportal", "settier", "setplayers", "setmap");
+            return List.of("list", "maps", "mapinfo", "info", "start", "tokens", "continue", "exit",
+                "complete", "key", "buykey", "sellkeys", "setportal", "settier", "setplayers", "setmap");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("mapinfo")) {
+            return blueprintIds();
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("info")
             || args[0].equalsIgnoreCase("start")
@@ -501,9 +566,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("setmap")) {
-            var section = plugin.getConfig().getConfigurationSection("admin-cave-map-presets");
-            if (section == null) return List.of("crypt_frost");
-            return new ArrayList<>(section.getKeys(false));
+            return blueprintIds();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("buykey")) {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
@@ -515,5 +578,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
         }
         return Collections.emptyList();
+    }
+
+    private List<String> blueprintIds() {
+        return blueprintManager.getAll().stream().map(DungeonBlueprint::id).toList();
     }
 }
