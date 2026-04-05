@@ -88,20 +88,26 @@ public class GrimoireListener implements Listener {
             return;
         }
 
-        // Consume mana
-        if (spell.manaCost > 0 && !manaManager.consume(uuid, spell.manaCost)) {
-            p.sendMessage("§cManá insuficiente. §8(" + manaManager.getMana(uuid)
-                + "§8/§c" + spell.manaCost + " MP)");
+        // Consume mana upfront; refund if cast cannot execute.
+        boolean spentMana = false;
+        if (spell.manaCost > 0) {
+            if (!manaManager.consume(uuid, spell.manaCost)) {
+                p.sendMessage("§cManá insuficiente. §8(" + manaManager.getMana(uuid)
+                    + "§8/§c" + spell.manaCost + " MP)");
+                return;
+            }
+            spentMana = true;
+        }
+
+        boolean casted = spellListener.castSpell(p, spell);
+        if (!casted) {
+            if (spentMana) manaManager.restore(uuid, spell.manaCost);
             return;
         }
 
-        // Set cooldown (same duration as scroll)
+        // Set cooldown only after successful cast.
         setCooldown(uuid, spellId, spell.cooldownTicks);
-
         p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(grimorio)"));
-
-        // Delegate casting to SpellListener (package-private)
-        spellListener.castSpell(p, spell);
     }
 
     // ── Cleanup on quit ───────────────────────────────────────────────────────

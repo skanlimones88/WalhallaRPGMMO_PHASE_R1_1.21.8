@@ -137,33 +137,49 @@ public class SpellListener implements Listener {
             return;
         }
 
-        // Consume mana
-        if (spell.manaCost > 0 && !manaManager.consume(p.getUniqueId(), spell.manaCost)) {
-            p.sendMessage("§cManá insuficiente. §8(" + manaManager.getMana(p.getUniqueId()) + "/" + spell.manaCost + " MP)");
+        UUID uuid = p.getUniqueId();
+
+        // Consume mana upfront, but refund if cast cannot execute (e.g. no valid target block/entity).
+        boolean spentMana = false;
+        if (spell.manaCost > 0) {
+            if (!manaManager.consume(uuid, spell.manaCost)) {
+                p.sendMessage("§cManá insuficiente. §8(" + manaManager.getMana(uuid) + "/" + spell.manaCost + " MP)");
+                return;
+            }
+            spentMana = true;
+        }
+
+        boolean casted;
+        try {
+            casted = castSpell(p, spell);
+        } catch (RuntimeException ex) {
+            if (spentMana) manaManager.restore(uuid, spell.manaCost);
+            plugin.getLogger().warning("Spell cast failed for " + p.getName() + " (" + spell.id + "): " + ex.getMessage());
+            p.sendMessage("§cEl hechizo falló y no consumió recursos.");
+            return;
+        }
+        if (!casted) {
+            if (spentMana) manaManager.restore(uuid, spell.manaCost);
             return;
         }
 
-        // Consume one scroll
+        // Consume one scroll + cooldown only after successful cast.
         held.setAmount(held.getAmount() - 1);
-
-        // Set cooldown
-        setScrollCooldown(p.getUniqueId(), spellId, spell.cooldownTicks);
-
+        setScrollCooldown(uuid, spellId, spell.cooldownTicks);
         p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(pergamino)"));
-        castSpell(p, spell);
     }
 
     // ── Spell casting (basic implementations) ─────────────────────────────────
 
     /** Package-private: shared by GrimoireListener. */
-    void castSpell(Player caster, SpellDefinition spell) {
+    boolean castSpell(Player caster, SpellDefinition spell) {
         double ampMult = getSpellAmpMultiplier(caster);
-        switch (spell.school) {
+        return switch (spell.school) {
             case FUEGO  -> castFuego(caster, spell, ampMult);
             case HIELO  -> castHielo(caster, spell, ampMult);
             case RAYO   -> castRayo(caster, spell, ampMult);
             case ARCANO -> castArcano(caster, spell, ampMult);
-        }
+        };
     }
 
     private static final org.bukkit.NamespacedKey KEY_SPELL_AMP =
@@ -188,13 +204,17 @@ public class SpellListener implements Listener {
 
     // ampMult: 1.0 normally, 1.2 with arcane_amp mod — scales fire ticks, freeze, AoE radius, etc.
 
-    private void castFuego(Player p, SpellDefinition spell, double amp) {
+    private boolean castFuego(Player p, SpellDefinition spell, double amp) {
         int fireTicks = (int)(60 * amp);
         switch (spell.id) {
-            case "fuego_bola" -> p.launchProjectile(org.bukkit.entity.Fireball.class);
+            case "fuego_bola" -> {
+                p.launchProjectile(org.bukkit.entity.Fireball.class);
+                return true;
+            }
             case "fuego_muro" -> {
                 var loc = p.getTargetBlockExact(4);
-                if (loc != null) for (int i = -2; i <= 2; i++) {
+                if (loc == null) return false;
+                for (int i = -2; i <= 2; i++) {
                     var blaze = p.getWorld().spawnEntity(loc.getLocation().add(i, 0, 0),
                         org.bukkit.entity.EntityType.BLAZE);
                     blaze.getPersistentDataContainer().set(
@@ -203,10 +223,12 @@ public class SpellListener implements Listener {
                         (byte) 1
                     );
                 }
+                return true;
             }
             case "fuego_meteoro" -> {
                 var fb = p.launchProjectile(org.bukkit.entity.LargeFireball.class);
                 fb.setYield((float)(3.0 * amp));
+                return true;
             }
             case "fuego_inferno" -> {
                 double radius = 8 * amp;
@@ -217,11 +239,15 @@ public class SpellListener implements Listener {
                     }
                 }
                 p.getWorld().createExplosion(p.getLocation(), 0, true, false, p);
+                return true;
+            }
+            default -> {
+                return false;
             }
         }
     }
 
-    private void castHielo(Player p, SpellDefinition spell, double amp) {
+    private boolean castHielo(Player p, SpellDefinition spell, double amp) {
         int slowDur = (int)(60 * amp);
         int freezeTicks = (int)(80 * amp);
         switch (spell.id) {
@@ -253,16 +279,21 @@ public class SpellListener implements Listener {
                         org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 4));
                 }
             });
+            default -> {
+                return false;
+            }
         }
+        return true;
     }
 
-    private void castRayo(Player p, SpellDefinition spell, double amp) {
+    private boolean castRayo(Player p, SpellDefinition spell, double amp) {
         switch (spell.id) {
             case "rayo_descarga" -> {
                 LivingEntity target = getPrimaryTarget(p, 16.0);
-                if (target == null) return;
+                if (target == null) return false;
                 p.getWorld().strikeLightningEffect(target.getLocation());
                 dealSpellDamage(p, target, 8.0 * amp);
+                return true;
             }
             case "rayo_sobrecarga" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
                 .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
@@ -288,28 +319,42 @@ public class SpellListener implements Listener {
                             new org.bukkit.potion.PotionEffect(
                                 org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(40 * amp), 2));
                     });
+                return true;
+            }
+            default -> {
+                return false;
             }
         }
+        return true;
     }
 
-    private void castArcano(Player p, SpellDefinition spell, double amp) {
+    private boolean castArcano(Player p, SpellDefinition spell, double amp) {
         switch (spell.id) {
-            case "arcano_escudo" -> p.addPotionEffect(new org.bukkit.potion.PotionEffect(
-                org.bukkit.potion.PotionEffectType.ABSORPTION, (int)(160 * amp), amp >= 1.1 ? 2 : 1));
+            case "arcano_escudo" -> {
+                p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                    org.bukkit.potion.PotionEffectType.ABSORPTION, (int)(160 * amp), amp >= 1.1 ? 2 : 1));
+                return true;
+            }
             case "arcano_proyectil" -> {
                 LivingEntity target = getPrimaryTarget(p, 20.0);
-                if (target == null) return;
+                if (target == null) return false;
                 dealSpellDamage(p, target, 9.0 * amp);
                 p.getWorld().spawnParticle(org.bukkit.Particle.ENCHANT, target.getLocation().add(0, 1, 0),
                     25, 0.35, 0.45, 0.35, 0.25);
                 p.getWorld().playSound(target.getLocation(),
                     org.bukkit.Sound.ENTITY_ILLUSIONER_CAST_SPELL, 0.8f, 1.5f);
+                return true;
             }
-            case "arcano_vision" -> p.addPotionEffect(new org.bukkit.potion.PotionEffect(
-                org.bukkit.potion.PotionEffectType.NIGHT_VISION, (int)(200 * amp), 0));
+            case "arcano_vision" -> {
+                p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                    org.bukkit.potion.PotionEffectType.NIGHT_VISION, (int)(200 * amp), 0));
+                return true;
+            }
             case "arcano_teletransporte" -> {
                 var target = p.getTargetBlockExact((int)(15 * amp));
-                if (target != null) p.teleport(target.getLocation().add(0.5, 1, 0.5));
+                if (target == null) return false;
+                p.teleport(target.getLocation().add(0.5, 1, 0.5));
+                return true;
             }
             case "arcano_tiempo" -> {
                 p.addPotionEffect(new org.bukkit.potion.PotionEffect(
@@ -321,6 +366,10 @@ public class SpellListener implements Listener {
                             org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(100 * amp), 1));
                     }
                 });
+                return true;
+            }
+            default -> {
+                return false;
             }
         }
     }
