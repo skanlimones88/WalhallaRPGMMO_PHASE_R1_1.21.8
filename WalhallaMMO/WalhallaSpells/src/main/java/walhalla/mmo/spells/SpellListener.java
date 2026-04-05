@@ -169,6 +169,10 @@ public class SpellListener implements Listener {
     private static final org.bukkit.NamespacedKey KEY_SPELL_AMP =
         new org.bukkit.NamespacedKey("walhalla", "spell_amp");
 
+    /** Tag set on mobs spawned by spells (fuego_muro, etc.) to exclude them from XP rewards. */
+    static final org.bukkit.NamespacedKey KEY_SPELL_SPAWN =
+        new org.bukkit.NamespacedKey("walhalla", "spell_spawn");
+
     /**
      * Returns the SPELL_AMP multiplier (1.0 + bonus) from the weapon's PDC.
      * Written by WalhallaWeaponMods when arcane_amp mod is applied — no cross-dep needed.
@@ -191,8 +195,13 @@ public class SpellListener implements Listener {
             case "fuego_muro" -> {
                 var loc = p.getTargetBlockExact(4);
                 if (loc != null) for (int i = -2; i <= 2; i++) {
-                    p.getWorld().spawnEntity(loc.getLocation().add(i, 0, 0),
+                    var blaze = p.getWorld().spawnEntity(loc.getLocation().add(i, 0, 0),
                         org.bukkit.entity.EntityType.BLAZE);
+                    blaze.getPersistentDataContainer().set(
+                        KEY_SPELL_SPAWN,
+                        org.bukkit.persistence.PersistentDataType.BYTE,
+                        (byte) 1
+                    );
                 }
             }
             case "fuego_meteoro" -> {

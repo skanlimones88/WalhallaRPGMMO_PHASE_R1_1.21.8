@@ -43,6 +43,12 @@ public class DamageListener implements Listener {
     private static final long   BASE_MOB_KILL_XP      = 25L;
     private static final long   BASE_MOB_KILL_WCOIN   = 2L;
 
+    // PDC keys for entities whose kills are handled by other systems (no double-reward).
+    private static final org.bukkit.NamespacedKey KEY_WORLD_BOSS =
+        new org.bukkit.NamespacedKey("walhalla", "world_boss");
+    private static final org.bukkit.NamespacedKey KEY_SPELL_SPAWN =
+        new org.bukkit.NamespacedKey("walhalla", "spell_spawn");
+
     private final DamageCalculator    calculator;
     private final WeaponDamageProfile weaponProfile;
     private final StatusEffectManager statusManager;
@@ -305,6 +311,12 @@ public class DamageListener implements Listener {
 
         if (killer == null) return;
         if (dead instanceof Player) return;
+
+        // World bosses and spell-spawned mobs are handled by their own systems.
+        // Firing fireMobKill here would double-advance quest/daily objectives.
+        var pdc = dead.getPersistentDataContainer();
+        if (pdc.has(KEY_WORLD_BOSS, org.bukkit.persistence.PersistentDataType.BYTE)) return;
+        if (pdc.has(KEY_SPELL_SPAWN, org.bukkit.persistence.PersistentDataType.BYTE)) return;
 
         String weaponKey = WalhallaAPI.get().getWeaponPath()
             .getWeaponKey(killer.getInventory().getItemInMainHand());

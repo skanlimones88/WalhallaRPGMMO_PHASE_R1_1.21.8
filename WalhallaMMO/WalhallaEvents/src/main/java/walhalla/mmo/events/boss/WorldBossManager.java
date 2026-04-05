@@ -22,6 +22,10 @@ public class WorldBossManager {
     /** Namespace for entity metadata to identify boss. */
     public static final String BOSS_META_KEY = "walhalla_world_boss";
 
+    /** PDC key set on the spawned entity so other modules can detect boss entities. */
+    public static final org.bukkit.NamespacedKey BOSS_PDC_KEY =
+        new org.bukkit.NamespacedKey("walhalla", "world_boss");
+
     private final GloriaManager gloriaManager;
     private final Plugin plugin;
 
@@ -51,6 +55,13 @@ public class WorldBossManager {
         entity.customName(net.kyori.adventure.text.Component.text("§4§l[World Boss] §c" + type.displayName));
         entity.setCustomNameVisible(true);
         entity.setRemoveWhenFarAway(false);
+
+        // Tag entity so DamageListener can skip regular mob-kill rewards for bosses.
+        entity.getPersistentDataContainer().set(
+            BOSS_PDC_KEY,
+            org.bukkit.persistence.PersistentDataType.BYTE,
+            (byte) 1
+        );
 
         WorldBossSession session = new WorldBossSession(type, entity);
         activeSessions.put(entity.getUniqueId(), session);
