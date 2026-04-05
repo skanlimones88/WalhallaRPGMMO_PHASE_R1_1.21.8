@@ -23,3 +23,9 @@ mob-kill-rewards:
     window-ms: 10000
     same-chunk-threshold: 5
     penalty-multiplier: 0.55
+
+integration:
+  mob-kill:
+    # Global hard cap for the composed kill multiplier across all layers
+    # (zone multipliers + elite/streak/anti-farm modifiers).
+    max-reward-multiplier: 3.0

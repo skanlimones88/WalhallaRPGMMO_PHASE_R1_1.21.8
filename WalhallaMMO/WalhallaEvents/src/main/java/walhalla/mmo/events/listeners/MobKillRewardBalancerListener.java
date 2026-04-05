@@ -48,6 +48,7 @@ public class MobKillRewardBalancerListener implements Listener {
     private final long antiFarmWindowMs;
     private final int antiFarmThreshold;
     private final double antiFarmPenaltyMultiplier;
+    private final double maxRewardMultiplier;
 
     public MobKillRewardBalancerListener(Plugin plugin) {
         this.plugin = plugin;
@@ -78,6 +79,8 @@ public class MobKillRewardBalancerListener implements Listener {
             0.05D,
             1.0D
         );
+        this.maxRewardMultiplier = Math.max(1.0D,
+            cfg.getDouble("integration.mob-kill.max-reward-multiplier", 3.0D));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -129,17 +132,30 @@ public class MobKillRewardBalancerListener implements Listener {
             }
         }
 
-        double totalMult = streakMult * eliteMult * antiFarmMult;
-        if (Math.abs(totalMult - 1.0D) < 0.0001D) return;
+        double localMult = streakMult * eliteMult * antiFarmMult;
 
         long xp = event.getBranchXpReward();
         if (xp > 0) {
-            event.setBranchXpReward(Math.max(1L, Math.round(xp * totalMult)));
+            double effectiveMult = capLocalMultiplier(
+                localMult,
+                xp,
+                event.getBaseBranchXpReward()
+            );
+            if (Math.abs(effectiveMult - 1.0D) > 0.0001D) {
+                event.setBranchXpReward(Math.max(1L, Math.round(xp * effectiveMult)));
+            }
         }
 
         long wcoin = event.getWcoinReward();
         if (wcoin > 0) {
-            event.setWcoinReward(Math.max(1L, Math.round(wcoin * totalMult)));
+            double effectiveMult = capLocalMultiplier(
+                localMult,
+                wcoin,
+                event.getBaseWcoinReward()
+            );
+            if (Math.abs(effectiveMult - 1.0D) > 0.0001D) {
+                event.setWcoinReward(Math.max(1L, Math.round(wcoin * effectiveMult)));
+            }
         }
     }
 
@@ -176,6 +192,17 @@ public class MobKillRewardBalancerListener implements Listener {
         return Math.max(min, Math.min(max, value));
     }
 
+    private double capLocalMultiplier(double localMultiplier, long currentReward, long baseReward) {
+        if (localMultiplier <= 0.0D) return 0.0D;
+        if (baseReward <= 0L) return Math.min(localMultiplier, maxRewardMultiplier);
+
+        double preExistingMultiplier = Math.max(0.0001D, (double) currentReward / (double) baseReward);
+        double composedMultiplier = preExistingMultiplier * localMultiplier;
+        if (composedMultiplier <= maxRewardMultiplier) return localMultiplier;
+
+        return Math.max(0.0D, maxRewardMultiplier / preExistingMultiplier);
+    }
+
     private static final class RewardState {
         private long lastKillAt = 0L;
         private int streak = 0;
@@ -185,4 +212,3 @@ public class MobKillRewardBalancerListener implements Listener {
         private int sameChunkSameTypeKills = 0;
     }
 }
-
