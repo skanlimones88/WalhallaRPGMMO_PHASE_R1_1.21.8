@@ -111,13 +111,12 @@ public class DungeonDatabase {
         }
     }
 
-    /** ISO week key: YYYY-WW */
+    /** ISO week key: YYYY-Www (example: 2026-W14). */
     private String currentWeekKey() {
         java.time.LocalDate today = java.time.LocalDate.now();
-        java.time.temporal.WeekFields wf = java.time.temporal.WeekFields.ISO;
-        int year = today.get(wf.weekBasedYear());
-        int week = today.get(wf.weekOfWeekBasedYear());
-        return year + "-" + String.format("%02d", week);
+        int year = today.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);
+        int week = today.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+        return year + "-W" + String.format("%02d", week);
     }
 
     public void close() {
