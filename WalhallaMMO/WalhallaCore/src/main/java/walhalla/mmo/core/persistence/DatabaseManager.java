@@ -1,10 +1,17 @@
 package walhalla.mmo.core.persistence;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import org.sqlite.SQLiteConfig;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 
 import java.io.File;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -12,40 +19,67 @@ import java.util.logging.Logger;
 
 public class DatabaseManager {
 
+    private static final int DEFAULT_POOL_SIZE = 10;
+
     private final Logger log;
-    private Connection connection;
     private final File dbFile;
-    private final Object dbLock = new Object();
+    private HikariDataSource dataSource;
 
     public DatabaseManager(File dataFolder, Logger log) {
         this.log = log;
         this.dbFile = new File(dataFolder, "walhalla.db");
     }
 
-    public void connect() throws SQLException {
-        synchronized (dbLock) {
-            String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
-            connection = DriverManager.getConnection(url);
-            try (var _s = connection.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
-            try (var _s = connection.createStatement()) { _s.execute("PRAGMA foreign_keys=ON"); }
-            createTables();
-            log.info("[WalhallaCore] Database connected: " + dbFile.getName());
+    public synchronized void connect() throws SQLException {
+        if (dataSource != null && !dataSource.isClosed()) {
+            return;
+        }
+
+        SQLiteConfig sqlite = new SQLiteConfig();
+        sqlite.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        sqlite.enforceForeignKeys(true);
+        sqlite.setBusyTimeout(5_000);
+
+        HikariConfig hikari = new HikariConfig();
+        hikari.setPoolName("WalhallaCorePool");
+        hikari.setJdbcUrl("jdbc:sqlite:" + dbFile.getAbsolutePath());
+        hikari.setDataSourceProperties(sqlite.toProperties());
+        hikari.setMaximumPoolSize(DEFAULT_POOL_SIZE);
+        hikari.setMinimumIdle(1);
+        hikari.setConnectionTimeout(10_000);
+        hikari.setValidationTimeout(5_000);
+        hikari.setConnectionTestQuery("SELECT 1");
+
+        dataSource = new HikariDataSource(hikari);
+
+        try (Connection connection = getConnection()) {
+            createTables(connection);
+        }
+
+        log.info("[WalhallaCore] Database connected with pool: " + dbFile.getName());
+    }
+
+    public synchronized void disconnect() {
+        if (dataSource == null) {
+            return;
+        }
+        try {
+            dataSource.close();
+        } catch (Exception e) {
+            log.warning("[WalhallaCore] Error closing database pool: " + e.getMessage());
+        } finally {
+            dataSource = null;
         }
     }
 
-    public void disconnect() {
-        synchronized (dbLock) {
-            try {
-                if (connection != null && !connection.isClosed()) {
-                    connection.close();
-                }
-            } catch (SQLException e) {
-                log.warning("[WalhallaCore] Error closing database: " + e.getMessage());
-            }
+    private Connection getConnection() throws SQLException {
+        if (dataSource == null || dataSource.isClosed()) {
+            throw new SQLException("Database pool is not initialized.");
         }
+        return dataSource.getConnection();
     }
 
-    private void createTables() throws SQLException {
+    private void createTables(Connection connection) throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS players (
@@ -83,10 +117,10 @@ public class DatabaseManager {
                 )
             """);
         }
-        ensureColumn("players", "onboarding_complete", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumn(connection, "players", "onboarding_complete", "INTEGER NOT NULL DEFAULT 0");
     }
 
-    private void ensureColumn(String table, String column, String definition) throws SQLException {
+    private void ensureColumn(Connection connection, String table, String column, String definition) throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
         } catch (SQLException e) {
@@ -97,125 +131,141 @@ public class DatabaseManager {
         }
     }
 
-    // ── Load ─────────────────────────────────────────────────────────────────
-
     public PlayerProfile loadProfile(UUID uuid, String name) throws SQLException {
-        synchronized (dbLock) {
-            PlayerProfile profile = new PlayerProfile(uuid, name);
+        PlayerProfile profile = new PlayerProfile(uuid, name);
 
+        try (Connection connection = getConnection()) {
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT wcoin, wcraft, onboarding_complete FROM players WHERE uuid = ?")) {
+                "SELECT wcoin, wcraft, onboarding_complete FROM players WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
-                ResultSet rs = ps.executeQuery();
-                if (rs.next()) {
-                    profile.setWcoin(rs.getLong("wcoin"));
-                    profile.setWcraft(rs.getLong("wcraft"));
-                    profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
-                } else {
-                    insertPlayer(uuid, name);
-                    profile.setFirstJoin(true);
-                }
-            }
-
-            try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT branch, xp FROM player_branches WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    try {
-                        Branch branch = Branch.valueOf(rs.getString("branch"));
-                        profile.loadBranch(branch, rs.getLong("xp"));
-                    } catch (IllegalArgumentException e) {
-                        log.warning("[WalhallaCore] Unknown branch in DB for " + uuid + ": " + rs.getString("branch"));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        profile.setWcoin(rs.getLong("wcoin"));
+                        profile.setWcraft(rs.getLong("wcraft"));
+                        profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
+                    } else {
+                        insertPlayer(connection, uuid, name);
+                        profile.setFirstJoin(true);
                     }
                 }
             }
 
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT weapon_key, points FROM weapon_affinity WHERE uuid = ?")) {
+                "SELECT branch, xp FROM player_branches WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    profile.loadWeaponAffinity(rs.getString("weapon_key"), rs.getInt("points"));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        try {
+                            Branch branch = Branch.valueOf(rs.getString("branch"));
+                            profile.loadBranch(branch, rs.getLong("xp"));
+                        } catch (IllegalArgumentException e) {
+                            log.warning("[WalhallaCore] Unknown branch in DB for " + uuid + ": " + rs.getString("branch"));
+                        }
+                    }
                 }
             }
 
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT skill_id, xp FROM player_skill_xp WHERE uuid = ?")) {
+                "SELECT weapon_key, points FROM weapon_affinity WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
-                ResultSet rs = ps.executeQuery();
-                Map<String, Integer> skillXPMap = new HashMap<>();
-                while (rs.next()) {
-                    skillXPMap.put(rs.getString("skill_id"), rs.getInt("xp"));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        profile.loadWeaponAffinity(rs.getString("weapon_key"), rs.getInt("points"));
+                    }
                 }
-                if (!skillXPMap.isEmpty()) profile.loadSkillXP(skillXPMap);
             }
 
-            profile.markClean();
-            return profile;
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT skill_id, xp FROM player_skill_xp WHERE uuid = ?")) {
+                ps.setString(1, uuid.toString());
+                Map<String, Integer> skillXPMap = new HashMap<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        skillXPMap.put(rs.getString("skill_id"), rs.getInt("xp"));
+                    }
+                }
+                if (!skillXPMap.isEmpty()) {
+                    profile.loadSkillXP(skillXPMap);
+                }
+            }
         }
+
+        profile.markClean();
+        return profile;
     }
 
-    private void insertPlayer(UUID uuid, String name) throws SQLException {
+    private void insertPlayer(Connection connection, UUID uuid, String name) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete) VALUES (?, ?, 0, 0, 0)")) {
+            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete) VALUES (?, ?, 0, 0, 0)")) {
             ps.setString(1, uuid.toString());
             ps.setString(2, name);
             ps.executeUpdate();
         }
     }
 
-    // ── Save ─────────────────────────────────────────────────────────────────
-
     public void saveProfile(PlayerProfile profile) throws SQLException {
-        synchronized (dbLock) {
-            String uuid = profile.getUuid().toString();
+        String uuid = profile.getUuid().toString();
 
-            try (PreparedStatement ps = connection.prepareStatement(
+        try (Connection connection = getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = connection.prepareStatement(
                     "INSERT INTO players (uuid, name, wcoin, wcraft, onboarding_complete) VALUES (?, ?, ?, ?, ?) " +
                     "ON CONFLICT(uuid) DO UPDATE SET name=excluded.name, wcoin=excluded.wcoin, wcraft=excluded.wcraft, onboarding_complete=excluded.onboarding_complete")) {
-                ps.setString(1, uuid);
-                ps.setString(2, profile.getPlayerName());
-                ps.setLong(3, profile.getWcoin());
-                ps.setLong(4, profile.getWcraft());
-                ps.setInt(5, profile.isOnboardingComplete() ? 1 : 0);
-                ps.executeUpdate();
-            }
+                    ps.setString(1, uuid);
+                    ps.setString(2, profile.getPlayerName());
+                    ps.setLong(3, profile.getWcoin());
+                    ps.setLong(4, profile.getWcraft());
+                    ps.setInt(5, profile.isOnboardingComplete() ? 1 : 0);
+                    ps.executeUpdate();
+                }
 
-            for (Branch branch : profile.getBranches()) {
-                try (PreparedStatement ps = connection.prepareStatement(
+                for (Branch branch : profile.getBranches()) {
+                    try (PreparedStatement ps = connection.prepareStatement(
                         "INSERT INTO player_branches (uuid, branch, xp) VALUES (?, ?, ?) " +
                         "ON CONFLICT(uuid, branch) DO UPDATE SET xp=excluded.xp")) {
-                    ps.setString(1, uuid);
-                    ps.setString(2, branch.name());
-                    ps.setLong(3, profile.getBranchXP(branch));
-                    ps.executeUpdate();
+                        ps.setString(1, uuid);
+                        ps.setString(2, branch.name());
+                        ps.setLong(3, profile.getBranchXP(branch));
+                        ps.executeUpdate();
+                    }
                 }
-            }
 
-            for (Map.Entry<String, Integer> entry : profile.getAllWeaponAffinity().entrySet()) {
-                try (PreparedStatement ps = connection.prepareStatement(
+                for (Map.Entry<String, Integer> entry : profile.getAllWeaponAffinity().entrySet()) {
+                    try (PreparedStatement ps = connection.prepareStatement(
                         "INSERT INTO weapon_affinity (uuid, weapon_key, points) VALUES (?, ?, ?) " +
                         "ON CONFLICT(uuid, weapon_key) DO UPDATE SET points=excluded.points")) {
-                    ps.setString(1, uuid);
-                    ps.setString(2, entry.getKey());
-                    ps.setInt(3, entry.getValue());
-                    ps.executeUpdate();
+                        ps.setString(1, uuid);
+                        ps.setString(2, entry.getKey());
+                        ps.setInt(3, entry.getValue());
+                        ps.executeUpdate();
+                    }
                 }
-            }
 
-            for (Map.Entry<String, Integer> entry : profile.getSkillXPMap().entrySet()) {
-                try (PreparedStatement ps = connection.prepareStatement(
+                for (Map.Entry<String, Integer> entry : profile.getSkillXPMap().entrySet()) {
+                    try (PreparedStatement ps = connection.prepareStatement(
                         "INSERT INTO player_skill_xp (uuid, skill_id, xp) VALUES (?, ?, ?) " +
                         "ON CONFLICT(uuid, skill_id) DO UPDATE SET xp=excluded.xp")) {
-                    ps.setString(1, uuid);
-                    ps.setString(2, entry.getKey());
-                    ps.setInt(3, entry.getValue());
-                    ps.executeUpdate();
+                        ps.setString(1, uuid);
+                        ps.setString(2, entry.getKey());
+                        ps.setInt(3, entry.getValue());
+                        ps.executeUpdate();
+                    }
                 }
-            }
 
-            profile.markClean();
+                connection.commit();
+                profile.markClean();
+            } catch (SQLException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
         }
     }
 }
