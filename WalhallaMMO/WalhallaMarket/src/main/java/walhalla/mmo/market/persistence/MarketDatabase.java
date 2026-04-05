@@ -1,9 +1,16 @@
 package walhalla.mmo.market.persistence;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import org.sqlite.SQLiteConfig;
 import walhalla.mmo.market.model.MarketListing;
 
 import java.io.File;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -11,7 +18,9 @@ import java.util.logging.Logger;
 
 public class MarketDatabase {
 
-    private Connection connection;
+    private static final int DEFAULT_POOL_SIZE = 8;
+
+    private HikariDataSource dataSource;
     private final File dbFile;
     private final Logger log;
 
@@ -20,47 +29,87 @@ public class MarketDatabase {
         this.log = log;
     }
 
-    public void connect() throws SQLException {
-        connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
-        try (var _s = connection.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
-        createTable();
-        log.info("[WalhallaMarket] Database connected.");
+    public synchronized void connect() throws SQLException {
+        if (dataSource != null && !dataSource.isClosed()) {
+            return;
+        }
+
+        SQLiteConfig sqlite = new SQLiteConfig();
+        sqlite.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        sqlite.enforceForeignKeys(true);
+        sqlite.setBusyTimeout(5_000);
+
+        HikariConfig hikari = new HikariConfig();
+        hikari.setPoolName("WalhallaMarketPool");
+        hikari.setJdbcUrl("jdbc:sqlite:" + dbFile.getAbsolutePath());
+        hikari.setDataSourceProperties(sqlite.toProperties());
+        hikari.setMaximumPoolSize(DEFAULT_POOL_SIZE);
+        hikari.setMinimumIdle(1);
+        hikari.setConnectionTimeout(10_000);
+        hikari.setValidationTimeout(5_000);
+        hikari.setConnectionTestQuery("SELECT 1");
+
+        dataSource = new HikariDataSource(hikari);
+
+        try (Connection connection = getConnection()) {
+            createTable(connection);
+        }
+
+        log.info("[WalhallaMarket] Database connected with pool.");
     }
 
-    public void disconnect() {
-        try { if (connection != null && !connection.isClosed()) connection.close(); }
-        catch (SQLException e) { log.warning("[WalhallaMarket] Error closing DB: " + e.getMessage()); }
+    public synchronized void disconnect() {
+        if (dataSource == null) {
+            return;
+        }
+        try {
+            dataSource.close();
+        } catch (Exception e) {
+            log.warning("[WalhallaMarket] Error closing DB pool: " + e.getMessage());
+        } finally {
+            dataSource = null;
+        }
     }
 
-    private void createTable() throws SQLException {
-        connection.createStatement().execute("""
-            CREATE TABLE IF NOT EXISTS market_listings (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                seller_uuid  TEXT NOT NULL,
-                seller_name  TEXT NOT NULL,
-                item_data    BLOB NOT NULL,
-                item_desc    TEXT NOT NULL,
-                price_wcoin  INTEGER NOT NULL,
-                created_at   INTEGER NOT NULL,
-                expires_at   INTEGER NOT NULL
-            )
-        """);
-        connection.createStatement().execute("""
-            CREATE TABLE IF NOT EXISTS pending_payouts (
-                uuid        TEXT    NOT NULL,
-                amount      INTEGER NOT NULL,
-                reason      TEXT    NOT NULL,
-                timestamp   INTEGER NOT NULL
-            )
-        """);
+    private Connection getConnection() throws SQLException {
+        if (dataSource == null || dataSource.isClosed()) {
+            throw new SQLException("Market database pool is not initialized.");
+        }
+        return dataSource.getConnection();
+    }
+
+    private void createTable(Connection connection) throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS market_listings (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seller_uuid  TEXT NOT NULL,
+                    seller_name  TEXT NOT NULL,
+                    item_data    BLOB NOT NULL,
+                    item_desc    TEXT NOT NULL,
+                    price_wcoin  INTEGER NOT NULL,
+                    created_at   INTEGER NOT NULL,
+                    expires_at   INTEGER NOT NULL
+                )
+            """);
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS pending_payouts (
+                    uuid        TEXT    NOT NULL,
+                    amount      INTEGER NOT NULL,
+                    reason      TEXT    NOT NULL,
+                    timestamp   INTEGER NOT NULL
+                )
+            """);
+        }
     }
 
     public int insertListing(UUID seller, String sellerName, byte[] itemData,
-                              String itemDesc, long priceWcoin,
-                              long createdAt, long expiresAt) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO market_listings (seller_uuid,seller_name,item_data,item_desc,price_wcoin,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
-                Statement.RETURN_GENERATED_KEYS)) {
+                             String itemDesc, long priceWcoin,
+                             long createdAt, long expiresAt) throws SQLException {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "INSERT INTO market_listings (seller_uuid,seller_name,item_data,item_desc,price_wcoin,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, seller.toString());
             ps.setString(2, sellerName);
             ps.setBytes(3, itemData);
@@ -69,30 +118,34 @@ public class MarketDatabase {
             ps.setLong(6, createdAt);
             ps.setLong(7, expiresAt);
             ps.executeUpdate();
-            ResultSet keys = ps.getGeneratedKeys();
-            return keys.next() ? keys.getInt(1) : -1;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                return keys.next() ? keys.getInt(1) : -1;
+            }
         }
     }
 
     public void deleteListing(int id) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "DELETE FROM market_listings WHERE id=?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "DELETE FROM market_listings WHERE id=?")) {
             ps.setInt(1, id);
             ps.executeUpdate();
         }
     }
 
     public void deleteExpired() throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "DELETE FROM market_listings WHERE expires_at < ?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "DELETE FROM market_listings WHERE expires_at < ?")) {
             ps.setLong(1, System.currentTimeMillis());
             ps.executeUpdate();
         }
     }
 
     public void insertPendingPayout(UUID uuid, long amount, String reason, long timestamp) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO pending_payouts (uuid, amount, reason, timestamp) VALUES (?, ?, ?, ?)")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "INSERT INTO pending_payouts (uuid, amount, reason, timestamp) VALUES (?, ?, ?, ?)")) {
             ps.setString(1, uuid.toString());
             ps.setLong(2, amount);
             ps.setString(3, reason);
@@ -104,71 +157,90 @@ public class MarketDatabase {
     public List<MarketListing> getListings(int page, int perPage) throws SQLException {
         List<MarketListing> result = new ArrayList<>();
         long now = System.currentTimeMillis();
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT * FROM market_listings WHERE expires_at > ? ORDER BY created_at DESC LIMIT ? OFFSET ?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT * FROM market_listings WHERE expires_at > ? ORDER BY created_at DESC LIMIT ? OFFSET ?")) {
             ps.setLong(1, now);
             ps.setInt(2, perPage);
             ps.setInt(3, (page - 1) * perPage);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) result.add(fromRow(rs));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(fromRow(rs));
+                }
+            }
         }
         return result;
     }
 
     public List<MarketListing> getAllActiveListings() throws SQLException {
         List<MarketListing> result = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT * FROM market_listings WHERE expires_at > ? ORDER BY created_at DESC")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT * FROM market_listings WHERE expires_at > ? ORDER BY created_at DESC")) {
             ps.setLong(1, System.currentTimeMillis());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) result.add(fromRow(rs));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(fromRow(rs));
+                }
+            }
         }
         return result;
     }
 
     public MarketListing getById(int id) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT * FROM market_listings WHERE id=?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT * FROM market_listings WHERE id=?")) {
             ps.setInt(1, id);
-            ResultSet rs = ps.executeQuery();
-            return rs.next() ? fromRow(rs) : null;
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? fromRow(rs) : null;
+            }
         }
     }
 
     public int countBySeller(UUID seller) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM market_listings WHERE seller_uuid=? AND expires_at > ?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT COUNT(*) FROM market_listings WHERE seller_uuid=? AND expires_at > ?")) {
             ps.setString(1, seller.toString());
             ps.setLong(2, System.currentTimeMillis());
-            ResultSet rs = ps.executeQuery();
-            return rs.next() ? rs.getInt(1) : 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
         }
     }
 
     public List<MarketListing> getBySeller(UUID seller) throws SQLException {
         List<MarketListing> result = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT * FROM market_listings WHERE seller_uuid=? AND expires_at > ? ORDER BY created_at DESC")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT * FROM market_listings WHERE seller_uuid=? AND expires_at > ? ORDER BY created_at DESC")) {
             ps.setString(1, seller.toString());
             ps.setLong(2, System.currentTimeMillis());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) result.add(fromRow(rs));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(fromRow(rs));
+                }
+            }
         }
         return result;
     }
 
     public long sumPendingPayouts(UUID uuid) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COALESCE(SUM(amount), 0) AS total FROM pending_payouts WHERE uuid=?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT COALESCE(SUM(amount), 0) AS total FROM pending_payouts WHERE uuid=?")) {
             ps.setString(1, uuid.toString());
-            ResultSet rs = ps.executeQuery();
-            return rs.next() ? rs.getLong("total") : 0L;
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong("total") : 0L;
+            }
         }
     }
 
     public void deletePendingPayouts(UUID uuid) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "DELETE FROM pending_payouts WHERE uuid=?")) {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "DELETE FROM pending_payouts WHERE uuid=?")) {
             ps.setString(1, uuid.toString());
             ps.executeUpdate();
         }
