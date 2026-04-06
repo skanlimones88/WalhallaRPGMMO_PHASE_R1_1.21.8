@@ -1,9 +1,10 @@
 package walhalla.mmo.visuals.service;
 
-import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import walhalla.mmo.core.api.ActionBarCoordinator;
+import walhalla.mmo.core.api.WalhallaAPI;
 
 import java.util.ArrayDeque;
 import java.util.Map;
@@ -53,10 +54,14 @@ public class VisualPulseService {
     }
 
     private void flushOnePulsePerPlayer() {
+        int intervalTicks = Math.max(2, plugin.getConfig().getInt("pulse-queue.interval-ticks", 8));
+
         actionbarQueues.keySet().removeIf(uuid -> {
             Player p = plugin.getServer().getPlayer(uuid);
             return p == null || !p.isOnline();
         });
+
+        ActionBarCoordinator ab = WalhallaAPI.get().getActionBar();
 
         for (Player player : plugin.getServer().getOnlinePlayers()) {
             ArrayDeque<String> queue = actionbarQueues.get(player.getUniqueId());
@@ -66,8 +71,13 @@ public class VisualPulseService {
             synchronized (queue) {
                 next = queue.pollFirst();
             }
-            if (next != null && !next.isBlank()) {
-                player.sendActionBar(Component.text(next));
+            if (next == null || next.isBlank()) continue;
+
+            if (ab != null) {
+                // Route through coordinator so combat/spell messages can preempt this
+                ab.post(player.getUniqueId(), ActionBarCoordinator.Priority.PROGRESS, next, intervalTicks + 4);
+            } else {
+                player.sendActionBar(net.kyori.adventure.text.Component.text(next));
             }
         }
     }

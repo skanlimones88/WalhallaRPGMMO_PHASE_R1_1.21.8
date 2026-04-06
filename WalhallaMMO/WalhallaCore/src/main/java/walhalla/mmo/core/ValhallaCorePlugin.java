@@ -2,6 +2,7 @@ package walhalla.mmo.core;
 
 import org.bukkit.Location;
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.commands.WalhallaCommand;
 import walhalla.mmo.core.integration.BetonQuestBridgeListener;
@@ -68,6 +69,7 @@ public class ValhallaCorePlugin extends JavaPlugin {
 
         // API singleton
         WalhallaAPI.init(playerDataManager, branchManager, weaponPathManager, economyManager, xpManager);
+        WalhallaAPI.get().registerActionBar(new ActionBarCoordinator(this));
 
         // Listeners
         getServer().getPluginManager().registerEvents(new PlayerListener(playerDataManager, xpManager), this);

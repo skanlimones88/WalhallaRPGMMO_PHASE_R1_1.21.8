@@ -27,6 +27,7 @@ import walhalla.mmo.combat.status.StatusEffectManager;
 import walhalla.mmo.combat.util.FloatingDamageNumber;
 import walhalla.mmo.combat.util.HitstopManager;
 import walhalla.mmo.combat.service.CombatService;
+import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.CombatStats;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
@@ -89,14 +90,14 @@ public class DamageListener implements Listener {
         if (weaponKey != null) {
             if (attackerProfile == null) {
                 event.setCancelled(true);
-                attacker.sendActionBar(Component.text("§cPerfil cargando... intenta de nuevo en un segundo."));
+                postActionBar(attacker, ActionBarCoordinator.Priority.STATUS,
+                    "§cPerfil cargando... intenta de nuevo en un segundo.", 40);
                 return;
             }
             if (!WalhallaAPI.get().getWeaponPath().canUseWeapon(attackerProfile, weaponKey)) {
                 event.setCancelled(true);
-                attacker.sendActionBar(Component.text(
-                    "§cTu rama no puede usar §e" + weaponKey + "§c."
-                ));
+                postActionBar(attacker, ActionBarCoordinator.Priority.SPELL,
+                    "§cTu rama no puede usar §e" + weaponKey + "§c.", 60);
                 return;
             }
         }
@@ -228,10 +229,12 @@ public class DamageListener implements Listener {
         // Crit ActionBar
         if (isCrit) {
             String pct = combo >= 5 ? "  §6x" + combo : "";
-            attacker.sendActionBar(Component.text("§6§l✦ CRÍTICO §f" + dmgStr + pct));
+            postActionBar(attacker, ActionBarCoordinator.Priority.COMBAT,
+                "§6§l✦ CRÍTICO §f" + dmgStr + pct, 40);
         } else if (combo >= 5) {
             int bonus = (int) ((comboTracker.getMultiplier(combo) - 1.0) * 100);
-            attacker.sendActionBar(Component.text("§6x" + combo + " §8(+§e" + bonus + "%§8)  §f" + dmgStr));
+            postActionBar(attacker, ActionBarCoordinator.Priority.COMBAT,
+                "§6x" + combo + " §8(+§e" + bonus + "%§8)  §f" + dmgStr, 40);
         }
         // No ActionBar for plain hits — particles carry the feedback
 
@@ -370,7 +373,7 @@ public class DamageListener implements Listener {
 
         boolean visualsEnabled = killer.getServer().getPluginManager().isPluginEnabled("WalhallaVisuals");
         if (!rewardText.isEmpty() && !visualsEnabled) {
-            killer.sendActionBar(Component.text(rewardText.toString()));
+            postActionBar(killer, ActionBarCoordinator.Priority.PROGRESS, rewardText.toString(), 80);
         }
 
         // Assist rewards: players who dealt ≥5 HP and ≥5% of total damage, up to 5 assisters
@@ -383,6 +386,16 @@ public class DamageListener implements Listener {
             Branch aBranch = weaponKeyToBranch(aWeaponKey);
             IntegrationBus.fireMobKill(assistant, dead, aWeaponKey, aBranch,
                 BASE_MOB_KILL_XP / 2, BASE_MOB_KILL_WCOIN / 2);
+        }
+    }
+
+    /** Post to ActionBarCoordinator if available; fall back to direct sendActionBar. */
+    private static void postActionBar(Player player, int priority, String message, int ttlTicks) {
+        var ab = WalhallaAPI.get().getActionBar();
+        if (ab != null) {
+            ab.post(player.getUniqueId(), priority, message, ttlTicks);
+        } else {
+            player.sendActionBar(Component.text(message));
         }
     }
 

@@ -25,6 +25,8 @@ public final class WalhallaAPI {
     private ManaProvider manaProvider;
     /** Registered by WalhallaMarket on enable. Null if Market not loaded. */
     private PendingPayoutProvider pendingPayoutProvider;
+    /** Registered by ValhallaCorePlugin on enable. */
+    private ActionBarCoordinator actionBarCoordinator;
 
     private final CombatStatsProvider combatStatsProvider = new CombatStatsProvider();
 
@@ -71,4 +73,8 @@ public final class WalhallaAPI {
     public PendingPayoutProvider getPendingPayoutProvider() { return pendingPayoutProvider; }
 
     public CombatStatsProvider getCombatStats() { return combatStatsProvider; }
+
+    public void registerActionBar(ActionBarCoordinator coordinator) { this.actionBarCoordinator = coordinator; }
+    /** May be null if WalhallaCore is not fully initialised — always null-check. */
+    public ActionBarCoordinator getActionBar() { return actionBarCoordinator; }
 }
