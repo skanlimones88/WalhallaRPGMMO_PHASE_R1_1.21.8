@@ -313,6 +313,8 @@ public class DungeonManager {
             double angle = (Math.PI * 2.0 * i) / Math.max(1, party.size());
             double radius = party.size() <= 1 ? 0.0 : 1.5;
             Location target = entry.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+            member.sendTitle("§6¡Dungeon!", "§eSiendo teletransportado...", 5, 30, 5);
+            member.sendMessage("§e[Dungeon] §fSiendo teletransportado al dungeon por el líder de tu party.");
             member.teleport(target);
         }
     }
