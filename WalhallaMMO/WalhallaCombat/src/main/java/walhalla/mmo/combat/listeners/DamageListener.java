@@ -16,6 +16,7 @@ import walhalla.mmo.core.api.player.Branch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.combat.ComboTracker;
+import walhalla.mmo.combat.tracking.MobContributionTracker;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -35,6 +36,8 @@ import walhalla.mmo.core.integration.IntegrationBus;
 import java.util.Locale;
 import java.util.Set;
 
+import org.bukkit.Bukkit;
+
 public class DamageListener implements Listener {
 
     private static final double CRIT_MULTIPLIER      = 1.75;
@@ -49,25 +52,28 @@ public class DamageListener implements Listener {
     private static final org.bukkit.NamespacedKey KEY_SPELL_SPAWN =
         new org.bukkit.NamespacedKey("walhalla", "spell_spawn");
 
-    private final DamageCalculator    calculator;
-    private final WeaponDamageProfile weaponProfile;
-    private final StatusEffectManager statusManager;
-    private final ComboTracker        comboTracker;
-    private final FloatingDamageNumber floatingNumbers;
-    private final HitstopManager       hitstop;
-    private final CombatService        combatService;
+    private final DamageCalculator      calculator;
+    private final WeaponDamageProfile   weaponProfile;
+    private final StatusEffectManager   statusManager;
+    private final ComboTracker          comboTracker;
+    private final FloatingDamageNumber  floatingNumbers;
+    private final HitstopManager        hitstop;
+    private final CombatService         combatService;
+    private final MobContributionTracker contributionTracker;
 
     public DamageListener(DamageCalculator calculator, WeaponDamageProfile weaponProfile,
                           StatusEffectManager statusManager,
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
-                          HitstopManager hitstop, CombatService combatService) {
-        this.calculator        = calculator;
-        this.weaponProfile     = weaponProfile;
-        this.statusManager     = statusManager;
-        this.comboTracker      = comboTracker;
-        this.floatingNumbers   = floatingNumbers;
-        this.hitstop           = hitstop;
-        this.combatService     = combatService;
+                          HitstopManager hitstop, CombatService combatService,
+                          MobContributionTracker contributionTracker) {
+        this.calculator          = calculator;
+        this.weaponProfile       = weaponProfile;
+        this.statusManager       = statusManager;
+        this.comboTracker        = comboTracker;
+        this.floatingNumbers     = floatingNumbers;
+        this.hitstop             = hitstop;
+        this.combatService       = combatService;
+        this.contributionTracker = contributionTracker;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -132,6 +138,11 @@ public class DamageListener implements Listener {
 
         event.setDamage(walhallaEvent.getFinalDamage());
         double displayDamage = walhallaEvent.getFinalDamage();
+
+        // Track per-mob damage contribution for assist rewards (mobs only, not players)
+        if (victim instanceof LivingEntity le && !(victim instanceof Player)) {
+            contributionTracker.recordHit(attacker, le, displayDamage);
+        }
 
         // ── Hit feedback ──────────────────────────────────────────────────────
         spawnHitEffects(victim, elements, damageType, isCrit);
@@ -309,14 +320,26 @@ public class DamageListener implements Listener {
         dead.getWorld().spawnParticle(Particle.CRIT,           deathLoc, 12, 0.4, 0.5, 0.4, 0.15f);
         dead.getWorld().playSound(deathLoc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.6f, 0.85f);
 
-        if (killer == null) return;
-        if (dead instanceof Player) return;
+        if (killer == null) {
+            contributionTracker.clear(dead);
+            return;
+        }
+        if (dead instanceof Player) {
+            contributionTracker.clear(dead);
+            return;
+        }
 
         // World bosses and spell-spawned mobs are handled by their own systems.
         // Firing fireMobKill here would double-advance quest/daily objectives.
         var pdc = dead.getPersistentDataContainer();
-        if (pdc.has(KEY_WORLD_BOSS, org.bukkit.persistence.PersistentDataType.BYTE)) return;
-        if (pdc.has(KEY_SPELL_SPAWN, org.bukkit.persistence.PersistentDataType.BYTE)) return;
+        if (pdc.has(KEY_WORLD_BOSS, org.bukkit.persistence.PersistentDataType.BYTE)) {
+            contributionTracker.clear(dead);
+            return;
+        }
+        if (pdc.has(KEY_SPELL_SPAWN, org.bukkit.persistence.PersistentDataType.BYTE)) {
+            contributionTracker.clear(dead);
+            return;
+        }
 
         String weaponKey = WalhallaAPI.get().getWeaponPath()
             .getWeaponKey(killer.getInventory().getItemInMainHand());
@@ -348,6 +371,18 @@ public class DamageListener implements Listener {
         boolean visualsEnabled = killer.getServer().getPluginManager().isPluginEnabled("WalhallaVisuals");
         if (!rewardText.isEmpty() && !visualsEnabled) {
             killer.sendActionBar(Component.text(rewardText.toString()));
+        }
+
+        // Assist rewards: players who dealt ≥5 HP and ≥5% of total damage, up to 5 assisters
+        var assists = contributionTracker.consumeAssists(dead, killer.getUniqueId(), 5.0, 0.05, 5);
+        for (var contrib : assists) {
+            Player assistant = Bukkit.getPlayer(contrib.playerUuid());
+            if (assistant == null || !assistant.isOnline()) continue;
+            String aWeaponKey = WalhallaAPI.get().getWeaponPath()
+                .getWeaponKey(assistant.getInventory().getItemInMainHand());
+            Branch aBranch = weaponKeyToBranch(aWeaponKey);
+            IntegrationBus.fireMobKill(assistant, dead, aWeaponKey, aBranch,
+                BASE_MOB_KILL_XP / 2, BASE_MOB_KILL_WCOIN / 2);
         }
     }
 

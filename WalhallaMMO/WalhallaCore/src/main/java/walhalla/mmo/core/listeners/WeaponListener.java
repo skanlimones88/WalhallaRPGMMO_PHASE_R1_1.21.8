@@ -1,7 +1,6 @@
 package walhalla.mmo.core.listeners;
 
 import net.kyori.adventure.text.Component;
-import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -35,7 +34,8 @@ public class WeaponListener implements Listener {
         weaponPathManager.grantAffinity(player, weaponKey, AFFINITY_PER_HIT);
         int tierAfter = weaponPathManager.getAffinityTier(profile, weaponKey);
 
-        // Tier-up celebration
+        // Tier-up: visual (title/sound/firework) is handled by WeaponPathManager.fireTierUpEffect().
+        // Here we only add the skill-unlock chat hint and quest progress.
         if (tierAfter > tierBefore) {
             String skillUnlocked = switch (tierAfter) {
                 case 1 -> "¡Skill 2 desbloqueada! [F]";
@@ -44,14 +44,8 @@ public class WeaponListener implements Listener {
                 case 4 -> "¡Tier máximo! Pasiva activa";
                 default -> "¡Tier " + tierAfter + "!";
             };
-            player.sendTitle(
-                "§6§l⚔ Tier " + tierAfter,
-                "§e" + weaponKey + " §7— " + skillUnlocked,
-                10, 60, 10);
-            player.getWorld().playSound(player.getLocation(),
-                Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.0f);
             player.sendMessage("§6[Walhalla] §e" + weaponKey
-                + " §7→ §6Tier " + tierAfter + " §7(" + skillUnlocked + ")");
+                + " §7→ §6Tier " + tierAfter + " §7— " + skillUnlocked);
 
             IntegrationBus.fireQuestProgress(
                 player.getUniqueId(),

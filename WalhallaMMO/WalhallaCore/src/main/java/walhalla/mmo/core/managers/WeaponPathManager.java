@@ -16,6 +16,10 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import java.util.EnumSet;
 import java.util.Set;
 
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+
 public class WeaponPathManager {
 
     private static final Set<Material> SWORD_MATERIALS = EnumSet.of(
@@ -29,10 +33,11 @@ public class WeaponPathManager {
     private static final Set<Material> BOW_MATERIALS = EnumSet.of(
         Material.BOW, Material.CROSSBOW
     );
-    private static final Set<Material> STAFF_MATERIALS = EnumSet.of(
-        // Staves are represented as sticks by default; other modules can override
-        Material.STICK, Material.BLAZE_ROD
-    );
+    /** Shared PDC key written by WalhallaWeapons — allows cross-module weapon detection. */
+    private static final NamespacedKey WEAPON_KEY_PDC = new NamespacedKey("walhalla", "weapon_key");
+
+    /** Custom staves are detected via PDC; vanilla STICK/BLAZE_ROD must not grant STAFF affinity. */
+    private static final Set<Material> STAFF_MATERIALS = EnumSet.noneOf(Material.class);
     private static final Set<Material> HAMMER_MATERIALS = EnumSet.of(
         // Hammers represented as maces/heavy items; using MACE if available
         Material.MACE
@@ -50,6 +55,15 @@ public class WeaponPathManager {
      */
     public String getWeaponKey(ItemStack item) {
         if (item == null || item.getType().isAir()) return null;
+        // PDC override: custom weapons (from WalhallaWeapons) store their weapon key directly.
+        // This takes priority over material detection to prevent vanilla items from matching.
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            String pdcKey = meta.getPersistentDataContainer()
+                .get(WEAPON_KEY_PDC, PersistentDataType.STRING);
+            if (pdcKey != null) return pdcKey;
+        }
+        // Vanilla material fallback for players without custom weapons
         Material mat = item.getType();
         if (SWORD_MATERIALS.contains(mat)) return "SWORD";
         if (AXE_MATERIALS.contains(mat)) return "AXE";

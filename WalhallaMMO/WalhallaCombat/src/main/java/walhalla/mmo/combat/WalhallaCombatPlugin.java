@@ -3,6 +3,7 @@ package walhalla.mmo.combat;
 import org.bukkit.NamespacedKey;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.combat.ComboTracker;
+import walhalla.mmo.combat.tracking.MobContributionTracker;
 import walhalla.mmo.combat.commands.CombatCommand;
 import walhalla.mmo.combat.damage.DamageCalculator;
 import walhalla.mmo.combat.damage.WeaponDamageProfile;
@@ -48,10 +49,13 @@ public class WalhallaCombatPlugin extends JavaPlugin {
         statusEffectManager.setCombatService(combatService);
         statusEffectManager.startTicker();
 
+        // Contribution tracker: 30-second TTL so state doesn't leak for long fights
+        MobContributionTracker contributionTracker = new MobContributionTracker(30_000L);
+
         // Listeners
         getServer().getPluginManager().registerEvents(
             new DamageListener(calculator, weaponProfile, statusEffectManager,
-                comboTracker, floatingNumbers, hitstop, combatService),
+                comboTracker, floatingNumbers, hitstop, combatService, contributionTracker),
             this
         );
 

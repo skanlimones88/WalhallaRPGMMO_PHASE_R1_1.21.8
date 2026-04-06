@@ -233,7 +233,7 @@ public class SpellListener implements Listener {
             case "fuego_inferno" -> {
                 double radius = 8 * amp;
                 for (var e : p.getNearbyEntities(radius, 4, radius)) {
-                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
                         le.setFireTicks(fireTicks);
                         dealSpellDamage(p, le, 6.0 * amp);
                     }
@@ -257,14 +257,14 @@ public class SpellListener implements Listener {
                 arrow.setDamage(6 * amp);
             }
             case "hielo_ventisca" -> p.getNearbyEntities(6 * amp, 3, 6 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
                     dealSpellDamage(p, le, 4.0 * amp);
                     le.addPotionEffect(new org.bukkit.potion.PotionEffect(
                         org.bukkit.potion.PotionEffectType.SLOWNESS, slowDur, 1));
                 }
             });
             case "hielo_tormenta" -> p.getNearbyEntities(5 * amp, 3, 5 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
                     dealSpellDamage(p, le, 5.0 * amp);
                     le.addPotionEffect(new org.bukkit.potion.PotionEffect(
                         org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 3));
@@ -272,7 +272,7 @@ public class SpellListener implements Listener {
                 }
             });
             case "hielo_glaciar" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
                     dealSpellDamage(p, le, 7.0 * amp);
                     le.setFreezeTicks((int)(100 * amp));
                     le.addPotionEffect(new org.bukkit.potion.PotionEffect(
@@ -296,14 +296,14 @@ public class SpellListener implements Listener {
                 return true;
             }
             case "rayo_sobrecarga" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
-                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
                 .limit(3)
                 .forEach(e -> {
                     p.getWorld().strikeLightningEffect(e.getLocation());
                     dealSpellDamage(p, (LivingEntity) e, 6.0 * amp);
                 });
             case "rayo_tormenta" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
-                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
                 .limit((int)(5 * amp))
                 .forEach(e -> {
                     p.getWorld().strikeLightningEffect(e.getLocation());
@@ -311,7 +311,7 @@ public class SpellListener implements Listener {
                 });
             case "rayo_supernova" -> {
                 p.getNearbyEntities(8 * amp, 5, 8 * amp).stream()
-                    .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p)
+                    .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
                     .forEach(e -> {
                         p.getWorld().strikeLightningEffect(e.getLocation());
                         dealSpellDamage(p, (LivingEntity) e, 10.0 * amp);
@@ -360,7 +360,7 @@ public class SpellListener implements Listener {
                 p.addPotionEffect(new org.bukkit.potion.PotionEffect(
                     org.bukkit.potion.PotionEffectType.HASTE, (int)(100 * amp), amp >= 1.1 ? 2 : 1));
                 p.getNearbyEntities(5 * amp, 3, 5 * amp).forEach(e -> {
-                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p) {
+                    if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
                         dealSpellDamage(p, le, 4.0 * amp);
                         le.addPotionEffect(new org.bukkit.potion.PotionEffect(
                             org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(100 * amp), 1));
@@ -375,6 +375,17 @@ public class SpellListener implements Listener {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /**
+     * Returns true if target is a player on the same scoreboard team as the caster.
+     * Used to prevent AoE spells from hitting party/guild allies.
+     */
+    private boolean isAlly(Player caster, org.bukkit.entity.Entity target) {
+        if (!(target instanceof Player targetPlayer)) return false;
+        org.bukkit.scoreboard.Team casterTeam = caster.getScoreboard().getPlayerTeam(caster);
+        if (casterTeam == null) return false;
+        return casterTeam.equals(caster.getScoreboard().getPlayerTeam(targetPlayer));
+    }
 
     private LivingEntity getPrimaryTarget(Player caster, double maxDistance) {
         int range = Math.max(1, (int) Math.ceil(maxDistance));

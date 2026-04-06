@@ -109,7 +109,7 @@ public class BossManager {
             var speedAttr = boss.entity.getAttribute(org.bukkit.attribute.Attribute.MOVEMENT_SPEED);
             if (speedAttr != null) {
                 double newSpeed = speedAttr.getBaseValue() * (1 + phase.speedMult());
-                speedAttr.setBaseValue(Math.min(newSpeed, 1.0));
+                speedAttr.setBaseValue(Math.min(newSpeed, 2.0)); // 2.0 ≈ 10× default mob speed
             }
         }
 
