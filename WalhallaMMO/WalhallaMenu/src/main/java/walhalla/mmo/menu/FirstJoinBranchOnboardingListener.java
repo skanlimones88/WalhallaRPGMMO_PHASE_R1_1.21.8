@@ -12,6 +12,9 @@ import walhalla.mmo.core.api.events.PlayerFirstJoinEvent;
 import walhalla.mmo.core.api.player.PlayerProfile;
 
 import java.io.File;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles first-join onboarding prompt and handoff timing.
@@ -19,6 +22,7 @@ import java.io.File;
 public class FirstJoinBranchOnboardingListener implements Listener {
 
     private final JavaPlugin plugin;
+    private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private boolean warnedMissingBetonPackage;
 
     public FirstJoinBranchOnboardingListener(JavaPlugin plugin) {
@@ -28,7 +32,9 @@ public class FirstJoinBranchOnboardingListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onFirstJoin(PlayerFirstJoinEvent event) {
         Player player = event.getPlayer();
+        if (!inFlight.add(player.getUniqueId())) return; // already scheduled
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            inFlight.remove(player.getUniqueId());
             if (!player.isOnline()) return;
             PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
             if (profile == null || profile.hasBranchesSelected()) {

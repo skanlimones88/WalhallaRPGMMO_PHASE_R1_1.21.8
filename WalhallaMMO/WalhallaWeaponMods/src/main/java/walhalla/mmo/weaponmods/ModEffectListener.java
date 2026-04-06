@@ -75,7 +75,8 @@ public class ModEffectListener implements Listener {
                 }
                 case "LIFESTEAL_PCT" -> {
                     double heal = e.getDamage() * mod.effectValue;
-                    attacker.heal(Math.min(heal, attacker.getMaxHealth() - attacker.getHealth()));
+                    double healable = Math.max(0, attacker.getMaxHealth() - attacker.getHealth());
+                    attacker.heal(Math.min(heal, healable));
                 }
                 case "IGNITE" -> {
                     if (mod.shouldProc(rng.nextDouble()))
