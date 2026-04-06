@@ -23,7 +23,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * /dungeon list|maps|mapinfo|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key
+ * /dungeon list|maps|mapinfo|instancestatus|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key
  */
 public class DungeonCommand implements CommandExecutor, TabCompleter {
 
@@ -75,6 +75,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "list" -> cmdList(p);
             case "maps" -> cmdMaps(p);
             case "mapinfo" -> cmdMapInfo(p, args);
+            case "instancestatus" -> cmdInstanceStatus(p);
             case "info" -> cmdInfo(p, args);
             case "start" -> cmdStart(p, args);
             case "tokens" -> cmdTokens(p, args);
@@ -137,6 +138,19 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         p.sendMessage("\u00A77Sections: \u00A7f" + blueprint.sections());
         p.sendMessage("\u00A77Boss Arena Radius: \u00A7f" + fmt(blueprint.bossArenaRadius()));
         p.sendMessage("\u00A77Schematic: \u00A7f" + blueprint.schematicPath());
+    }
+
+    private void cmdInstanceStatus(Player p) {
+        if (!p.hasPermission("walhalla.admin")) {
+            p.sendMessage("\u00A7cNo permission.");
+            return;
+        }
+        DungeonInstanceManager manager = plugin.getInstanceManager();
+        if (manager == null) {
+            p.sendMessage("\u00A7cInstance engine not available.");
+            return;
+        }
+        p.sendMessage("\u00A76Instance engine: \u00A7f" + manager.debugStatus());
     }
 
     private void cmdInfo(Player p, String[] args) {
@@ -489,6 +503,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         p.sendMessage("\u00A7e/dungeon list \u00A77- list dungeons");
         p.sendMessage("\u00A7e/dungeon maps \u00A77- list map blueprints");
         p.sendMessage("\u00A7e/dungeon mapinfo <blueprint_id> \u00A77- show map blueprint details");
+        p.sendMessage("\u00A7e/dungeon instancestatus \u00A77- show visual instance engine status");
         p.sendMessage("\u00A7e/dungeon info <id> \u00A77- show dungeon details");
         p.sendMessage("\u00A7e/dungeon start <id> \u00A77- start with current party");
         p.sendMessage("\u00A7e/dungeon continue \u00A77- tower leader continues next floor");
@@ -551,7 +566,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "maps", "mapinfo", "info", "start", "tokens", "continue", "exit",
+            return List.of("list", "maps", "mapinfo", "instancestatus", "info", "start", "tokens", "continue", "exit",
                 "complete", "key", "buykey", "sellkeys", "setportal", "settier", "setplayers", "setmap");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("mapinfo")) {

@@ -23,12 +23,21 @@ Esta capa desacopla la configuracion de gameplay de la libreria de mapas `.schem
   - `/dungeon maps`
   - `/dungeon mapinfo <blueprint_id>`
   - `/dungeon setmap <dungeon_id> <blueprint_id>`
+  - `/dungeon instancestatus`
+
+- `DungeonInstanceManager`
+  - crea/usa mundo de instancias visuales (`instances.world`)
+  - reserva slots aislados por sesion
+  - pega blueprint `.schem` al iniciar run
+  - en torre, cambia el piso visual al avanzar ronda
+  - limpia slot al cerrar sesion
 
 ## Flujo admin recomendado
 1. `/dungeon maps`
 2. `/dungeon setmap <dungeon_id> <blueprint_id>`
 3. `/dungeon info <dungeon_id>` para confirmar blueprint activo
+4. `/dungeon instancestatus` para validar motor visual activo
 
 ## Nota de alcance
-Esta fase prepara la base de blueprints y versionado de mapas.
-La orquestacion avanzada de instancias (clonado de mundos, limpieza post-run, pipeline visual por tipo 1/2/3/4) se monta encima de esta capa en fases siguientes.
+Esta fase ya incluye el motor visual basico por slots (aislamiento por sesion + pegado + limpieza).
+Pendiente para fase siguiente: variantes de layout por tipo 1/2 con objetivos por seccion y pipeline de efectos visuales MMO.

@@ -14,6 +14,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     private DungeonDatabase db;
     private DungeonManager dungeonManager;
     private DungeonBlueprintManager blueprintManager;
+    private DungeonInstanceManager instanceManager;
     private TokenManager tokenManager;
     private KeyDropManager keyDropManager;
     private DungeonPortalManager portalManager;
@@ -37,6 +38,8 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         tokenManager = new TokenManager(db, this);
         blueprintManager = new DungeonBlueprintManager(this);
         blueprintManager.load();
+        instanceManager = new DungeonInstanceManager(this, blueprintManager);
+        instanceManager.reload();
 
         PartyManager partyManager = null;
         var partyPlugin = getServer().getPluginManager().getPlugin("WalhallaParty");
@@ -45,7 +48,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
             getLogger().info("WalhallaParty detected; dungeons use party roster.");
         }
 
-        dungeonManager = new DungeonManager(this, tokenManager, blueprintManager, partyManager);
+        dungeonManager = new DungeonManager(this, tokenManager, blueprintManager, instanceManager, partyManager);
         dungeonManager.loadDefinitions(getConfig());
         keyDropManager = new KeyDropManager(dungeonManager);
         portalManager = new DungeonPortalManager(this, dungeonManager);
@@ -77,6 +80,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
             portalManager.shutdown();
             portalManager = null;
         }
+        instanceManager = null;
         if (db != null) db.close();
         getLogger().info("WalhallaDungeons disabled.");
     }
@@ -84,6 +88,9 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     public void reloadDungeonRuntime() {
         reloadConfig();
         blueprintManager.reload();
+        if (instanceManager != null) {
+            instanceManager.reload();
+        }
         dungeonManager.loadDefinitions(getConfig());
         portalManager.bootstrapPermanentPortals();
     }
@@ -98,5 +105,9 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
     public DungeonBlueprintManager getBlueprintManager() {
         return blueprintManager;
+    }
+
+    public DungeonInstanceManager getInstanceManager() {
+        return instanceManager;
     }
 }

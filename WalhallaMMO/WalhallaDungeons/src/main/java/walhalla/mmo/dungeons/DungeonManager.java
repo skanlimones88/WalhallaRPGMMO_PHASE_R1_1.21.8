@@ -47,6 +47,7 @@ public class DungeonManager {
     private final JavaPlugin plugin;
     private final TokenManager tokenManager;
     private final DungeonBlueprintManager blueprintManager;
+    private final DungeonInstanceManager instanceManager;
     private final walhalla.mmo.party.PartyManager partyManager;
 
     private static final record DefaultEntry(double x, double y, double z, float yaw, float pitch) {}
@@ -56,11 +57,13 @@ public class DungeonManager {
         JavaPlugin plugin,
         TokenManager tokenManager,
         DungeonBlueprintManager blueprintManager,
+        DungeonInstanceManager instanceManager,
         walhalla.mmo.party.PartyManager partyManager
     ) {
         this.plugin = plugin;
         this.tokenManager = tokenManager;
         this.blueprintManager = blueprintManager;
+        this.instanceManager = instanceManager;
         this.partyManager = partyManager;
     }
 
@@ -309,10 +312,17 @@ public class DungeonManager {
         DungeonSession session = new DungeonSession(def, initiator.getUniqueId(), entry, uuids);
         for (Player member : party) session.setReturnLocation(member.getUniqueId(), member.getLocation());
 
+        if (instanceManager != null) {
+            Location instanceEntry = instanceManager.prepareSessionArena(session);
+            if (instanceEntry != null && instanceEntry.getWorld() != null) {
+                session.setSessionAnchor(instanceEntry);
+            }
+        }
+
         activeSessions.put(session.getSessionId(), session);
         uuids.forEach(uuid -> playerSession.put(uuid, session.getSessionId()));
-        teleportPartyToDungeon(session, world, party);
-        spawnEncounterWave(session, world, party);
+        teleportPartyToDungeon(session, party);
+        spawnEncounterWave(session, party);
         return StartResult.OK;
     }
 
@@ -409,8 +419,7 @@ public class DungeonManager {
             } else {
                 session.nextWave();
             }
-            World world = Bukkit.getWorld(session.getDef().getWorldName());
-            if (world != null) spawnEncounterWave(session, world, onlinePlayers(session.getPlayers()));
+            spawnEncounterWave(session, onlinePlayers(session.getPlayers()));
             return;
         }
 
@@ -437,8 +446,10 @@ public class DungeonManager {
         }
         session.nextWave();
         notifySession(session, "§bTower continues -> Floor " + session.getCurrentWave() + "/" + session.getDef().getWaveCount());
-        World world = Bukkit.getWorld(session.getDef().getWorldName());
-        if (world != null) spawnEncounterWave(session, world, onlinePlayers(session.getPlayers()));
+        if (instanceManager != null) {
+            instanceManager.advanceTowerFloor(session);
+        }
+        spawnEncounterWave(session, onlinePlayers(session.getPlayers()));
         return true;
     }
 
@@ -523,10 +534,14 @@ public class DungeonManager {
             session.removeEncounterMob(mobId);
         }
         session.getPlayers().forEach(playerSession::remove);
+        if (instanceManager != null) {
+            instanceManager.releaseSession(sessionId);
+        }
     }
 
-    private void teleportPartyToDungeon(DungeonSession session, World world, List<Player> party) {
-        Location entry = resolveEntryLocation(session.getDef(), world);
+    private void teleportPartyToDungeon(DungeonSession session, List<Player> party) {
+        Location entry = session.getSessionAnchor();
+        if (entry == null || entry.getWorld() == null) return;
         if (!entry.getChunk().isLoaded()) entry.getChunk().load();
         for (int i = 0; i < party.size(); i++) {
             Player member = party.get(i);
@@ -536,7 +551,7 @@ public class DungeonManager {
         }
     }
 
-    private void spawnEncounterWave(DungeonSession session, World world, List<Player> party) {
+    private void spawnEncounterWave(DungeonSession session, List<Player> party) {
         List<DungeonMobSpawn> encounter = session.getDef().getEncounterMobs();
         if (encounter.isEmpty()) {
             notifySession(session, "§cNo encounter configured.");
@@ -544,7 +559,15 @@ public class DungeonManager {
         }
         int wave = Math.max(1, session.getCurrentWave());
         double multiplier = 1.0 + (wave - 1) * session.getDef().getWaveScalingPercent();
-        Location center = resolveEntryLocation(session.getDef(), world);
+        Location center = session.getSessionAnchor();
+        if (center == null || center.getWorld() == null) {
+            World fallbackWorld = Bukkit.getWorld(session.getDef().getWorldName());
+            if (fallbackWorld == null) return;
+            center = resolveEntryLocation(session.getDef(), fallbackWorld);
+            session.setSessionAnchor(center);
+        }
+        World world = center.getWorld();
+        if (world == null) return;
         int stage = session.getDef().getMode() == DungeonMode.ADMIN_CAVE
             ? Math.min(session.getCurrentSection(), session.getDef().getSectionCount())
             : wave;
@@ -575,9 +598,15 @@ public class DungeonManager {
     }
 
     private void spawnFinalBoss(DungeonSession session) {
-        World world = Bukkit.getWorld(session.getDef().getWorldName());
+        Location center = session.getSessionAnchor();
+        if (center == null || center.getWorld() == null) {
+            World fallbackWorld = Bukkit.getWorld(session.getDef().getWorldName());
+            if (fallbackWorld == null) return;
+            center = resolveEntryLocation(session.getDef(), fallbackWorld);
+            session.setSessionAnchor(center);
+        }
+        World world = center.getWorld();
         if (world == null) return;
-        Location center = resolveEntryLocation(session.getDef(), world);
         int spawned = 0;
         int floor = Math.max(1, session.getCurrentWave());
         int bossPhase = session.getDef().getMode() == DungeonMode.ADMIN_CAVE ? Math.max(1, session.getBossPhase()) : 1;

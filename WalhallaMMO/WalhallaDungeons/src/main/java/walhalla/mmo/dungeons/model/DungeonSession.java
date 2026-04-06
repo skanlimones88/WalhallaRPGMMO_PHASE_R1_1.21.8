@@ -20,7 +20,7 @@ public class DungeonSession {
     private final Map<UUID, Integer> pendingTokens = new HashMap<>();
     private final Map<UUID, List<ItemStack>> pendingItems = new HashMap<>();
     private final long startedAt = System.currentTimeMillis();
-    private final Location sessionAnchor;
+    private Location sessionAnchor;
     private int currentWave = 1;
     private int currentSection = 1;
     private int bossPhase = 1;
@@ -57,6 +57,7 @@ public class DungeonSession {
     public void resetBossPhase()        { bossPhase = 1; }
     public void setWaitingTowerDecision(boolean waiting) { waitingTowerDecision = waiting; }
     public void addPlayer(UUID uuid)    { players.add(uuid); }
+    public void setSessionAnchor(Location anchor) { this.sessionAnchor = anchor == null ? null : anchor.clone(); }
     public void removePlayer(UUID uuid) {
         players.remove(uuid);
         returnLocations.remove(uuid);

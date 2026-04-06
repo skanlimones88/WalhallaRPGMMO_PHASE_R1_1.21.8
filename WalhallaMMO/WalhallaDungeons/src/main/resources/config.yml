@@ -13,6 +13,26 @@ world-rifts:
   min-distance: 20
   max-distance: 50
 
+instances:
+  enabled: true
+  world: world
+  base-x: 7000
+  base-y: 72
+  base-z: 7000
+  slot-size: 160
+  slots-per-row: 8
+  max-slots: 32
+  floor-min-offset: 8
+  floor-max-offset: 80
+  clear-on-close: true
+  paste-ignore-air: false
+  tower-floor-blueprints:
+    1: v3_tower_floor_01
+    2: v3_tower_floor_02
+    3: v3_tower_floor_03
+    4: v3_tower_floor_04
+    5: v3_tower_floor_05
+
 admin-cave-map-presets:
   crypt_frost:
     biome: snow
@@ -312,6 +332,13 @@ dungeons:
       boss:
         type: PIGLIN_BRUTE
         count: 1
+    layout:
+      blueprint: v3_tower_floor_01
+      map-preset: v3_tower_floor_01
+      biome: city
+      sections: 5
+      indestructible: true
+      boss-arena-radius: 16
     entry:
       x: 100.5
       y: 70.0
@@ -345,6 +372,7 @@ dungeons:
         count: 1
         phases: 3
     layout:
+      blueprint: crypt_frost
       map-preset: crypt_frost
       biome: snow
       sections: 4
@@ -383,6 +411,7 @@ dungeons:
         count: 1
         phases: 3
     layout:
+      blueprint: grotto_swamp
       map-preset: grotto_swamp
       biome: swamp
       sections: 4
@@ -421,6 +450,7 @@ dungeons:
         count: 1
         phases: 3
     layout:
+      blueprint: cavern_desert
       map-preset: cavern_desert
       biome: desert
       sections: 5
@@ -459,6 +489,7 @@ dungeons:
         count: 1
         phases: 3
     layout:
+      blueprint: forge_volcanic
       map-preset: forge_volcanic
       biome: volcanic
       sections: 5
@@ -497,6 +528,7 @@ dungeons:
         count: 1
         phases: 3
     layout:
+      blueprint: mines_crystal
       map-preset: mines_crystal
       biome: crystal
       sections: 5
@@ -535,6 +567,7 @@ dungeons:
         count: 1
         phases: 4
     layout:
+      blueprint: catacomb_shadow
       map-preset: catacomb_shadow
       biome: shadow
       sections: 6
@@ -573,6 +606,7 @@ dungeons:
         count: 1
         phases: 4
     layout:
+      blueprint: temple_jungle
       map-preset: temple_jungle
       biome: jungle
       sections: 6
@@ -611,6 +645,7 @@ dungeons:
         count: 1
         phases: 5
     layout:
+      blueprint: bastion_abyss
       map-preset: bastion_abyss
       biome: abyss
       sections: 6
