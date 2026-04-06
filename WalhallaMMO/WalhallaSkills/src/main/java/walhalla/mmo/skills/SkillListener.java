@@ -7,8 +7,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 
 /**
@@ -50,6 +52,27 @@ public class SkillListener implements Listener {
             engine.trigger(p, SkillSlot.SLOT_4, weaponKey);
         } else {
             engine.trigger(p, SkillSlot.SLOT_2, weaponKey);
+        }
+    }
+
+    // ── Cast interruption ─────────────────────────────────────────────────────
+
+    /** Interrupt cast when the caster takes damage. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDamageDuringCast(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player p)) return;
+        engine.interruptCast(p, "¡Interrumpido por daño!");
+    }
+
+    /** Interrupt cast when the caster moves (horizontal displacement > 0.1 blocks). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onMoveDuringCast(PlayerMoveEvent event) {
+        Player p = event.getPlayer();
+        if (!engine.isCasting(p.getUniqueId())) return;
+        var from = event.getFrom();
+        var to   = event.getTo();
+        if (Math.abs(to.getX() - from.getX()) > 0.1 || Math.abs(to.getZ() - from.getZ()) > 0.1) {
+            engine.interruptCast(p, "¡Interrumpido por movimiento!");
         }
     }
 
