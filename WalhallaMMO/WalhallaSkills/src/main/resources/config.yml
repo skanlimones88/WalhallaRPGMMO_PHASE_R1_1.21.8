@@ -21,6 +21,7 @@ progression:
   auto-save-interval: 300
   max-talent-points: 100
   level-cap: 50
+  subrama-respec-wcoin: 500
 
 ## Messaging
 messages:

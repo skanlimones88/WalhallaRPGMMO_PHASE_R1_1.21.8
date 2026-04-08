@@ -11,26 +11,28 @@ import walhalla.mmo.skills.api.SkillLevelUpEvent;
 /**
  * Manages per-skill XP and level progression.
  *
- * XP thresholds (cumulative from 0) for 10 levels — adapted from AuraSkills:
- *   Level 1  →      0 XP
- *   Level 2  →    100 XP
- *   Level 3  →    250 XP
- *   Level 4  →    500 XP
- *   Level 5  →    900 XP
- *   Level 6  →  1 400 XP
- *   Level 7  →  2 100 XP
- *   Level 8  →  3 000 XP
- *   Level 9  →  4 200 XP
- *   Level 10 →  6 000 XP  (max)
- *
- * ~40 min of active use per skill to max out (cooldowns prevent spam).
+ * XP thresholds (cumulative) are generated up to level 50.
+ * This keeps progression meaningful across the full mid/late game
+ * instead of exhausting the tree around level 15.
  */
 public class SkillXPManager {
 
-    public static final int   MAX_LEVEL   = 10;
+    public static final int   MAX_LEVEL   = 50;
     public static final int   XP_PER_CAST = 10;
 
-    static final int[] THRESHOLDS = {0, 100, 250, 500, 900, 1_400, 2_100, 3_000, 4_200, 6_000};
+    static final int[] THRESHOLDS = buildThresholds(MAX_LEVEL);
+
+    private static int[] buildThresholds(int maxLevel) {
+        int[] thresholds = new int[maxLevel];
+        thresholds[0] = 0;
+        int cumulative = 0;
+        for (int level = 2; level <= maxLevel; level++) {
+            int stepXp = 80 + (level * 35) + (level * level * 2);
+            cumulative += stepXp;
+            thresholds[level - 1] = cumulative;
+        }
+        return thresholds;
+    }
 
     // ── Core API ─────────────────────────────────────────────────────────────
 
@@ -57,6 +59,10 @@ public class SkillXPManager {
                     10, 40, 10
                 );
                 player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1.2f);
+                if (newLevel == 30 || newLevel == 40 || newLevel == 50) {
+                    player.sendMessage("§d[Skill Mastery] §f" + shortName + " alcanzó §eNivel " + newLevel
+                        + "§f. Se desbloqueó una mejora de maestría.");
+                }
             }
         }
     }

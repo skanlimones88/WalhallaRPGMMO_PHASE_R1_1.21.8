@@ -17,6 +17,7 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
     public void onEnable() {
         // Ensure data folder exists
         getDataFolder().mkdirs();
+        saveDefaultConfig();
         File dbFile = new File(getDataFolder(), "guilds.db");
 
         try {
@@ -28,7 +29,7 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
         }
 
         guildManager = new GuildManager(db);
-        territoryManager = new TerritoryManager(db, guildManager);
+        territoryManager = new TerritoryManager(db, guildManager, this, getConfig());
 
         GuildCommand guildCommand = new GuildCommand(guildManager, territoryManager, this);
         getCommand("guild").setExecutor(guildCommand);
@@ -44,6 +45,7 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (territoryManager != null) territoryManager.shutdown();
         if (db != null) db.close();
         getLogger().info("WalhallaGuilds disabled.");
     }

@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
+import walhalla.mmo.guilds.WalhallaGuildsPlugin;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
@@ -28,6 +29,7 @@ public class MarketManager {
     private final long listingFeeFixedWcoin;
     private final double saleTaxPercent;
     private final Object dbLock = new Object();
+    private final WalhallaGuildsPlugin guildsPlugin;
 
     private static final int PAGE_SIZE = 10;
 
@@ -40,6 +42,8 @@ public class MarketManager {
         this.listingDurationMs = durationMinutes * 60_000L;
         this.listingFeeFixedWcoin = config.getLong("market.fees.listing_fee_wcoin_fixed", 0L);
         this.saleTaxPercent = config.getDouble("market.fees.sale_tax_percent_wcoin", 0.0);
+        Plugin guildPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaGuilds");
+        this.guildsPlugin = guildPlugin instanceof WalhallaGuildsPlugin g && g.isEnabled() ? g : null;
     }
 
     public enum SellResult { SUCCESS, HAND_EMPTY, LIMIT_REACHED, INSUFFICIENT_FUNDS, DB_ERROR }
@@ -136,7 +140,8 @@ public class MarketManager {
 
                 buyer.getInventory().addItem(item);
 
-                long payout = Math.round(listing.getPriceWcoin() * (1.0 - saleTaxPercent / 100.0));
+                double effectiveSaleTax = resolveSellerSaleTaxPercent(listing.getSellerUuid());
+                long payout = Math.round(listing.getPriceWcoin() * (1.0 - effectiveSaleTax / 100.0));
                 Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
                 boolean storePending = true;
                 if (seller != null) {
@@ -347,5 +352,14 @@ public class MarketManager {
                 profile.depositWcoin(listingFeeFixedWcoin);
             }
         });
+    }
+
+    private double resolveSellerSaleTaxPercent(UUID sellerUuid) {
+        if (guildsPlugin == null) {
+            return saleTaxPercent;
+        }
+        int reductionBps = guildsPlugin.getTerritoryManager().getMarketTaxReductionBps(sellerUuid);
+        double reduced = saleTaxPercent - (reductionBps / 100.0D);
+        return Math.max(0.0D, reduced);
     }
 }

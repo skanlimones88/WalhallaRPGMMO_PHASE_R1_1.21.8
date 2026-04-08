@@ -9,6 +9,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.zones.api.Zone;
 import walhalla.mmo.zones.api.ZoneType;
 import walhalla.mmo.zones.api.events.ZoneChangeEvent;
@@ -31,6 +34,8 @@ public class ZoneManager {
 
     private final JavaPlugin plugin;
     private final Logger log;
+    private final int dangerousRecommendedLevel;
+    private final int blackRecommendedLevel;
 
     private final List<Zone> zones = new ArrayList<>();
     private Zone overworldDefaultZone;
@@ -46,6 +51,8 @@ public class ZoneManager {
     public ZoneManager(JavaPlugin plugin) {
         this.plugin = plugin;
         this.log = plugin.getLogger();
+        this.dangerousRecommendedLevel = Math.max(0, plugin.getConfig().getInt("recommended-entry.dangerous-min-level", 15));
+        this.blackRecommendedLevel = Math.max(0, plugin.getConfig().getInt("recommended-entry.black-min-level", 30));
     }
 
     public void loadZones() {
@@ -265,14 +272,36 @@ public class ZoneManager {
                 world.playSound(loc, Sound.ENTITY_WARDEN_NEARBY_CLOSEST, 0.8f, 0.8f);
                 world.spawnParticle(Particle.FLAME, loc.clone().add(0, 1, 0), 22, 0.4, 0.7, 0.4, 0.04f);
                 world.spawnParticle(Particle.LARGE_SMOKE, loc.clone().add(0, 1, 0), 8, 0.3, 0.5, 0.3);
+                maybeWarnRecommendedLevel(player, dangerousRecommendedLevel, "DANGEROUS");
             }
             case BLACK -> {
                 player.sendTitle("§4§l☠ " + zone.getName().toUpperCase(Locale.ROOT), "§8Zona Oscura — La ley no existe aquí", 4, 60, 20);
                 world.playSound(loc, Sound.ENTITY_WITHER_SPAWN, 0.9f, 0.6f);
                 world.spawnParticle(Particle.LARGE_SMOKE, loc.clone().add(0, 1.5, 0), 30, 0.5, 0.8, 0.5, 0.02f);
                 world.spawnParticle(Particle.SOUL, loc.clone().add(0, 1, 0), 10, 0.4, 0.6, 0.4, 0.05f);
+                maybeWarnRecommendedLevel(player, blackRecommendedLevel, "BLACK");
             }
         }
+    }
+
+    private void maybeWarnRecommendedLevel(Player player, int recommendedLevel, String zoneLabel) {
+        if (recommendedLevel <= 0) return;
+        int powerLevel = getCombatPowerLevel(player);
+        if (powerLevel >= recommendedLevel) return;
+        player.sendMessage("§e[Zona] §7Recomendado §fNv." + recommendedLevel
+            + " §7para §e" + zoneLabel + "§7. Tu nivel de combate actual: §f" + powerLevel + "§7.");
+    }
+
+    private int getCombatPowerLevel(Player player) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null) return 0;
+        int max = 0;
+        for (Branch branch : Branch.values()) {
+            if (!branch.isCombat()) continue;
+            if (!profile.hasBranch(branch)) continue;
+            max = Math.max(max, WalhallaAPI.get().getXP().getBranchLevel(profile, branch));
+        }
+        return max;
     }
 
     public Zone getZone(Location loc) {

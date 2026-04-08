@@ -29,3 +29,17 @@ integration:
     # Global hard cap for the composed kill multiplier across all layers
     # (zone multipliers + elite/streak/anti-farm modifiers).
     max-reward-multiplier: 3.0
+
+daily:
+  objectives-per-day: 3
+  reroll:
+    cost-wcoin: 10
+  rewards:
+    wcoin-min: 200
+    wcoin-max: 2000
+  streak:
+    bonus-per-day: 0.20
+    cap-multiplier: 5.0
+  weekly:
+    claimed-objectives-target: 5
+    reward-wcoin: 5000

@@ -6,7 +6,8 @@ import java.util.logging.Logger;
 
 /**
  * SQLite persistence for gloria (fame) and daily objectives.
- * Tables: gloria, daily_objectives
+ * Tables: gloria, daily_objectives, daily_objective_slots, daily_streak,
+ * daily_rerolls, weekly_daily_rewards
  */
 public class EventsDatabase {
 
@@ -40,6 +41,41 @@ public class EventsDatabase {
                     progress      INTEGER NOT NULL DEFAULT 0,
                     claimed       INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (uuid, date)
+                )""");
+
+            st.execute("""
+                CREATE TABLE IF NOT EXISTS daily_objective_slots (
+                    uuid           TEXT NOT NULL,
+                    date           TEXT NOT NULL,
+                    slot           INTEGER NOT NULL,
+                    objective_type TEXT NOT NULL,
+                    target         INTEGER NOT NULL DEFAULT 1,
+                    progress       INTEGER NOT NULL DEFAULT 0,
+                    claimed        INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (uuid, date, slot)
+                )""");
+
+            st.execute("""
+                CREATE TABLE IF NOT EXISTS daily_streak (
+                    uuid            TEXT PRIMARY KEY,
+                    last_claim_date TEXT,
+                    streak          INTEGER NOT NULL DEFAULT 0
+                )""");
+
+            st.execute("""
+                CREATE TABLE IF NOT EXISTS daily_rerolls (
+                    uuid  TEXT NOT NULL,
+                    date  TEXT NOT NULL,
+                    used  INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (uuid, date)
+                )""");
+
+            st.execute("""
+                CREATE TABLE IF NOT EXISTS weekly_daily_rewards (
+                    uuid     TEXT NOT NULL,
+                    week_key TEXT NOT NULL,
+                    claimed  INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (uuid, week_key)
                 )""");
         }
     }
@@ -125,8 +161,15 @@ public class EventsDatabase {
     // ── Daily Objectives ──────────────────────────────────────────────────────
 
     public record DailyRecord(String objectiveType, int target, int progress, boolean claimed) {}
+    public record DailySlotRecord(int slot, String objectiveType, int target, int progress, boolean claimed) {}
+    public record DailyStreakRecord(String lastClaimDate, int streak) {}
 
     public DailyRecord getDailyRecord(UUID uuid, String dateKey) {
+        List<DailySlotRecord> slots = getDailySlots(uuid, dateKey);
+        if (!slots.isEmpty()) {
+            DailySlotRecord first = slots.get(0);
+            return new DailyRecord(first.objectiveType(), first.target(), first.progress(), first.claimed());
+        }
         synchronized (dbLock) {
             try (PreparedStatement ps = connection.prepareStatement(
                     "SELECT * FROM daily_objectives WHERE uuid = ? AND date = ?")) {
@@ -149,21 +192,11 @@ public class EventsDatabase {
     }
 
     public void insertDailyRecord(UUID uuid, String dateKey, String type, int target) {
-        String sql = "INSERT OR IGNORE INTO daily_objectives (uuid, date, objective_type, target) VALUES (?,?,?,?)";
-        synchronized (dbLock) {
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setString(1, uuid.toString());
-                ps.setString(2, dateKey);
-                ps.setString(3, type);
-                ps.setInt(4, target);
-                ps.executeUpdate();
-            } catch (SQLException e) {
-                log.warning("EventsDB insertDailyRecord: " + e.getMessage());
-            }
-        }
+        insertDailySlot(uuid, dateKey, 1, type, target);
     }
 
     public void updateDailyProgress(UUID uuid, String dateKey, int progress) {
+        updateDailySlotProgress(uuid, dateKey, 1, progress);
         synchronized (dbLock) {
             try (PreparedStatement ps = connection.prepareStatement(
                     "UPDATE daily_objectives SET progress = ? WHERE uuid = ? AND date = ?")) {
@@ -178,6 +211,7 @@ public class EventsDatabase {
     }
 
     public void claimDaily(UUID uuid, String dateKey) {
+        claimDailySlot(uuid, dateKey, 1);
         synchronized (dbLock) {
             try (PreparedStatement ps = connection.prepareStatement(
                     "UPDATE daily_objectives SET claimed = 1 WHERE uuid = ? AND date = ?")) {
@@ -186,6 +220,201 @@ public class EventsDatabase {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 log.warning("EventsDB claimDaily: " + e.getMessage());
+            }
+        }
+    }
+
+    public List<DailySlotRecord> getDailySlots(UUID uuid, String dateKey) {
+        synchronized (dbLock) {
+            List<DailySlotRecord> slots = new ArrayList<>();
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT slot, objective_type, target, progress, claimed FROM daily_objective_slots " +
+                "WHERE uuid = ? AND date = ? ORDER BY slot ASC")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ResultSet rs = ps.executeQuery();
+                while (rs.next()) {
+                    slots.add(new DailySlotRecord(
+                        rs.getInt("slot"),
+                        rs.getString("objective_type"),
+                        rs.getInt("target"),
+                        rs.getInt("progress"),
+                        rs.getInt("claimed") == 1
+                    ));
+                }
+            } catch (SQLException e) {
+                log.warning("EventsDB getDailySlots: " + e.getMessage());
+            }
+            return slots;
+        }
+    }
+
+    public void insertDailySlot(UUID uuid, String dateKey, int slot, String type, int target) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT OR IGNORE INTO daily_objective_slots (uuid, date, slot, objective_type, target, progress, claimed) " +
+                "VALUES (?,?,?,?,?,0,0)")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ps.setInt(3, slot);
+                ps.setString(4, type);
+                ps.setInt(5, target);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB insertDailySlot: " + e.getMessage());
+            }
+        }
+    }
+
+    public void updateDailySlotProgress(UUID uuid, String dateKey, int slot, int progress) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE daily_objective_slots SET progress = ? WHERE uuid = ? AND date = ? AND slot = ?")) {
+                ps.setInt(1, progress);
+                ps.setString(2, uuid.toString());
+                ps.setString(3, dateKey);
+                ps.setInt(4, slot);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB updateDailySlotProgress: " + e.getMessage());
+            }
+        }
+    }
+
+    public void replaceDailySlot(UUID uuid, String dateKey, int slot, String type, int target) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO daily_objective_slots (uuid, date, slot, objective_type, target, progress, claimed) " +
+                "VALUES (?,?,?,?,?,0,0) " +
+                "ON CONFLICT(uuid, date, slot) DO UPDATE SET objective_type=excluded.objective_type, target=excluded.target, progress=0, claimed=0")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ps.setInt(3, slot);
+                ps.setString(4, type);
+                ps.setInt(5, target);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB replaceDailySlot: " + e.getMessage());
+            }
+        }
+    }
+
+    public void claimDailySlot(UUID uuid, String dateKey, int slot) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE daily_objective_slots SET claimed = 1 WHERE uuid = ? AND date = ? AND slot = ?")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ps.setInt(3, slot);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB claimDailySlot: " + e.getMessage());
+            }
+        }
+    }
+
+    public boolean hasUsedDailyReroll(UUID uuid, String dateKey) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT used FROM daily_rerolls WHERE uuid = ? AND date = ?")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ResultSet rs = ps.executeQuery();
+                return rs.next() && rs.getInt("used") == 1;
+            } catch (SQLException e) {
+                log.warning("EventsDB hasUsedDailyReroll: " + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    public void markDailyRerollUsed(UUID uuid, String dateKey) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO daily_rerolls (uuid, date, used) VALUES (?, ?, 1) " +
+                "ON CONFLICT(uuid, date) DO UPDATE SET used = 1")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dateKey);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB markDailyRerollUsed: " + e.getMessage());
+            }
+        }
+    }
+
+    public DailyStreakRecord getDailyStreak(UUID uuid) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT last_claim_date, streak FROM daily_streak WHERE uuid = ?")) {
+                ps.setString(1, uuid.toString());
+                ResultSet rs = ps.executeQuery();
+                if (rs.next()) {
+                    return new DailyStreakRecord(rs.getString("last_claim_date"), rs.getInt("streak"));
+                }
+            } catch (SQLException e) {
+                log.warning("EventsDB getDailyStreak: " + e.getMessage());
+            }
+            return new DailyStreakRecord(null, 0);
+        }
+    }
+
+    public void upsertDailyStreak(UUID uuid, String lastClaimDate, int streak) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO daily_streak (uuid, last_claim_date, streak) VALUES (?, ?, ?) " +
+                "ON CONFLICT(uuid) DO UPDATE SET last_claim_date = excluded.last_claim_date, streak = excluded.streak")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, lastClaimDate);
+                ps.setInt(3, streak);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB upsertDailyStreak: " + e.getMessage());
+            }
+        }
+    }
+
+    public int countClaimedSlotsInDateRange(UUID uuid, String startDateKey, String endDateKey) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) AS total FROM daily_objective_slots " +
+                "WHERE uuid = ? AND date >= ? AND date <= ? AND claimed = 1")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, startDateKey);
+                ps.setString(3, endDateKey);
+                ResultSet rs = ps.executeQuery();
+                return rs.next() ? rs.getInt("total") : 0;
+            } catch (SQLException e) {
+                log.warning("EventsDB countClaimedSlotsInDateRange: " + e.getMessage());
+                return 0;
+            }
+        }
+    }
+
+    public boolean isWeeklyDailyRewardClaimed(UUID uuid, String weekKey) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT claimed FROM weekly_daily_rewards WHERE uuid = ? AND week_key = ?")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, weekKey);
+                ResultSet rs = ps.executeQuery();
+                return rs.next() && rs.getInt("claimed") == 1;
+            } catch (SQLException e) {
+                log.warning("EventsDB isWeeklyDailyRewardClaimed: " + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    public void markWeeklyDailyRewardClaimed(UUID uuid, String weekKey) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO weekly_daily_rewards (uuid, week_key, claimed) VALUES (?, ?, 1) " +
+                "ON CONFLICT(uuid, week_key) DO UPDATE SET claimed = 1")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, weekKey);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB markWeeklyDailyRewardClaimed: " + e.getMessage());
             }
         }
     }

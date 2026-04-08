@@ -5,6 +5,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.commands.WalhallaCommand;
+import walhalla.mmo.core.commands.PrestigeCommand;
 import walhalla.mmo.core.integration.BetonQuestBridgeListener;
 import walhalla.mmo.core.integration.IntegrationMetrics;
 import walhalla.mmo.core.integration.IntegrationMetricsListener;
@@ -93,6 +94,9 @@ public class ValhallaCorePlugin extends JavaPlugin {
         WalhallaCommand walhallaCmd = new WalhallaCommand(this, playerDataManager, branchManager, integrationMetrics);
         getCommand("walhalla").setExecutor(walhallaCmd);
         getCommand("walhalla").setTabCompleter(walhallaCmd);
+        PrestigeCommand prestigeCmd = new PrestigeCommand(playerDataManager, xpManager);
+        getCommand("prestige").setExecutor(prestigeCmd);
+        getCommand("prestige").setTabCompleter(prestigeCmd);
 
         scheduleCitizensBootstrapIfNeeded();
 

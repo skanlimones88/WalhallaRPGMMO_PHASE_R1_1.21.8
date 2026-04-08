@@ -3,7 +3,7 @@ version: 1.5.0
 main: walhalla.mmo.zones.WalhallaZonesPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
-softdepend: [WorldGuard]
+softdepend: [WorldGuard, WalhallaGuilds]
 
 commands:
   whzones:

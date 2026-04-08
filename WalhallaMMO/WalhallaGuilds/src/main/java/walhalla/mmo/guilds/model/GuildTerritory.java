@@ -14,6 +14,12 @@ public class GuildTerritory {
     private int primeTimeHour;
     /** Prime Time duration in minutes (default 60). */
     private int primeTimeDurationMin;
+    /** Bonus XP multiplier for guild members in this territory (0.10 = +10%). */
+    private double xpBonus;
+    /** Bonus WCOIN multiplier for guild members in this territory (0.05 = +5%). */
+    private double wcoinBonus;
+    /** Flat reduction to market sale tax in basis points (100 = -1.00%). */
+    private int marketTaxReductionBps;
 
     private static final int DEFAULT_DURATION = 60;
 
@@ -23,6 +29,9 @@ public class GuildTerritory {
         this.ownerGuildId = -1;
         this.primeTimeHour = -1;
         this.primeTimeDurationMin = DEFAULT_DURATION;
+        this.xpBonus = 0.0;
+        this.wcoinBonus = 0.0;
+        this.marketTaxReductionBps = 0;
     }
 
     public boolean isClaimed() { return ownerGuildId >= 0; }
@@ -47,4 +56,19 @@ public class GuildTerritory {
     public int getPrimeTimeHour() { return primeTimeHour; }
     public void setPrimeTimeHour(int hour) { this.primeTimeHour = Math.max(-1, Math.min(23, hour)); }
     public int getPrimeTimeDurationMin() { return primeTimeDurationMin; }
+    public void setPrimeTimeDurationMin(int durationMin) {
+        this.primeTimeDurationMin = Math.max(30, Math.min(180, durationMin));
+    }
+    public double getXpBonus() { return xpBonus; }
+    public void setXpBonus(double xpBonus) {
+        this.xpBonus = Math.max(0.0, Math.min(1.0, xpBonus));
+    }
+    public double getWcoinBonus() { return wcoinBonus; }
+    public void setWcoinBonus(double wcoinBonus) {
+        this.wcoinBonus = Math.max(0.0, Math.min(1.0, wcoinBonus));
+    }
+    public int getMarketTaxReductionBps() { return marketTaxReductionBps; }
+    public void setMarketTaxReductionBps(int marketTaxReductionBps) {
+        this.marketTaxReductionBps = Math.max(0, Math.min(1000, marketTaxReductionBps));
+    }
 }

@@ -3,6 +3,7 @@ version: 1.5.0
 main: walhalla.mmo.guilds.WalhallaGuildsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
+softdepend: [WalhallaZones, WalhallaEvents]
 
 commands:
   guild:

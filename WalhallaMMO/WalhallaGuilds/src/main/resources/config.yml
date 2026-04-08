@@ -1,1 +1,21 @@
-# Config
+# WalhallaGuilds configuration
+
+conquest:
+  # Minimum online guild members physically inside the target territory zone.
+  min-members: 3
+  # Minimum uninterrupted presence in that territory before conquer is valid.
+  min-presence-ms: 300000
+  # Cooldown between successful conquests of the same territory.
+  cooldown-ms: 86400000
+  # Sink paid from guild bank when declaring conquest.
+  attack-cost-wcoin: 1000
+  # Reward on successful conquest.
+  gloria-bonus: 500
+  wcoin-bonus: 5000
+
+territory-bonuses:
+  # Passive ownership benefits.
+  xp-bonus: 0.10
+  wcoin-bonus: 0.05
+  # 100 = 1.00% tax reduction in WalhallaMarket.
+  market-tax-reduction-bps: 100

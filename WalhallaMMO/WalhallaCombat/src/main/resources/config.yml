@@ -5,11 +5,37 @@ xp:
   branchPerHit: 1
   affinityPerHit: 1
 
+rewards:
+  mob-kill:
+    base-branch-xp: 25
+    base-wcoin: 12
+
 multiplier:
   GUERRERO: 1.0
   TANQUE: 0.95
   CAZADOR: 0.95
   MAGO: 0.85
+
+role-balance:
+  tank:
+    incoming-damage-multiplier: 0.80
+    taunt-on-hit: true
+  mage:
+    magic-damage-bonus: 0.15
+    support-heal:
+      self-ratio: 0.08
+      ally-ratio: 0.04
+      radius: 6.0
+      max-allies: 3
+
+pvp-balance:
+  level-gap-protection:
+    threshold-levels: 15
+    max-reduction: 0.50
+  newbie-protection:
+    enabled: true
+    playtime-hours: 10
+    incoming-damage-multiplier: 0.50
 
 # Phase 9: qualitative cooldown/cost mappings for canon kit labels
 kitCooldownTicks:

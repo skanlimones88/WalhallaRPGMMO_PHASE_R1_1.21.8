@@ -4,8 +4,10 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -35,6 +37,8 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
 
 import java.util.Locale;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 
 import org.bukkit.Bukkit;
@@ -44,8 +48,6 @@ public class DamageListener implements Listener {
     private static final double CRIT_MULTIPLIER      = 1.75;
     private static final double IPS_STATUS_CHANCE     = 0.30;
     private static final double ELEMENT_STATUS_CHANCE = 0.25;
-    private static final long   BASE_MOB_KILL_XP      = 25L;
-    private static final long   BASE_MOB_KILL_WCOIN   = 2L;
 
     // PDC keys for entities whose kills are handled by other systems (no double-reward).
     private static final org.bukkit.NamespacedKey KEY_WORLD_BOSS =
@@ -61,12 +63,26 @@ public class DamageListener implements Listener {
     private final HitstopManager        hitstop;
     private final CombatService         combatService;
     private final MobContributionTracker contributionTracker;
+    private final long baseMobKillXpReward;
+    private final long baseMobKillWcoinReward;
+    private final boolean tankTauntEnabled;
+    private final double mageSupportSelfHealRatio;
+    private final double mageSupportAllyHealRatio;
+    private final double mageSupportRadius;
+    private final int mageSupportMaxAllies;
 
     public DamageListener(DamageCalculator calculator, WeaponDamageProfile weaponProfile,
                           StatusEffectManager statusManager,
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
                           HitstopManager hitstop, CombatService combatService,
-                          MobContributionTracker contributionTracker) {
+                          MobContributionTracker contributionTracker,
+                          long baseMobKillXpReward,
+                          long baseMobKillWcoinReward,
+                          boolean tankTauntEnabled,
+                          double mageSupportSelfHealRatio,
+                          double mageSupportAllyHealRatio,
+                          double mageSupportRadius,
+                          int mageSupportMaxAllies) {
         this.calculator          = calculator;
         this.weaponProfile       = weaponProfile;
         this.statusManager       = statusManager;
@@ -75,6 +91,13 @@ public class DamageListener implements Listener {
         this.hitstop             = hitstop;
         this.combatService       = combatService;
         this.contributionTracker = contributionTracker;
+        this.baseMobKillXpReward = Math.max(1L, baseMobKillXpReward);
+        this.baseMobKillWcoinReward = Math.max(0L, baseMobKillWcoinReward);
+        this.tankTauntEnabled = tankTauntEnabled;
+        this.mageSupportSelfHealRatio = Math.max(0.0D, mageSupportSelfHealRatio);
+        this.mageSupportAllyHealRatio = Math.max(0.0D, mageSupportAllyHealRatio);
+        this.mageSupportRadius = Math.max(1.0D, mageSupportRadius);
+        this.mageSupportMaxAllies = Math.max(0, mageSupportMaxAllies);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -148,6 +171,20 @@ public class DamageListener implements Listener {
         // ── Hit feedback ──────────────────────────────────────────────────────
         spawnHitEffects(victim, elements, damageType, isCrit);
         showCombatFeedback(attacker, displayDamage, isCrit, combo);
+
+        // Role utility hooks: tank taunt and mage support sustain.
+        if (tankTauntEnabled
+            && "HAMMER".equals(weaponKey)
+            && attackerProfile != null
+            && attackerProfile.hasBranch(Branch.TANQUE)
+            && victim instanceof Mob mob) {
+            mob.setTarget(attacker);
+        }
+        if ("STAFF".equals(weaponKey)
+            && attackerProfile != null
+            && attackerProfile.hasBranch(Branch.MAGO)) {
+            applyMageSupportHealing(attacker, displayDamage);
+        }
 
         // ── Floating damage number ─────────────────────────────────────────
         Location numberLoc = victim instanceof LivingEntity le
@@ -349,7 +386,7 @@ public class DamageListener implements Listener {
         Branch branch = weaponKeyToBranch(weaponKey);
 
         WalhallaMobKillEvent mobKill = IntegrationBus.fireMobKill(
-            killer, dead, weaponKey, branch, BASE_MOB_KILL_XP, BASE_MOB_KILL_WCOIN
+            killer, dead, weaponKey, branch, baseMobKillXpReward, baseMobKillWcoinReward
         );
         if (mobKill.isCancelled()) return;
 
@@ -385,7 +422,7 @@ public class DamageListener implements Listener {
                 .getWeaponKey(assistant.getInventory().getItemInMainHand());
             Branch aBranch = weaponKeyToBranch(aWeaponKey);
             IntegrationBus.fireMobKill(assistant, dead, aWeaponKey, aBranch,
-                BASE_MOB_KILL_XP / 2, BASE_MOB_KILL_WCOIN / 2);
+                Math.max(1L, baseMobKillXpReward / 2), Math.max(0L, baseMobKillWcoinReward / 2));
         }
     }
 
@@ -407,5 +444,33 @@ public class DamageListener implements Listener {
             case "STAFF" -> Branch.MAGO;
             default      -> null;
         };
+    }
+
+    private void applyMageSupportHealing(Player caster, double dealtDamage) {
+        if (dealtDamage <= 0.0D) return;
+        if (mageSupportSelfHealRatio > 0.0D) {
+            heal(caster, dealtDamage * mageSupportSelfHealRatio);
+        }
+        if (mageSupportAllyHealRatio <= 0.0D || mageSupportMaxAllies <= 0) return;
+
+        List<Player> allies = caster.getWorld().getNearbyEntities(caster.getLocation(), mageSupportRadius, mageSupportRadius, mageSupportRadius).stream()
+            .filter(entity -> entity instanceof Player)
+            .map(entity -> (Player) entity)
+            .filter(player -> !player.getUniqueId().equals(caster.getUniqueId()))
+            .sorted(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(caster.getLocation())))
+            .limit(mageSupportMaxAllies)
+            .toList();
+
+        double healAmount = dealtDamage * mageSupportAllyHealRatio;
+        for (Player ally : allies) {
+            heal(ally, healAmount);
+        }
+    }
+
+    private void heal(Player player, double amount) {
+        if (amount <= 0.0D) return;
+        var attr = player.getAttribute(Attribute.MAX_HEALTH);
+        double maxHealth = attr != null ? attr.getValue() : 20.0D;
+        player.setHealth(Math.min(maxHealth, player.getHealth() + amount));
     }
 }

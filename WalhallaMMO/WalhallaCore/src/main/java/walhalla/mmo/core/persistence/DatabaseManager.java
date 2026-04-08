@@ -87,7 +87,8 @@ public class DatabaseManager {
                     name TEXT NOT NULL,
                     wcoin INTEGER NOT NULL DEFAULT 0,
                     wcraft INTEGER NOT NULL DEFAULT 0,
-                    onboarding_complete INTEGER NOT NULL DEFAULT 0
+                    onboarding_complete INTEGER NOT NULL DEFAULT 0,
+                    prestige_level INTEGER NOT NULL DEFAULT 0
                 )
             """);
             stmt.execute("""
@@ -118,6 +119,7 @@ public class DatabaseManager {
             """);
         }
         ensureColumn(connection, "players", "onboarding_complete", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumn(connection, "players", "prestige_level", "INTEGER NOT NULL DEFAULT 0");
     }
 
     private void ensureColumn(Connection connection, String table, String column, String definition) throws SQLException {
@@ -136,13 +138,14 @@ public class DatabaseManager {
 
         try (Connection connection = getConnection()) {
             try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT wcoin, wcraft, onboarding_complete FROM players WHERE uuid = ?")) {
+                "SELECT wcoin, wcraft, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         profile.setWcoin(rs.getLong("wcoin"));
                         profile.setWcraft(rs.getLong("wcraft"));
                         profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
+                        profile.setPrestigeLevel(rs.getInt("prestige_level"));
                     } else {
                         insertPlayer(connection, uuid, name);
                         profile.setFirstJoin(true);
@@ -196,7 +199,7 @@ public class DatabaseManager {
 
     private void insertPlayer(Connection connection, UUID uuid, String name) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete) VALUES (?, ?, 0, 0, 0)")) {
+            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, 0, 0, 0, 0)")) {
             ps.setString(1, uuid.toString());
             ps.setString(2, name);
             ps.executeUpdate();
@@ -211,13 +214,14 @@ public class DatabaseManager {
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO players (uuid, name, wcoin, wcraft, onboarding_complete) VALUES (?, ?, ?, ?, ?) " +
-                    "ON CONFLICT(uuid) DO UPDATE SET name=excluded.name, wcoin=excluded.wcoin, wcraft=excluded.wcraft, onboarding_complete=excluded.onboarding_complete")) {
+                    "INSERT INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, ?, ?, ?, ?) " +
+                    "ON CONFLICT(uuid) DO UPDATE SET name=excluded.name, wcoin=excluded.wcoin, wcraft=excluded.wcraft, onboarding_complete=excluded.onboarding_complete, prestige_level=excluded.prestige_level")) {
                     ps.setString(1, uuid);
                     ps.setString(2, profile.getPlayerName());
                     ps.setLong(3, profile.getWcoin());
                     ps.setLong(4, profile.getWcraft());
                     ps.setInt(5, profile.isOnboardingComplete() ? 1 : 0);
+                    ps.setInt(6, profile.getPrestigeLevel());
                     ps.executeUpdate();
                 }
 

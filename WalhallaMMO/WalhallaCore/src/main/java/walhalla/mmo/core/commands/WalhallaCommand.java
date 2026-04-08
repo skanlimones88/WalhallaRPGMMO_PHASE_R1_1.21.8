@@ -84,6 +84,7 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
 
         sender.sendMessage("§6=== " + target.getName() + " ===");
         sender.sendMessage("§eWCOIN: §f" + profile.getWcoin() + "  §eWCRAFT: §f" + profile.getWcraft());
+        sender.sendMessage("§ePrestige: §f" + profile.getPrestigeLevel());
 
         if (profile.hasBranchesSelected()) {
             XPManager xp = WalhallaAPI.get().getXP();

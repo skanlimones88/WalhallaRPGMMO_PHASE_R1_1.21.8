@@ -18,6 +18,7 @@ import java.util.*;
  * /skills gui          — open SkillLevelGui
  * /skills info         — detailed skill list for current weapon
  * /skills subrama <name> — choose subrama (irreversible)
+ * /skills respec [weaponKey] — reset chosen subrama for WCOIN cost
  * /skills reset <player> <weaponKey> — [admin] reset subrama
  */
 public class SkillCommand implements CommandExecutor, TabCompleter {
@@ -40,6 +41,7 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
             case "gui"     -> SkillLevelGui.build(p, plugin).open(p);
             case "info"    -> showInfo(p);
             case "subrama" -> cmdSubrama(p, args);
+            case "respec"  -> cmdRespec(p, args);
             case "reset"   -> cmdReset(p, args);
             default        -> showSummary(p);
         }
@@ -136,6 +138,43 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
         p.sendMessage("§aSubrama reset for " + target.getName() + " / " + weaponKey + ".");
     }
 
+    private void cmdRespec(Player p, String[] args) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(p);
+        if (profile == null) { p.sendMessage("§cProfile not loaded."); return; }
+
+        String weaponKey;
+        if (args.length >= 2) {
+            weaponKey = args[1].toUpperCase(Locale.ROOT);
+        } else {
+            weaponKey = WalhallaAPI.get().getWeaponPath()
+                .getWeaponKey(p.getInventory().getItemInMainHand());
+        }
+        if (weaponKey == null || !SubramaManager.OPTIONS.containsKey(weaponKey)) {
+            p.sendMessage("§cNo valid weapon path selected. Hold a valid weapon or use /skills respec <weaponKey>.");
+            return;
+        }
+
+        String current = engine.getSubramaManager().getSubrama(p.getUniqueId(), weaponKey);
+        if (current == null) {
+            p.sendMessage("§7You have no chosen subrama for §e" + weaponKey + "§7.");
+            return;
+        }
+
+        long cost = Math.max(0L, plugin.getConfig().getLong("progression.subrama-respec-wcoin", 500L));
+        if (cost > 0 && !WalhallaAPI.get().getEconomy().withdrawWcoin(p, cost)) {
+            p.sendMessage("§cNeed §e" + cost + " WCOIN §cto respec.");
+            return;
+        }
+
+        engine.getSubramaManager().resetSubrama(p.getUniqueId(), weaponKey);
+        if ("STAFF".equals(weaponKey)) {
+            clearSpellPassive(p.getUniqueId());
+        }
+
+        p.sendMessage("§aSubrama for §e" + weaponKey + " §areset. Cost: §e" + cost + " WCOIN§a.");
+        p.sendMessage("§7Use §f/skills subrama <name> §7to pick a new path.");
+    }
+
     private String slotLabel(SkillSlot slot) {
         return switch (slot) {
             case SLOT_1 -> "[Q]";
@@ -147,11 +186,14 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 1) return List.of("gui","info","subrama","reset");
+        if (args.length == 1) return List.of("gui","info","subrama","respec","reset");
         if (args.length == 2 && args[0].equalsIgnoreCase("subrama") && sender instanceof Player p) {
             String wk = WalhallaAPI.get().getWeaponPath()
                 .getWeaponKey(p.getInventory().getItemInMainHand());
             if (wk != null) return Arrays.asList(SubramaManager.OPTIONS.getOrDefault(wk, new String[0]));
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("respec")) {
+            return new ArrayList<>(SubramaManager.OPTIONS.keySet());
         }
         return Collections.emptyList();
     }

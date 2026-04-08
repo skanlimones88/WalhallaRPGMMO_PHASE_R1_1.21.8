@@ -27,6 +27,7 @@ public class WalhallaCombatPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        saveDefaultConfig();
 
         // PDC key for weapon elements
         NamespacedKey elementsKey = new NamespacedKey(this, "walhalla_elements");
@@ -36,7 +37,7 @@ public class WalhallaCombatPlugin extends JavaPlugin {
 
         WeaponDamageProfile weaponProfile = new WeaponDamageProfile(elementsKey);
         DamageCalculator calculator = new DamageCalculator(
-            WalhallaAPI.get().getWeaponPath(), statusEffectManager
+            WalhallaAPI.get().getWeaponPath(), statusEffectManager, getConfig()
         );
 
         // Combo tracker (also self-registers as listener)
@@ -51,11 +52,20 @@ public class WalhallaCombatPlugin extends JavaPlugin {
 
         // Contribution tracker: 30-second TTL so state doesn't leak for long fights
         MobContributionTracker contributionTracker = new MobContributionTracker(30_000L);
+        long baseMobKillXpReward = getConfig().getLong("rewards.mob-kill.base-branch-xp", 25L);
+        long baseMobKillWcoinReward = getConfig().getLong("rewards.mob-kill.base-wcoin", 12L);
+        boolean tankTauntEnabled = getConfig().getBoolean("role-balance.tank.taunt-on-hit", true);
+        double mageSupportSelfRatio = getConfig().getDouble("role-balance.mage.support-heal.self-ratio", 0.08D);
+        double mageSupportAllyRatio = getConfig().getDouble("role-balance.mage.support-heal.ally-ratio", 0.04D);
+        double mageSupportRadius = getConfig().getDouble("role-balance.mage.support-heal.radius", 6.0D);
+        int mageSupportMaxAllies = getConfig().getInt("role-balance.mage.support-heal.max-allies", 3);
 
         // Listeners
         getServer().getPluginManager().registerEvents(
             new DamageListener(calculator, weaponProfile, statusEffectManager,
-                comboTracker, floatingNumbers, hitstop, combatService, contributionTracker),
+                comboTracker, floatingNumbers, hitstop, combatService, contributionTracker,
+                baseMobKillXpReward, baseMobKillWcoinReward,
+                tankTauntEnabled, mageSupportSelfRatio, mageSupportAllyRatio, mageSupportRadius, mageSupportMaxAllies),
             this
         );
 
