@@ -15,7 +15,7 @@ world-rifts:
 
 instances:
   enabled: true
-  world: world
+  world: walhalla_dungeons_instances
   base-x: 7000
   base-y: 72
   base-z: 7000
@@ -24,7 +24,11 @@ instances:
   max-slots: 32
   floor-min-offset: 8
   floor-max-offset: 80
-  clear-on-close: true
+  # Keep false to avoid watchdog spikes on large slot volumes.
+  clear-before-paste: false
+  # Only set true if you explicitly accept lag spikes during arena reset.
+  clear-before-paste-force: false
+  clear-on-close: false
   paste-ignore-air: false
   tower-floor-blueprints:
     1: v3_tower_floor_01

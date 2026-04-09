@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -270,7 +271,10 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
                     return true;
                 }
 
-                Location tp = guide.clone().add(0.5, 0.0, 0.5);
+                Location tp = ensureSafeStandLocation(guide.clone().add(0.5, 0.0, 0.5));
+                if (tp == null) {
+                    tp = fallbackGuideLocation(target);
+                }
                 target.teleport(tp);
                 target.setCompassTarget(guide);
                 target.sendTitle("§6§lWalhallaGuide", "§7Te llevé al guía y fijé la brújula", 10, 60, 10);
@@ -431,18 +435,28 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
     private Location resolveGuideLocation(Player player) {
         Location citizens = findGuideLocationFromCitizensFile(GUIDE_NAME);
         if (citizens != null) {
-            return citizens;
+            Location safe = ensureSafeStandLocation(citizens);
+            if (safe != null && !isLikelyPlaceholderGuideLocation(safe)) {
+                return safe;
+            }
         }
 
+        return fallbackGuideLocation(player);
+    }
+
+    private Location fallbackGuideLocation(Player player) {
         World configured = plugin.getServer().getWorld("world");
         if (configured != null) {
-            return configured.getSpawnLocation();
+            Location safe = ensureSafeStandLocation(configured.getSpawnLocation());
+            if (safe != null) return safe;
         }
         if (player != null && player.getWorld() != null) {
-            return player.getWorld().getSpawnLocation();
+            Location safe = ensureSafeStandLocation(player.getWorld().getSpawnLocation());
+            if (safe != null) return safe;
         }
         if (!plugin.getServer().getWorlds().isEmpty()) {
-            return plugin.getServer().getWorlds().get(0).getSpawnLocation();
+            Location safe = ensureSafeStandLocation(plugin.getServer().getWorlds().get(0).getSpawnLocation());
+            if (safe != null) return safe;
         }
         return null;
     }
@@ -464,7 +478,8 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
             if (!(locationObj instanceof Map<?, ?> loc)) continue;
 
             String worldName = toStringSafe(loc.get("world"));
-            if (worldName == null || worldName.isBlank()) worldName = "world";
+            boolean hasExplicitWorld = worldName != null && !worldName.isBlank();
+            if (!hasExplicitWorld) worldName = "world";
             World world = plugin.getServer().getWorld(worldName);
             if (world == null) {
                 world = plugin.getServer().getWorlds().isEmpty() ? null : plugin.getServer().getWorlds().get(0);
@@ -474,6 +489,9 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
             double x = toDouble(loc.get("x"), world.getSpawnLocation().getX());
             double y = toDouble(loc.get("y"), world.getSpawnLocation().getY());
             double z = toDouble(loc.get("z"), world.getSpawnLocation().getZ());
+            if (!hasExplicitWorld && isLikelyPlaceholderGuideLocation(x, y, z)) {
+                continue;
+            }
             float yaw = (float) toDouble(loc.get("yaw"), 0.0D);
             float pitch = (float) toDouble(loc.get("pitch"), 0.0D);
             return new Location(world, x, y, z, yaw, pitch);
@@ -493,6 +511,52 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
         } catch (NumberFormatException ignored) {
             return fallback;
         }
+    }
+
+    private static boolean isLikelyPlaceholderGuideLocation(Location location) {
+        if (location == null) return true;
+        return isLikelyPlaceholderGuideLocation(location.getX(), location.getY(), location.getZ());
+    }
+
+    private static boolean isLikelyPlaceholderGuideLocation(double x, double y, double z) {
+        return Math.abs(x) <= 1.0D && Math.abs(z) <= 1.0D && y <= 2.0D;
+    }
+
+    private Location ensureSafeStandLocation(Location raw) {
+        if (raw == null || raw.getWorld() == null) {
+            return null;
+        }
+        World world = raw.getWorld();
+        Location candidate = raw.clone();
+        int minY = world.getMinHeight() + 1;
+        if (candidate.getY() < minY) {
+            candidate.setY(minY);
+        }
+
+        if (isLikelyPlaceholderGuideLocation(candidate)) {
+            return null;
+        }
+
+        Block feet = world.getBlockAt(candidate);
+        Block head = world.getBlockAt(candidate.clone().add(0, 1, 0));
+        if (!isPassableForTeleport(feet) || !isPassableForTeleport(head)) {
+            int top = world.getHighestBlockYAt(candidate.getBlockX(), candidate.getBlockZ());
+            candidate.setY(Math.max(minY + 1, top + 1));
+            feet = world.getBlockAt(candidate);
+            head = world.getBlockAt(candidate.clone().add(0, 1, 0));
+        }
+
+        if (!isPassableForTeleport(feet) || !isPassableForTeleport(head)) {
+            return null;
+        }
+        return candidate;
+    }
+
+    private boolean isPassableForTeleport(Block block) {
+        if (block == null || block.isLiquid()) {
+            return false;
+        }
+        return block.getType().isAir() || block.isPassable();
     }
 
     private boolean cmdCitizensSetup(CommandSender sender, String[] args) {

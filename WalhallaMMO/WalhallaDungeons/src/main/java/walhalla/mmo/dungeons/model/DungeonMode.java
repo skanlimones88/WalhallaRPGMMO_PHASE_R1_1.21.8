@@ -26,6 +26,8 @@ public enum DungeonMode {
     }
 
     public boolean isPortalDriven() {
-        return this != KEY_INSTANCE;
+        // KEY_INSTANCE also needs visual portals + dedicated instanced arenas
+        // for the Albion-like flow used in Walhalla.
+        return true;
     }
 }

@@ -66,7 +66,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "start" -> cmdStartConsole(sender, args);
                 case "complete" -> cmdCompleteConsole(sender, args);
-                default -> sender.sendMessage("Console: /dungeon start <id> <player> | /dungeon complete <player>");
+                case "cleanup" -> {
+                    int sessionsClosed = dungeonManager.adminCleanupSessions();
+                    int mobsPurged = dungeonManager.adminPurgeTaggedDungeonMobs();
+                    sender.sendMessage("Dungeon cleanup completed. sessions=" + sessionsClosed + ", taggedMobs=" + mobsPurged);
+                }
+                default -> sender.sendMessage("Console: /dungeon start <id> <player> | /dungeon complete <player> | /dungeon cleanup");
             }
             return true;
         }
@@ -82,6 +87,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "continue" -> cmdContinue(p);
             case "exit" -> cmdExit(p);
             case "complete" -> cmdComplete(p);
+            case "cleanup" -> cmdCleanup(p);
             case "key" -> cmdKey(p, args);
             case "buykey" -> cmdBuyKey(p, args);
             case "sellkeys" -> cmdSellKeys(p);
@@ -214,6 +220,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                 p.sendMessage("\u00A7cParty too large for this dungeon. Max: " + max);
             }
             case NO_KEY -> p.sendMessage("\u00A7cMissing key for dungeon \u00A7e" + dungeonId + "\u00A7c.");
+            case INSTANCE_UNAVAILABLE -> p.sendMessage("\u00A7cInstance engine unavailable for this dungeon. No mobs were spawned.");
         }
     }
 
@@ -271,6 +278,16 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         dungeonManager.completeSession(session.getSessionId());
         p.sendMessage("\u00A7aSession completed and rewards processed.");
+    }
+
+    private void cmdCleanup(Player p) {
+        if (!p.hasPermission("walhalla.admin")) {
+            p.sendMessage("\u00A7cNo permission.");
+            return;
+        }
+        int sessionsClosed = dungeonManager.adminCleanupSessions();
+        int mobsPurged = dungeonManager.adminPurgeTaggedDungeonMobs();
+        p.sendMessage("\u00A7aDungeon cleanup completed. \u00A77sessions=" + sessionsClosed + ", taggedMobs=" + mobsPurged);
     }
 
     private void cmdKey(Player p, String[] args) {
@@ -378,6 +395,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set("dungeons." + dungeonId + ".entry.z", loc.getZ());
         plugin.getConfig().set("dungeons." + dungeonId + ".entry.yaw", loc.getYaw());
         plugin.getConfig().set("dungeons." + dungeonId + ".entry.pitch", loc.getPitch());
+        if (def.getMode() != DungeonMode.WORLD_RIFT) {
+            plugin.getConfig().set("dungeons." + dungeonId + ".portal.permanent", true);
+        }
         plugin.saveConfig();
         plugin.reloadDungeonRuntime();
         p.sendMessage("\u00A7aPortal/entry updated for \u00A7e" + dungeonId + " \u00A7aat your location.");
@@ -517,6 +537,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             p.sendMessage("\u00A7e/dungeon setplayers <id> <min> <max> \u00A77- change allowed party size");
             p.sendMessage("\u00A7e/dungeon setmap <id> <blueprint_id> \u00A77- assign dungeon map blueprint");
             p.sendMessage("\u00A7e/dungeon complete \u00A77- force complete current session");
+            p.sendMessage("\u00A7e/dungeon cleanup \u00A77- close all sessions + purge tagged mobs");
             p.sendMessage("\u00A7e/dungeon key give <tier> <id> [player] \u00A77- grant key");
         }
     }
@@ -541,6 +562,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case NOT_ENOUGH_PLAYERS -> sender.sendMessage("Party requirements not met.");
             case TOO_MANY_PLAYERS -> sender.sendMessage("Party is too large.");
             case NO_KEY -> sender.sendMessage("Unexpected key check failure.");
+            case INSTANCE_UNAVAILABLE -> sender.sendMessage("Instance engine unavailable; run aborted.");
         }
     }
 
@@ -567,7 +589,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
             return List.of("list", "maps", "mapinfo", "instancestatus", "info", "start", "tokens", "continue", "exit",
-                "complete", "key", "buykey", "sellkeys", "setportal", "settier", "setplayers", "setmap");
+                "complete", "cleanup", "key", "buykey", "sellkeys", "setportal", "settier", "setplayers", "setmap");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("mapinfo")) {
             return blueprintIds();

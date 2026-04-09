@@ -26,6 +26,7 @@ import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
@@ -45,6 +46,7 @@ public class ZoneEncounterDirector implements Listener {
 
     private final Map<UUID, ActiveEncounter> activeEncounters = new ConcurrentHashMap<>();
     private final Map<ZoneType, ZoneProfile> profiles = new EnumMap<>(ZoneType.class);
+    private final Set<String> excludedWorlds = ConcurrentHashMap.newKeySet();
 
     private BukkitTask tickTask;
     private boolean enabled;
@@ -85,6 +87,7 @@ public class ZoneEncounterDirector implements Listener {
         if (root == null) {
             enabled = false;
             profiles.clear();
+            excludedWorlds.clear();
             return;
         }
 
@@ -95,6 +98,13 @@ public class ZoneEncounterDirector implements Listener {
         encounterLifetimeMs = Math.max(30_000L, root.getLong("encounter-lifetime-seconds", 300L) * 1000L);
         announceSpawns = root.getBoolean("announce-spawns", true);
         showSpawnEffects = root.getBoolean("show-spawn-effects", true);
+        excludedWorlds.clear();
+        for (String worldName : root.getStringList("excluded-worlds")) {
+            String normalized = worldName == null ? "" : worldName.trim().toLowerCase(Locale.ROOT);
+            if (!normalized.isBlank()) {
+                excludedWorlds.add(normalized);
+            }
+        }
 
         profiles.clear();
         loadZoneProfile(root, ZoneType.CONTESTED);
@@ -150,6 +160,7 @@ public class ZoneEncounterDirector implements Listener {
 
     public int forceSpawn(Player anchor, ZoneType zoneType, int requestedCount) {
         if (anchor == null || !anchor.isOnline()) return 0;
+        if (isExcludedWorld(anchor.getWorld())) return 0;
         ZoneProfile profile = profiles.get(zoneType);
         if (profile == null || !profile.enabled()) return 0;
 
@@ -181,6 +192,7 @@ public class ZoneEncounterDirector implements Listener {
         for (Player player : plugin.getServer().getOnlinePlayers()) {
             if (spawnedThisTick >= maxSpawnsPerTick) break;
             if (!player.isOnline() || player.isDead()) continue;
+            if (isExcludedWorld(player.getWorld())) continue;
 
             ZoneType zoneType = zoneManager.getPlayerZone(player).getType();
             if (zoneType.isProtectedCityZone()) continue;
@@ -248,6 +260,15 @@ public class ZoneEncounterDirector implements Listener {
             return loc;
         }
         return null;
+    }
+
+    private boolean isExcludedWorld(World world) {
+        if (world == null) return true;
+        String worldName = world.getName().toLowerCase(Locale.ROOT);
+        if (worldName.startsWith("walhalla_dungeons")) {
+            return true;
+        }
+        return excludedWorlds.contains(worldName);
     }
 
     private boolean hasNearbyEncounter(Location location, double radius) {
