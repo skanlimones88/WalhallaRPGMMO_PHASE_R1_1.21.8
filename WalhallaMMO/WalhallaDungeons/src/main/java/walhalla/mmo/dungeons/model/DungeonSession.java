@@ -1,7 +1,6 @@
 package walhalla.mmo.dungeons.model;
 
 import org.bukkit.Location;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
 
@@ -12,27 +11,30 @@ public class DungeonSession {
 
     private final UUID sessionId = UUID.randomUUID();
     private final DungeonDefinition definition;
-    private final UUID leader;
+    private final Set<UUID> expectedPlayers = new LinkedHashSet<>();
     private final Set<UUID> players = new LinkedHashSet<>();
     private final Set<UUID> encounterMobs = new LinkedHashSet<>();
     private final Map<UUID, Location> returnLocations = new HashMap<>();
-    private final Map<UUID, Integer> pendingWcoin = new HashMap<>();
-    private final Map<UUID, Integer> pendingTokens = new HashMap<>();
-    private final Map<UUID, List<ItemStack>> pendingItems = new HashMap<>();
     private final long startedAt = System.currentTimeMillis();
-    private Location sessionAnchor;
-    private int currentWave = 1;
-    private int currentSection = 1;
-    private int bossPhase = 1;
-    private boolean bossSpawned = false;
-    private boolean waitingTowerDecision = false;
     private boolean completed = false;
+    private boolean failed = false;
+    private boolean encounterCleared = false;
+    private boolean encounterStarted = false;
+    private boolean manualExitOnly = false;
+    private double spawnRadius = 8.0;
+    private UUID bossEntityId;
+    private long lastProgressAt = startedAt;
 
-    public DungeonSession(DungeonDefinition definition, UUID leader, Location sessionAnchor, Collection<UUID> initialPlayers) {
+    public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers) {
+        this(definition, initialPlayers, true);
+    }
+
+    public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers, boolean joinImmediately) {
         this.definition = definition;
-        this.leader = leader;
-        this.sessionAnchor = sessionAnchor == null ? null : sessionAnchor.clone();
-        this.players.addAll(initialPlayers);
+        this.expectedPlayers.addAll(initialPlayers);
+        if (joinImmediately) {
+            this.players.addAll(initialPlayers);
+        }
     }
 
     /**
@@ -50,44 +52,45 @@ public class DungeonSession {
 
     public UUID getSessionId()          { return sessionId; }
     public DungeonDefinition getDef()   { return definition; }
-    public UUID getLeader()             { return leader; }
+    public Set<UUID> getExpectedPlayers() { return Collections.unmodifiableSet(expectedPlayers); }
     public Set<UUID> getPlayers()       { return Collections.unmodifiableSet(players); }
     public long getStartedAt()          { return startedAt; }
-    public Location getSessionAnchor()  { return sessionAnchor == null ? null : sessionAnchor.clone(); }
-    public int getCurrentWave()         { return currentWave; }
-    public int getCurrentSection()      { return currentSection; }
-    public int getBossPhase()           { return bossPhase; }
-    public boolean isBossSpawned()      { return bossSpawned; }
-    public boolean isWaitingTowerDecision() { return waitingTowerDecision; }
     public boolean isCompleted()        { return completed; }
+    public boolean isFailed()           { return failed; }
+    public boolean isEncounterCleared() { return encounterCleared; }
+    public boolean isEncounterStarted() { return encounterStarted; }
+    public boolean isManualExitOnly()   { return manualExitOnly; }
+    public double getSpawnRadius()      { return spawnRadius; }
+    public UUID getBossEntityId()       { return bossEntityId; }
+    public long getLastProgressAt()     { return lastProgressAt; }
 
     public void markCompleted()         { completed = true; }
-    public void markBossSpawned()       { bossSpawned = true; }
-    public void nextWave()              { currentWave++; }
-    public void nextSection()           { currentSection++; }
-    public void resetSections()         { currentSection = 1; }
-    public void nextBossPhase()         { bossPhase++; }
-    public void resetBossPhase()        { bossPhase = 1; }
-    public void setWaitingTowerDecision(boolean waiting) { waitingTowerDecision = waiting; }
+    public void markFailed()            { failed = true; }
+    public void markEncounterStarted()  { encounterStarted = true; touchProgress(); }
+    public void setManualExitOnly(boolean manualExitOnly) { this.manualExitOnly = manualExitOnly; }
+    public void setSpawnRadius(double spawnRadius) { this.spawnRadius = Math.max(6.0, Math.min(96.0, spawnRadius)); }
     public void addPlayer(UUID uuid)    { players.add(uuid); }
-    public void setSessionAnchor(Location anchor) { this.sessionAnchor = anchor == null ? null : anchor.clone(); }
+    public boolean isExpectedPlayer(UUID uuid) { return expectedPlayers.contains(uuid); }
+    public boolean allExpectedPlayersInside()  { return players.containsAll(expectedPlayers); }
     public void removePlayer(UUID uuid) {
         players.remove(uuid);
         returnLocations.remove(uuid);
-        pendingWcoin.remove(uuid);
-        pendingTokens.remove(uuid);
-        pendingItems.remove(uuid);
     }
     public boolean isEmpty()            { return players.isEmpty(); }
     public Set<UUID> getEncounterMobs() { return Collections.unmodifiableSet(encounterMobs); }
     public int getRemainingEncounterMobs() { return encounterMobs.size(); }
 
     public void addEncounterMob(UUID uuid) {
-        if (uuid != null) encounterMobs.add(uuid);
+        if (uuid == null) return;
+        encounterMobs.add(uuid);
+        touchProgress();
     }
 
     public void removeEncounterMob(UUID uuid) {
-        if (uuid != null) encounterMobs.remove(uuid);
+        if (uuid == null) return;
+        if (encounterMobs.remove(uuid)) {
+            touchProgress();
+        }
     }
 
     public void setReturnLocation(UUID uuid, Location location) {
@@ -100,41 +103,22 @@ public class DungeonSession {
         return location == null ? null : location.clone();
     }
 
-    public void addPendingReward(UUID uuid, int wcoin, int tokens) {
-        if (uuid == null) return;
-        if (wcoin > 0) pendingWcoin.merge(uuid, wcoin, Integer::sum);
-        if (tokens > 0) pendingTokens.merge(uuid, tokens, Integer::sum);
+    public void markEncounterCleared() {
+        this.encounterCleared = true;
+        touchProgress();
     }
 
-    public int getPendingWcoin(UUID uuid) {
-        return pendingWcoin.getOrDefault(uuid, 0);
+    public void setBossEntityId(UUID bossEntityId) {
+        this.bossEntityId = bossEntityId;
+        touchProgress();
     }
 
-    public int getPendingTokens(UUID uuid) {
-        return pendingTokens.getOrDefault(uuid, 0);
+    public void clearBossEntityId() {
+        this.bossEntityId = null;
+        touchProgress();
     }
 
-    public Map<UUID, Integer> snapshotPendingWcoin() {
-        return new HashMap<>(pendingWcoin);
-    }
-
-    public Map<UUID, Integer> snapshotPendingTokens() {
-        return new HashMap<>(pendingTokens);
-    }
-
-    public void clearPending() {
-        pendingWcoin.clear();
-        pendingTokens.clear();
-        pendingItems.clear();
-    }
-
-    public void addPendingItem(UUID uuid, ItemStack stack) {
-        if (uuid == null || stack == null) return;
-        pendingItems.computeIfAbsent(uuid, ignored -> new ArrayList<>()).add(stack.clone());
-    }
-
-    public List<ItemStack> consumePendingItems(UUID uuid) {
-        List<ItemStack> items = pendingItems.remove(uuid);
-        return items == null ? List.of() : List.copyOf(items);
+    public void touchProgress() {
+        this.lastProgressAt = System.currentTimeMillis();
     }
 }
