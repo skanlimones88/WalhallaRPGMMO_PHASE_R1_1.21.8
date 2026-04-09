@@ -9,10 +9,11 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonKey;
@@ -51,8 +52,18 @@ public class DungeonListener implements Listener {
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.getClickedBlock() != null) {
+        // Block click directly on portal blocks.
+        if ((event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_BLOCK)
+            && event.getClickedBlock() != null) {
             if (portalManager.handleInteract(event.getPlayer(), event.getClickedBlock())) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        // Air click near portal mouth still triggers entry.
+        if (event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.LEFT_CLICK_AIR) {
+            if (portalManager.handleProximity(event.getPlayer(), event.getPlayer().getLocation())) {
                 event.setCancelled(true);
                 return;
             }
@@ -70,25 +81,36 @@ public class DungeonListener implements Listener {
         if (result == DungeonManager.StartResult.OK) {
             event.setCancelled(true);
             for (org.bukkit.entity.Player member : party) {
-                member.sendMessage("§aKey activated: §e" + dungeonId);
+                member.sendMessage("\u00A7aKey activated: \u00A7e" + dungeonId);
             }
         } else {
-            event.getPlayer().sendMessage("§cUnable to use key: " + result.name());
+            event.getPlayer().sendMessage("\u00A7cUnable to use key: " + result.name());
         }
+    }
+
+    @EventHandler
+    public void onMove(PlayerMoveEvent event) {
+        if (event.getTo() == null) return;
+        if (event.getFrom().getBlockX() == event.getTo().getBlockX()
+            && event.getFrom().getBlockY() == event.getTo().getBlockY()
+            && event.getFrom().getBlockZ() == event.getTo().getBlockZ()) {
+            return;
+        }
+        portalManager.handleProximity(event.getPlayer(), event.getTo());
     }
 
     @EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
         if (!dungeonManager.isBuildLocked(event.getPlayer().getUniqueId())) return;
         event.setCancelled(true);
-        event.getPlayer().sendMessage("§cThis dungeon map is indestructible.");
+        event.getPlayer().sendMessage("\u00A7cThis dungeon map is indestructible.");
     }
 
     @EventHandler
     public void onBlockPlace(BlockPlaceEvent event) {
         if (!dungeonManager.isBuildLocked(event.getPlayer().getUniqueId())) return;
         event.setCancelled(true);
-        event.getPlayer().sendMessage("§cBuilding is disabled in this dungeon.");
+        event.getPlayer().sendMessage("\u00A7cBuilding is disabled in this dungeon.");
     }
 
     @EventHandler
