@@ -50,6 +50,18 @@ public class WeaponPathManager {
     }
 
     /**
+     * Backward-compatible constructor used by branches that toggle vanilla stick/blaze-rod staff behavior.
+     */
+    public WeaponPathManager(PlayerDataManager dataManager, boolean allowVanillaStickAsStaff) {
+        this(dataManager);
+        STAFF_MATERIALS.clear();
+        if (allowVanillaStickAsStaff) {
+            STAFF_MATERIALS.add(Material.STICK);
+            STAFF_MATERIALS.add(Material.BLAZE_ROD);
+        }
+    }
+
+    /**
      * Detect weapon category from the material in hand and return its key.
      * Returns null if the item is not a tracked weapon.
      */
