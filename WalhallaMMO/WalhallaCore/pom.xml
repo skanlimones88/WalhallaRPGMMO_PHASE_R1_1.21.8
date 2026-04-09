@@ -35,6 +35,12 @@
       <version>3.47.1.0</version>
       <scope>compile</scope>
     </dependency>
+    <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+      <version>6.2.1</version>
+      <scope>compile</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -52,6 +58,10 @@
                 <relocation>
                   <pattern>org.sqlite</pattern>
                   <shadedPattern>walhalla.mmo.libs.sqlite</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.zaxxer.hikari</pattern>
+                  <shadedPattern>walhalla.mmo.libs.hikari</shadedPattern>
                 </relocation>
               </relocations>
               <createDependencyReducedPom>false</createDependencyReducedPom>

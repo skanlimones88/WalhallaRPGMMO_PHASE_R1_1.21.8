@@ -304,6 +304,8 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
                 ? t.getPrimeTimeHour() + ":00–" + ((t.getPrimeTimeHour() + 1) % 24) + ":00"
                 : "not set";
             p.sendMessage("§7Territory: §a" + t.getDisplayName() + " §7(Prime Time: " + pt + ")");
+            p.sendMessage("§7Territory bonus: §a+" + pct(t.getXpBonus()) + "% XP §8| §6+"
+                + pct(t.getWcoinBonus()) + "% WCOIN §8| §b-" + (t.getMarketTaxReductionBps() / 100.0) + "% market tax");
         } else {
             p.sendMessage("§7Territory: §cnone");
         }
@@ -370,6 +372,9 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
                             case TERRITORY_NOT_FOUND -> p.sendMessage("§cTerritory not found.");
                             case NOT_PRIME_TIME      -> p.sendMessage("§cThis territory is not in Prime Time right now.");
                             case ALREADY_OWNED_BY_SELF -> p.sendMessage("§7Your guild already owns this territory.");
+                            case NOT_ENOUGH_PRESENT_MEMBERS -> p.sendMessage("§cNot enough guild members with required presence inside that territory.");
+                            case ON_COOLDOWN -> p.sendMessage("§cThis territory is in conquest cooldown.");
+                            case INSUFFICIENT_GUILD_BANK -> p.sendMessage("§cGuild bank has insufficient WCOIN for conquest attack cost.");
                             default -> p.sendMessage("§cConquest failed.");
                         }
                     });
@@ -418,6 +423,10 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private int parseInt(String s, int fallback) {
         try { return Integer.parseInt(s); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    private String pct(double fraction) {
+        return String.format(Locale.US, "%.1f", fraction * 100.0);
     }
 
     private void runAsync(Runnable task) {

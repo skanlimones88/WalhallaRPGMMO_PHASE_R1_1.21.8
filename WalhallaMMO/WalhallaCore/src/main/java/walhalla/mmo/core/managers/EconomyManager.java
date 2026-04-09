@@ -80,12 +80,15 @@ public class EconomyManager {
         int progress = (int) Math.min(Integer.MAX_VALUE, amount);
         String target = (source == null || source.isBlank()) ? "any" : source;
 
-        Runnable fire = () -> IntegrationBus.fireQuestProgress(
-            player.getUniqueId(),
-            "EARN_WCOIN",
-            target,
-            progress
-        );
+        Runnable fire = () -> {
+            if (!player.isOnline()) return;
+            IntegrationBus.fireQuestProgress(
+                player.getUniqueId(),
+                "EARN_WCOIN",
+                target,
+                progress
+            );
+        };
 
         if (Bukkit.isPrimaryThread()) {
             fire.run();

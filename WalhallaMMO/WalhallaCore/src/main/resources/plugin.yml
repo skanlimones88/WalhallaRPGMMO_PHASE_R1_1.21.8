@@ -8,6 +8,9 @@ commands:
     description: "Walhalla admin commands (OP only)"
     usage: "/walhalla"
     permission: walhalla.admin
+  prestige:
+    description: "Endgame reset loop with permanent prestige rank"
+    usage: "/prestige [confirm]"
 permissions:
   walhalla.admin:
     description: "Walhalla admin permission"

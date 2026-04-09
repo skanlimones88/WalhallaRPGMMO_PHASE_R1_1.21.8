@@ -1,1 +1,45 @@
-# Config
+# WalhallaEvents configuration
+
+mob-kill-rewards:
+  streak:
+    enabled: true
+    # Consecutive-kill window before streak resets
+    window-ms: 7000
+    # Maximum number of streak steps that grant bonus
+    max-steps: 20
+    # +3% rewards per streak step (before cap)
+    bonus-per-kill: 0.03
+    # Hard cap for streak multiplier
+    cap-multiplier: 1.75
+
+  elite:
+    enabled: true
+    # Extra multiplier when the killed mob is detected as EliteMobs content
+    multiplier: 1.75
+
+  anti-farm:
+    enabled: true
+    # If player keeps killing same mob type in the same chunk, apply penalty
+    window-ms: 10000
+    same-chunk-threshold: 5
+    penalty-multiplier: 0.55
+
+integration:
+  mob-kill:
+    # Global hard cap for the composed kill multiplier across all layers
+    # (zone multipliers + elite/streak/anti-farm modifiers).
+    max-reward-multiplier: 3.0
+
+daily:
+  objectives-per-day: 3
+  reroll:
+    cost-wcoin: 10
+  rewards:
+    wcoin-min: 200
+    wcoin-max: 2000
+  streak:
+    bonus-per-day: 0.20
+    cap-multiplier: 5.0
+  weekly:
+    claimed-objectives-target: 5
+    reward-wcoin: 5000

@@ -12,19 +12,19 @@ market:
   fees:
     # Listing fee (sink) paid on publish. Non-refundable (canon).
     # If you want tier-scaling, use listing_fee_by_tier. If not used, keep 0.
-    listing_fee_wcoin_fixed: 0
+    listing_fee_wcoin_fixed: 2
     listing_fee_by_tier:
-      T1: 0
-      T2: 0
-      T3: 0
-      T4: 0
-      T5: 0
-      T6: 0
-      T7: 0
-      T8: 0
+      T1: 2
+      T2: 3
+      T3: 4
+      T4: 5
+      T5: 6
+      T6: 8
+      T7: 10
+      T8: 12
     # Sale tax percent (sink) applied on successful sale, per currency.
-    sale_tax_percent_wcoin: 0.0
-    sale_tax_percent_wcraft: 0.0
+    sale_tax_percent_wcoin: 3.0
+    sale_tax_percent_wcraft: 1.5
 
 trade:
   enabled: true

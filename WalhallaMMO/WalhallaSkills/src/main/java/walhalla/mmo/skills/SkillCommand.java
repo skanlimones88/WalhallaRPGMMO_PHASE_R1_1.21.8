@@ -18,6 +18,7 @@ import java.util.*;
  * /skills gui          — open SkillLevelGui
  * /skills info         — detailed skill list for current weapon
  * /skills subrama <name> — choose subrama (irreversible)
+ * /skills respec [weaponKey] — reset chosen subrama for WCOIN cost
  * /skills reset <player> <weaponKey> — [admin] reset subrama
  */
 public class SkillCommand implements CommandExecutor, TabCompleter {
@@ -40,6 +41,7 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
             case "gui"     -> SkillLevelGui.build(p, plugin).open(p);
             case "info"    -> showInfo(p);
             case "subrama" -> cmdSubrama(p, args);
+            case "respec"  -> cmdRespec(p, args);
             case "reset"   -> cmdReset(p, args);
             default        -> showSummary(p);
         }
@@ -115,7 +117,11 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
             String[] opts = SubramaManager.OPTIONS.getOrDefault(weaponKey, new String[0]);
             p.sendMessage("§cInvalid subrama. Options: §e" + String.join("§c, §e", opts));
         } else {
-            p.sendMessage("§a[Subrama] §ePermanently chose §f" + args[1].toUpperCase() + "§e for " + weaponKey + "§a!");
+            String chosen = args[1].toUpperCase(Locale.ROOT);
+            p.sendMessage("§a[Subrama] §ePermanently chose §f" + chosen + "§e for " + weaponKey + "§a!");
+            if ("STAFF".equals(weaponKey)) {
+                notifySpellsSubrama(p.getUniqueId(), chosen);
+            }
         }
     }
 
@@ -124,8 +130,49 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
         if (args.length < 3) { p.sendMessage("§eUsage: /skills reset <player> <weaponKey>"); return; }
         var target = p.getServer().getPlayerExact(args[1]);
         if (target == null) { p.sendMessage("§cPlayer not online."); return; }
-        engine.getSubramaManager().resetSubrama(target.getUniqueId(), args[2].toUpperCase());
-        p.sendMessage("§aSubrama reset for " + target.getName() + " / " + args[2].toUpperCase() + ".");
+        String weaponKey = args[2].toUpperCase(Locale.ROOT);
+        engine.getSubramaManager().resetSubrama(target.getUniqueId(), weaponKey);
+        if ("STAFF".equals(weaponKey)) {
+            clearSpellPassive(target.getUniqueId());
+        }
+        p.sendMessage("§aSubrama reset for " + target.getName() + " / " + weaponKey + ".");
+    }
+
+    private void cmdRespec(Player p, String[] args) {
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(p);
+        if (profile == null) { p.sendMessage("§cProfile not loaded."); return; }
+
+        String weaponKey;
+        if (args.length >= 2) {
+            weaponKey = args[1].toUpperCase(Locale.ROOT);
+        } else {
+            weaponKey = WalhallaAPI.get().getWeaponPath()
+                .getWeaponKey(p.getInventory().getItemInMainHand());
+        }
+        if (weaponKey == null || !SubramaManager.OPTIONS.containsKey(weaponKey)) {
+            p.sendMessage("§cNo valid weapon path selected. Hold a valid weapon or use /skills respec <weaponKey>.");
+            return;
+        }
+
+        String current = engine.getSubramaManager().getSubrama(p.getUniqueId(), weaponKey);
+        if (current == null) {
+            p.sendMessage("§7You have no chosen subrama for §e" + weaponKey + "§7.");
+            return;
+        }
+
+        long cost = Math.max(0L, plugin.getConfig().getLong("progression.subrama-respec-wcoin", 500L));
+        if (cost > 0 && !WalhallaAPI.get().getEconomy().withdrawWcoin(p, cost)) {
+            p.sendMessage("§cNeed §e" + cost + " WCOIN §cto respec.");
+            return;
+        }
+
+        engine.getSubramaManager().resetSubrama(p.getUniqueId(), weaponKey);
+        if ("STAFF".equals(weaponKey)) {
+            clearSpellPassive(p.getUniqueId());
+        }
+
+        p.sendMessage("§aSubrama for §e" + weaponKey + " §areset. Cost: §e" + cost + " WCOIN§a.");
+        p.sendMessage("§7Use §f/skills subrama <name> §7to pick a new path.");
     }
 
     private String slotLabel(SkillSlot slot) {
@@ -139,12 +186,41 @@ public class SkillCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 1) return List.of("gui","info","subrama","reset");
+        if (args.length == 1) return List.of("gui","info","subrama","respec","reset");
         if (args.length == 2 && args[0].equalsIgnoreCase("subrama") && sender instanceof Player p) {
             String wk = WalhallaAPI.get().getWeaponPath()
                 .getWeaponKey(p.getInventory().getItemInMainHand());
             if (wk != null) return Arrays.asList(SubramaManager.OPTIONS.getOrDefault(wk, new String[0]));
         }
+        if (args.length == 2 && args[0].equalsIgnoreCase("respec")) {
+            return new ArrayList<>(SubramaManager.OPTIONS.keySet());
+        }
         return Collections.emptyList();
+    }
+
+    private void notifySpellsSubrama(UUID uuid, String subrama) {
+        var spellsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSpells");
+        if (spellsPlugin == null || !spellsPlugin.isEnabled()) return;
+        try {
+            spellsPlugin.getClass()
+                .getMethod("notifyStaffSubrama", UUID.class, String.class)
+                .invoke(spellsPlugin, uuid, subrama);
+        } catch (ReflectiveOperationException ignored) {
+        }
+    }
+
+    private void clearSpellPassive(UUID uuid) {
+        var spellsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSpells");
+        if (spellsPlugin == null || !spellsPlugin.isEnabled()) return;
+        try {
+            Object auraManager = spellsPlugin.getClass()
+                .getMethod("getPassiveAuraManager")
+                .invoke(spellsPlugin);
+            if (auraManager == null) return;
+            auraManager.getClass()
+                .getMethod("remove", UUID.class)
+                .invoke(auraManager, uuid);
+        } catch (ReflectiveOperationException ignored) {
+        }
     }
 }

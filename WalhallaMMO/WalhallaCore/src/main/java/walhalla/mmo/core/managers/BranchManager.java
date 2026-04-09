@@ -61,7 +61,7 @@ public class BranchManager {
         if (event.isCancelled() || event.getAmount() <= 0L) return false;
 
         // XPManager enforces anti-grind burst window, hard cap, and level-up detection.
-        XPManager.LevelUpEvent levelUp = xpManager.addBranchXP(profile, branch, (int) event.getAmount());
+        XPManager.LevelUpEvent levelUp = xpManager.addBranchXP(profile, branch, event.getAmount());
         if (levelUp != null) {
             handleLevelUp(player, profile, levelUp);
         }

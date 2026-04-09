@@ -28,7 +28,12 @@ public class WalhallaQuestsPlugin extends JavaPlugin {
             return;
         }
 
-        registry     = new QuestRegistry();
+        // Save default quests.yml to plugin folder if not present
+        if (!new File(getDataFolder(), "quests.yml").exists()) {
+            saveResource("quests.yml", false);
+        }
+        File questsFile = new File(getDataFolder(), "quests.yml");
+        registry     = new QuestRegistry(questsFile, getLogger());
         questManager = new QuestManager(db, registry, this);
 
         getServer().getPluginManager().registerEvents(new QuestListener(questManager), this);

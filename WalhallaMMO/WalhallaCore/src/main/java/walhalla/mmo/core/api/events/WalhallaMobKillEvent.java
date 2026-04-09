@@ -31,6 +31,8 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
     /** Mutable reward channels for downstream systems. */
     private long branchXpReward;
     private long wcoinReward;
+    private final long baseBranchXpReward;
+    private final long baseWcoinReward;
 
     /** Optional zone context filled by zone modules (null until resolved). */
     private String zoneId;
@@ -49,6 +51,8 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
         this.branch = branch;
         this.branchXpReward = Math.max(0L, branchXpReward);
         this.wcoinReward = Math.max(0L, wcoinReward);
+        this.baseBranchXpReward = this.branchXpReward;
+        this.baseWcoinReward = this.wcoinReward;
     }
 
     public Player getKiller() {
@@ -93,6 +97,14 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
 
     public void setWcoinReward(long wcoinReward) {
         this.wcoinReward = Math.max(0L, wcoinReward);
+    }
+
+    public long getBaseBranchXpReward() {
+        return baseBranchXpReward;
+    }
+
+    public long getBaseWcoinReward() {
+        return baseWcoinReward;
     }
 
     public String getZoneId() {

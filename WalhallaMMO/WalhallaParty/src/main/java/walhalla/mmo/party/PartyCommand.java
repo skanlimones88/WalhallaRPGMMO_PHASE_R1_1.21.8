@@ -81,8 +81,10 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
                 Party party = partyManager.getParty(p.getUniqueId());
                 partyManager.broadcast(party, "§7[Party] §e" + p.getName() + " §7joined the party.");
             }
-            case NO_INVITE  -> p.sendMessage("§cNo pending invite.");
+            case NO_INVITE -> p.sendMessage("§cNo pending invite.");
             case PARTY_FULL -> p.sendMessage("§cParty is now full.");
+            case ALREADY_IN_PARTY -> p.sendMessage("§cYou are already in a party.");
+            case INVITER_UNAVAILABLE -> p.sendMessage("§cThe party leader is offline or unavailable.");
         }
     }
 

@@ -51,14 +51,15 @@ public class ModApplicationListener implements Listener {
         if (!modItem.isModChip(offHand)) return;
         e.setCancelled(true);
 
-        // Check main hand is a custom weapon
+        // Check main hand is a custom weapon with a registered weapon key
         String weaponKey = WalhallaAPI.get().getWeaponPath().getWeaponKey(mainHand);
         if (weaponKey == null) {
             p.sendMessage("§cSostén un arma Walhalla en la mano principal.");
             return;
         }
-        if (!modManager.getInstanceId(mainHand).isPresent()
-                && mainHand.getItemMeta() == null) {
+        // Also require a custom instance ID — items with only weapon_key but no instance
+        // (e.g. vanilla items accidentally matching) cannot receive mods.
+        if (!modManager.getInstanceId(mainHand).isPresent()) {
             p.sendMessage("§cEsta arma no puede ser modificada.");
             return;
         }

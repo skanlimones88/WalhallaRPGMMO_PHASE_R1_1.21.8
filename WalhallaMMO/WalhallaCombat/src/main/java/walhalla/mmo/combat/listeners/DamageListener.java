@@ -4,22 +4,21 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.ProjectileHitEvent;
-import org.bukkit.event.entity.ProjectileLaunchEvent;
 import walhalla.mmo.core.api.player.Branch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.combat.ComboTracker;
-import walhalla.mmo.combat.UntrackedWeaponPolicy;
+import walhalla.mmo.combat.tracking.MobContributionTracker;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -30,87 +29,75 @@ import walhalla.mmo.combat.status.StatusEffectManager;
 import walhalla.mmo.combat.util.FloatingDamageNumber;
 import walhalla.mmo.combat.util.HitstopManager;
 import walhalla.mmo.combat.service.CombatService;
+import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.CombatStats;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
 
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
-import java.util.UUID;
+
+import org.bukkit.Bukkit;
 
 public class DamageListener implements Listener {
 
     private static final double CRIT_MULTIPLIER      = 1.75;
     private static final double IPS_STATUS_CHANCE     = 0.30;
     private static final double ELEMENT_STATUS_CHANCE = 0.25;
-    private static final long   KILL_CONTEXT_TTL_MS   = 15_000L;
-    private static final long   KILL_CONTEXT_SWEEP_MS = 30_000L;
-    private static final double DEFAULT_BRANCH_XP_MULTIPLIER = 1.0D;
 
-    private final DamageCalculator    calculator;
-    private final WeaponDamageProfile weaponProfile;
-    private final StatusEffectManager statusManager;
-    private final ComboTracker        comboTracker;
-    private final FloatingDamageNumber floatingNumbers;
-    private final HitstopManager       hitstop;
-    private final CombatService        combatService;
-    private final UntrackedWeaponPolicy untrackedWeaponPolicy;
-    private final boolean notifyBlockedUntracked;
-    private final long baseMobKillXp;
-    private final long baseMobKillWcoin;
-    private final boolean applyBranchXpMultipliers;
-    private final Map<Branch, Double> branchXpMultipliers;
-    private final Map<UUID, KillContext> lastKillContextByVictim = new HashMap<>();
-    private final Map<UUID, String> projectileWeaponKeyByProjectile = new HashMap<>();
-    private long lastKillContextSweepMs = System.currentTimeMillis();
+    // PDC keys for entities whose kills are handled by other systems (no double-reward).
+    private static final org.bukkit.NamespacedKey KEY_WORLD_BOSS =
+        new org.bukkit.NamespacedKey("walhalla", "world_boss");
+    private static final org.bukkit.NamespacedKey KEY_SPELL_SPAWN =
+        new org.bukkit.NamespacedKey("walhalla", "spell_spawn");
+
+    private final DamageCalculator      calculator;
+    private final WeaponDamageProfile   weaponProfile;
+    private final StatusEffectManager   statusManager;
+    private final ComboTracker          comboTracker;
+    private final FloatingDamageNumber  floatingNumbers;
+    private final HitstopManager        hitstop;
+    private final CombatService         combatService;
+    private final MobContributionTracker contributionTracker;
+    private final long baseMobKillXpReward;
+    private final long baseMobKillWcoinReward;
+    private final boolean tankTauntEnabled;
+    private final double mageSupportSelfHealRatio;
+    private final double mageSupportAllyHealRatio;
+    private final double mageSupportRadius;
+    private final int mageSupportMaxAllies;
 
     public DamageListener(DamageCalculator calculator, WeaponDamageProfile weaponProfile,
                           StatusEffectManager statusManager,
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
                           HitstopManager hitstop, CombatService combatService,
-                          UntrackedWeaponPolicy untrackedWeaponPolicy,
-                          boolean notifyBlockedUntracked,
-                          long baseMobKillXp,
-                          long baseMobKillWcoin,
-                          boolean applyBranchXpMultipliers,
-                          Map<Branch, Double> branchXpMultipliers) {
-        this.calculator        = calculator;
-        this.weaponProfile     = weaponProfile;
-        this.statusManager     = statusManager;
-        this.comboTracker      = comboTracker;
-        this.floatingNumbers   = floatingNumbers;
-        this.hitstop           = hitstop;
-        this.combatService     = combatService;
-        this.untrackedWeaponPolicy = untrackedWeaponPolicy;
-        this.notifyBlockedUntracked = notifyBlockedUntracked;
-        this.baseMobKillXp = Math.max(0L, baseMobKillXp);
-        this.baseMobKillWcoin = Math.max(0L, baseMobKillWcoin);
-        this.applyBranchXpMultipliers = applyBranchXpMultipliers;
-        this.branchXpMultipliers = branchXpMultipliers == null ? Map.of() : new HashMap<>(branchXpMultipliers);
-    }
-
-    private static final class KillContext {
-        private final UUID killerUuid;
-        private final String weaponKey;
-        private final long timestampMs;
-
-        private KillContext(UUID killerUuid, String weaponKey, long timestampMs) {
-            this.killerUuid = killerUuid;
-            this.weaponKey = weaponKey;
-            this.timestampMs = timestampMs;
-        }
-
-        private boolean matches(UUID killerUuid, long nowMs) {
-            return this.killerUuid.equals(killerUuid) && nowMs - this.timestampMs <= KILL_CONTEXT_TTL_MS;
-        }
-
-        private boolean isExpired(long nowMs) {
-            return nowMs - this.timestampMs > KILL_CONTEXT_TTL_MS;
-        }
+                          MobContributionTracker contributionTracker,
+                          long baseMobKillXpReward,
+                          long baseMobKillWcoinReward,
+                          boolean tankTauntEnabled,
+                          double mageSupportSelfHealRatio,
+                          double mageSupportAllyHealRatio,
+                          double mageSupportRadius,
+                          int mageSupportMaxAllies) {
+        this.calculator          = calculator;
+        this.weaponProfile       = weaponProfile;
+        this.statusManager       = statusManager;
+        this.comboTracker        = comboTracker;
+        this.floatingNumbers     = floatingNumbers;
+        this.hitstop             = hitstop;
+        this.combatService       = combatService;
+        this.contributionTracker = contributionTracker;
+        this.baseMobKillXpReward = Math.max(1L, baseMobKillXpReward);
+        this.baseMobKillWcoinReward = Math.max(0L, baseMobKillWcoinReward);
+        this.tankTauntEnabled = tankTauntEnabled;
+        this.mageSupportSelfHealRatio = Math.max(0.0D, mageSupportSelfHealRatio);
+        this.mageSupportAllyHealRatio = Math.max(0.0D, mageSupportAllyHealRatio);
+        this.mageSupportRadius = Math.max(1.0D, mageSupportRadius);
+        this.mageSupportMaxAllies = Math.max(0, mageSupportMaxAllies);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -120,29 +107,20 @@ public class DamageListener implements Listener {
 
         ItemStack  weapon     = attacker.getInventory().getItemInMainHand();
         DamageType damageType = DamageType.fromMaterial(weapon.getType());
-        String     rawWeaponKey  = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
+        String     weaponKey  = WalhallaAPI.get().getWeaponPath().getWeaponKey(weapon);
         PlayerProfile attackerProfile = WalhallaAPI.get().getPlayerData().get(attacker);
 
-        if (untrackedWeaponPolicy.shouldBlockDamage(rawWeaponKey)) {
-            event.setCancelled(true);
-            if (notifyBlockedUntracked) {
-                attacker.sendActionBar(Component.text("§cEse item no pertenece a una ruta de combate valida."));
-            }
-            return;
-        }
-        String weaponKey = untrackedWeaponPolicy.resolveDamageWeaponKey(rawWeaponKey);
-
-        if (rawWeaponKey != null) {
+        if (weaponKey != null) {
             if (attackerProfile == null) {
                 event.setCancelled(true);
-                attacker.sendActionBar(Component.text("§cPerfil cargando... intenta de nuevo en un segundo."));
+                postActionBar(attacker, ActionBarCoordinator.Priority.STATUS,
+                    "§cPerfil cargando... intenta de nuevo en un segundo.", 40);
                 return;
             }
-            if (!WalhallaAPI.get().getWeaponPath().canUseWeapon(attackerProfile, rawWeaponKey)) {
+            if (!WalhallaAPI.get().getWeaponPath().canUseWeapon(attackerProfile, weaponKey)) {
                 event.setCancelled(true);
-                attacker.sendActionBar(Component.text(
-                    "§cTu rama no puede usar §e" + rawWeaponKey + "§c."
-                ));
+                postActionBar(attacker, ActionBarCoordinator.Priority.SPELL,
+                    "§cTu rama no puede usar §e" + weaponKey + "§c.", 60);
                 return;
             }
         }
@@ -169,7 +147,7 @@ public class DamageListener implements Listener {
         // ── Damage calculation ────────────────────────────────────────────────
         double finalDamage = calculator.calculate(
             attacker, victim, event.getDamage(),
-            damageType, weaponKey,
+            damageType, weaponKey != null ? weaponKey : "SWORD",
             elements, combined
         );
         finalDamage *= comboMult;
@@ -185,9 +163,28 @@ public class DamageListener implements Listener {
         event.setDamage(walhallaEvent.getFinalDamage());
         double displayDamage = walhallaEvent.getFinalDamage();
 
+        // Track per-mob damage contribution for assist rewards (mobs only, not players)
+        if (victim instanceof LivingEntity le && !(victim instanceof Player)) {
+            contributionTracker.recordHit(attacker, le, displayDamage);
+        }
+
         // ── Hit feedback ──────────────────────────────────────────────────────
         spawnHitEffects(victim, elements, damageType, isCrit);
         showCombatFeedback(attacker, displayDamage, isCrit, combo);
+
+        // Role utility hooks: tank taunt and mage support sustain.
+        if (tankTauntEnabled
+            && "HAMMER".equals(weaponKey)
+            && attackerProfile != null
+            && attackerProfile.hasBranch(Branch.TANQUE)
+            && victim instanceof Mob mob) {
+            mob.setTarget(attacker);
+        }
+        if ("STAFF".equals(weaponKey)
+            && attackerProfile != null
+            && attackerProfile.hasBranch(Branch.MAGO)) {
+            applyMageSupportHealing(attacker, displayDamage);
+        }
 
         // ── Floating damage number ─────────────────────────────────────────
         Location numberLoc = victim instanceof LivingEntity le
@@ -203,63 +200,6 @@ public class DamageListener implements Listener {
     }
 
     // ── Visual + Audio Feedback ───────────────────────────────────────────────
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void captureKillContext(EntityDamageByEntityEvent event) {
-        Player attacker = resolvePlayerDamager(event.getDamager());
-        if (attacker == null) return;
-        if (!(event.getEntity() instanceof LivingEntity victim)) return;
-        if (victim instanceof Player) return;
-
-        String weaponKey = resolveWeaponKeyFromDamager(attacker, event.getDamager());
-        if (weaponKey == null) return;
-
-        rememberKillContext(victim.getUniqueId(), attacker.getUniqueId(), weaponKey);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void captureProjectileWeaponContext(ProjectileLaunchEvent event) {
-        Projectile projectile = event.getEntity();
-        if (!(projectile.getShooter() instanceof Player shooter)) return;
-
-        String weaponKey = WalhallaAPI.get().getWeaponPath()
-            .getWeaponKey(shooter.getInventory().getItemInMainHand());
-        if (weaponKey == null) return;
-        projectileWeaponKeyByProjectile.put(projectile.getUniqueId(), weaponKey);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void cleanupProjectileWeaponContext(ProjectileHitEvent event) {
-        projectileWeaponKeyByProjectile.remove(event.getEntity().getUniqueId());
-    }
-
-    private Player resolvePlayerDamager(Entity damager) {
-        if (damager instanceof Player player) return player;
-        if (damager instanceof Projectile projectile && projectile.getShooter() instanceof Player player) {
-            return player;
-        }
-        return null;
-    }
-
-    private String resolveWeaponKeyFromDamager(Player attacker, Entity damager) {
-        if (damager instanceof Projectile projectile) {
-            String weaponKey = projectileWeaponKeyByProjectile.get(projectile.getUniqueId());
-            if (weaponKey != null) return weaponKey;
-        }
-        return WalhallaAPI.get().getWeaponPath().getWeaponKey(attacker.getInventory().getItemInMainHand());
-    }
-
-    private void rememberKillContext(UUID victimUuid, UUID killerUuid, String weaponKey) {
-        long nowMs = System.currentTimeMillis();
-        lastKillContextByVictim.put(victimUuid, new KillContext(killerUuid, weaponKey, nowMs));
-        sweepKillContextIfNeeded(nowMs);
-    }
-
-    private void sweepKillContextIfNeeded(long nowMs) {
-        if (nowMs - lastKillContextSweepMs < KILL_CONTEXT_SWEEP_MS) return;
-        lastKillContextSweepMs = nowMs;
-        lastKillContextByVictim.entrySet().removeIf(entry -> entry.getValue().isExpired(nowMs));
-    }
 
     private void spawnHitEffects(Entity victim, Set<Element> elements,
                                  DamageType damageType, boolean isCrit) {
@@ -326,10 +266,12 @@ public class DamageListener implements Listener {
         // Crit ActionBar
         if (isCrit) {
             String pct = combo >= 5 ? "  §6x" + combo : "";
-            attacker.sendActionBar(Component.text("§6§l✦ CRÍTICO §f" + dmgStr + pct));
+            postActionBar(attacker, ActionBarCoordinator.Priority.COMBAT,
+                "§6§l✦ CRÍTICO §f" + dmgStr + pct, 40);
         } else if (combo >= 5) {
             int bonus = (int) ((comboTracker.getMultiplier(combo) - 1.0) * 100);
-            attacker.sendActionBar(Component.text("§6x" + combo + " §8(+§e" + bonus + "%§8)  §f" + dmgStr));
+            postActionBar(attacker, ActionBarCoordinator.Priority.COMBAT,
+                "§6x" + combo + " §8(+§e" + bonus + "%§8)  §f" + dmgStr, 40);
         }
         // No ActionBar for plain hits — particles carry the feedback
 
@@ -410,9 +352,6 @@ public class DamageListener implements Listener {
     public void onKill(EntityDeathEvent event) {
         LivingEntity dead = event.getEntity();
         Player killer = dead.getKiller();
-        long nowMs = System.currentTimeMillis();
-        KillContext killContext = lastKillContextByVictim.remove(dead.getUniqueId());
-        sweepKillContextIfNeeded(nowMs);
 
         // Death burst particles at mob location (visible to everyone)
         Location deathLoc = dead.getLocation().add(0, dead.getHeight() * 0.5, 0);
@@ -421,18 +360,33 @@ public class DamageListener implements Listener {
         dead.getWorld().spawnParticle(Particle.CRIT,           deathLoc, 12, 0.4, 0.5, 0.4, 0.15f);
         dead.getWorld().playSound(deathLoc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.6f, 0.85f);
 
-        if (killer == null) return;
-        if (dead instanceof Player) return;
+        if (killer == null) {
+            contributionTracker.clear(dead);
+            return;
+        }
+        if (dead instanceof Player) {
+            contributionTracker.clear(dead);
+            return;
+        }
 
-        PlayerProfile killerProfile = WalhallaAPI.get().getPlayerData().get(killer);
-        String weaponKey = killContext != null && killContext.matches(killer.getUniqueId(), nowMs)
-            ? killContext.weaponKey
-            : WalhallaAPI.get().getWeaponPath().getWeaponKey(killer.getInventory().getItemInMainHand());
-        Branch branch = WalhallaAPI.get().getWeaponPath().resolveCombatBranch(killerProfile, weaponKey);
-        long baseBranchXpReward = resolveBaseBranchXpReward(branch);
+        // World bosses and spell-spawned mobs are handled by their own systems.
+        // Firing fireMobKill here would double-advance quest/daily objectives.
+        var pdc = dead.getPersistentDataContainer();
+        if (pdc.has(KEY_WORLD_BOSS, org.bukkit.persistence.PersistentDataType.BYTE)) {
+            contributionTracker.clear(dead);
+            return;
+        }
+        if (pdc.has(KEY_SPELL_SPAWN, org.bukkit.persistence.PersistentDataType.BYTE)) {
+            contributionTracker.clear(dead);
+            return;
+        }
+
+        String weaponKey = WalhallaAPI.get().getWeaponPath()
+            .getWeaponKey(killer.getInventory().getItemInMainHand());
+        Branch branch = weaponKeyToBranch(weaponKey);
 
         WalhallaMobKillEvent mobKill = IntegrationBus.fireMobKill(
-            killer, dead, weaponKey, branch, baseBranchXpReward, baseMobKillWcoin
+            killer, dead, weaponKey, branch, baseMobKillXpReward, baseMobKillWcoinReward
         );
         if (mobKill.isCancelled()) return;
 
@@ -442,15 +396,10 @@ public class DamageListener implements Listener {
 
         StringBuilder rewardText = new StringBuilder();
 
-        if (rewardBranch != null
-            && branchXpReward > 0
-            && killerProfile != null
-            && killerProfile.hasBranch(rewardBranch)) {
-            boolean xpApplied = WalhallaAPI.get().getBranch().grantXP(killer, rewardBranch, branchXpReward);
-            if (xpApplied) {
-                rewardText.append("§6+").append(branchXpReward).append(" XP §7[§e")
-                    .append(rewardBranch.getDisplayName()).append("§7]");
-            }
+        if (rewardBranch != null && branchXpReward > 0) {
+            WalhallaAPI.get().getBranch().grantXP(killer, rewardBranch, branchXpReward);
+            rewardText.append("§6+").append(branchXpReward).append(" XP §7[§e")
+                .append(rewardBranch.getDisplayName()).append("§7]");
         }
 
         if (wcoinReward > 0) {
@@ -461,15 +410,67 @@ public class DamageListener implements Listener {
 
         boolean visualsEnabled = killer.getServer().getPluginManager().isPluginEnabled("WalhallaVisuals");
         if (!rewardText.isEmpty() && !visualsEnabled) {
-            killer.sendActionBar(Component.text(rewardText.toString()));
+            postActionBar(killer, ActionBarCoordinator.Priority.PROGRESS, rewardText.toString(), 80);
+        }
+
+        // Assist rewards: players who dealt ≥5 HP and ≥5% of total damage, up to 5 assisters
+        var assists = contributionTracker.consumeAssists(dead, killer.getUniqueId(), 5.0, 0.05, 5);
+        for (var contrib : assists) {
+            Player assistant = Bukkit.getPlayer(contrib.playerUuid());
+            if (assistant == null || !assistant.isOnline()) continue;
+            String aWeaponKey = WalhallaAPI.get().getWeaponPath()
+                .getWeaponKey(assistant.getInventory().getItemInMainHand());
+            Branch aBranch = weaponKeyToBranch(aWeaponKey);
+            IntegrationBus.fireMobKill(assistant, dead, aWeaponKey, aBranch,
+                Math.max(1L, baseMobKillXpReward / 2), Math.max(0L, baseMobKillWcoinReward / 2));
         }
     }
 
-    private long resolveBaseBranchXpReward(Branch branch) {
-        if (!applyBranchXpMultipliers || branch == null) return baseMobKillXp;
-        double multiplier = branchXpMultipliers.getOrDefault(branch, DEFAULT_BRANCH_XP_MULTIPLIER);
-        if (multiplier <= 0.0D) return 0L;
-        return Math.max(0L, Math.round(baseMobKillXp * multiplier));
+    /** Post to ActionBarCoordinator if available; fall back to direct sendActionBar. */
+    private static void postActionBar(Player player, int priority, String message, int ttlTicks) {
+        var ab = WalhallaAPI.get().getActionBar();
+        if (ab != null) {
+            ab.post(player.getUniqueId(), priority, message, ttlTicks);
+        } else {
+            player.sendActionBar(Component.text(message));
+        }
     }
 
+    private Branch weaponKeyToBranch(String key) {
+        if (key == null) return null;
+        return switch (key) {
+            case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
+            case "BOW"   -> Branch.CAZADOR;
+            case "STAFF" -> Branch.MAGO;
+            default      -> null;
+        };
+    }
+
+    private void applyMageSupportHealing(Player caster, double dealtDamage) {
+        if (dealtDamage <= 0.0D) return;
+        if (mageSupportSelfHealRatio > 0.0D) {
+            heal(caster, dealtDamage * mageSupportSelfHealRatio);
+        }
+        if (mageSupportAllyHealRatio <= 0.0D || mageSupportMaxAllies <= 0) return;
+
+        List<Player> allies = caster.getWorld().getNearbyEntities(caster.getLocation(), mageSupportRadius, mageSupportRadius, mageSupportRadius).stream()
+            .filter(entity -> entity instanceof Player)
+            .map(entity -> (Player) entity)
+            .filter(player -> !player.getUniqueId().equals(caster.getUniqueId()))
+            .sorted(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(caster.getLocation())))
+            .limit(mageSupportMaxAllies)
+            .toList();
+
+        double healAmount = dealtDamage * mageSupportAllyHealRatio;
+        for (Player ally : allies) {
+            heal(ally, healAmount);
+        }
+    }
+
+    private void heal(Player player, double amount) {
+        if (amount <= 0.0D) return;
+        var attr = player.getAttribute(Attribute.MAX_HEALTH);
+        double maxHealth = attr != null ? attr.getValue() : 20.0D;
+        player.setHealth(Math.min(maxHealth, player.getHealth() + amount));
+    }
 }

@@ -16,6 +16,10 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import java.util.EnumSet;
 import java.util.Set;
 
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+
 public class WeaponPathManager {
 
     private static final Set<Material> SWORD_MATERIALS = EnumSet.of(
@@ -29,20 +33,20 @@ public class WeaponPathManager {
     private static final Set<Material> BOW_MATERIALS = EnumSet.of(
         Material.BOW, Material.CROSSBOW
     );
-    private static final Set<Material> STAFF_MATERIALS = EnumSet.of(
-        Material.BLAZE_ROD
-    );
+    /** Shared PDC key written by WalhallaWeapons — allows cross-module weapon detection. */
+    private static final NamespacedKey WEAPON_KEY_PDC = new NamespacedKey("walhalla", "weapon_key");
+
+    /** Custom staves are detected via PDC; vanilla STICK/BLAZE_ROD must not grant STAFF affinity. */
+    private static final Set<Material> STAFF_MATERIALS = EnumSet.noneOf(Material.class);
     private static final Set<Material> HAMMER_MATERIALS = EnumSet.of(
         // Hammers represented as maces/heavy items; using MACE if available
         Material.MACE
     );
 
     private final PlayerDataManager dataManager;
-    private final boolean allowVanillaStickAsStaff;
 
-    public WeaponPathManager(PlayerDataManager dataManager, boolean allowVanillaStickAsStaff) {
+    public WeaponPathManager(PlayerDataManager dataManager) {
         this.dataManager = dataManager;
-        this.allowVanillaStickAsStaff = allowVanillaStickAsStaff;
     }
 
     /**
@@ -51,11 +55,19 @@ public class WeaponPathManager {
      */
     public String getWeaponKey(ItemStack item) {
         if (item == null || item.getType().isAir()) return null;
+        // PDC override: custom weapons (from WalhallaWeapons) store their weapon key directly.
+        // This takes priority over material detection to prevent vanilla items from matching.
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            String pdcKey = meta.getPersistentDataContainer()
+                .get(WEAPON_KEY_PDC, PersistentDataType.STRING);
+            if (pdcKey != null) return pdcKey;
+        }
+        // Vanilla material fallback for players without custom weapons
         Material mat = item.getType();
         if (SWORD_MATERIALS.contains(mat)) return "SWORD";
         if (AXE_MATERIALS.contains(mat)) return "AXE";
         if (BOW_MATERIALS.contains(mat)) return "BOW";
-        if (mat == Material.STICK && allowVanillaStickAsStaff) return "STAFF";
         if (STAFF_MATERIALS.contains(mat)) return "STAFF";
         if (HAMMER_MATERIALS.contains(mat)) return "HAMMER";
         return null;
@@ -70,37 +82,6 @@ public class WeaponPathManager {
             case "BOW" -> profile.hasBranch(Branch.CAZADOR);
             case "STAFF" -> profile.hasBranch(Branch.MAGO);
             default -> true;
-        };
-    }
-
-    /**
-     * Resolve which combat branch should receive XP rewards for the current weapon key.
-     *
-     * <p>Priority rules are intentionally explicit to avoid drift across modules:
-     * <ul>
-     *   <li>SWORD/AXE prefer GUERRERO, fallback TANQUE.</li>
-     *   <li>HAMMER prefers TANQUE, fallback GUERRERO.</li>
-     *   <li>BOW requires CAZADOR, STAFF requires MAGO.</li>
-     * </ul>
-     *
-     * <p>Returns {@code null} when the profile cannot receive branch XP for that key.
-     */
-    public Branch resolveCombatBranch(PlayerProfile profile, String weaponKey) {
-        if (profile == null || weaponKey == null) return null;
-        return switch (weaponKey) {
-            case "SWORD", "AXE" -> {
-                if (profile.hasBranch(Branch.GUERRERO)) yield Branch.GUERRERO;
-                if (profile.hasBranch(Branch.TANQUE))  yield Branch.TANQUE;
-                yield null;
-            }
-            case "HAMMER" -> {
-                if (profile.hasBranch(Branch.TANQUE))  yield Branch.TANQUE;
-                if (profile.hasBranch(Branch.GUERRERO)) yield Branch.GUERRERO;
-                yield null;
-            }
-            case "BOW" -> profile.hasBranch(Branch.CAZADOR) ? Branch.CAZADOR : null;
-            case "STAFF" -> profile.hasBranch(Branch.MAGO) ? Branch.MAGO : null;
-            default -> null;
         };
     }
 

@@ -11,7 +11,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.menu.shop.BlacksmithGui;
 import walhalla.mmo.menu.shop.BlacksmithShopConfig;
 import walhalla.mmo.menu.shop.BlacksmithShopService;
-import walhalla.mmo.menu.shop.BranchMarketGui;
+import walhalla.mmo.menu.shop.HerbalistGui;
+import walhalla.mmo.menu.shop.HerbalistShopConfig;
+import walhalla.mmo.menu.shop.HerbalistShopService;
+import walhalla.mmo.menu.shop.MageGui;
+import walhalla.mmo.menu.shop.MageShopConfig;
+import walhalla.mmo.menu.shop.MageShopService;
 import walhalla.mmo.menu.shop.ShopCommand;
 
 public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
@@ -21,7 +26,12 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
     private BlacksmithShopConfig blacksmithShopConfig;
     private BlacksmithShopService blacksmithShopService;
     private BlacksmithGui blacksmithGui;
-    private BranchMarketGui branchMarketGui;
+    private MageShopConfig mageShopConfig;
+    private MageShopService mageShopService;
+    private MageGui mageGui;
+    private HerbalistShopConfig herbalistShopConfig;
+    private HerbalistShopService herbalistShopService;
+    private HerbalistGui herbalistGui;
 
     @Override
     public void onEnable() {
@@ -54,17 +64,34 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         blacksmithShopConfig.load();
         blacksmithShopService = new BlacksmithShopService(this, blacksmithShopConfig);
         blacksmithGui = new BlacksmithGui(this, blacksmithShopService);
-        branchMarketGui = new BranchMarketGui(blacksmithShopService);
+
+        mageShopConfig = new MageShopConfig(this);
+        mageShopConfig.load();
+        mageShopService = new MageShopService(mageShopConfig);
+        mageGui = new MageGui(this, mageShopService);
+
+        herbalistShopConfig = new HerbalistShopConfig(this);
+        herbalistShopConfig.load();
+        herbalistShopService = new HerbalistShopService(herbalistShopConfig);
+        herbalistGui = new HerbalistGui(this, herbalistShopService);
+
         ShopCommand shopCommand = new ShopCommand(
-            blacksmithGui,
-            branchMarketGui,
-            blacksmithShopConfig,
-            blacksmithShopService
+            blacksmithGui, blacksmithShopConfig,
+            mageGui, mageShopConfig,
+            herbalistGui, herbalistShopConfig
         );
         getCommand("shop").setExecutor(shopCommand);
         getCommand("shop").setTabCompleter(shopCommand);
         getCommand("herrero").setExecutor(shopCommand);
         getCommand("herrero").setTabCompleter(shopCommand);
+        getCommand("mago").setExecutor(shopCommand);
+        getCommand("mago").setTabCompleter(shopCommand);
+        getCommand("donhierbas").setExecutor(shopCommand);
+        getCommand("donhierbas").setTabCompleter(shopCommand);
+        getCommand("hierbas").setExecutor(shopCommand);
+        getCommand("hierbas").setTabCompleter(shopCommand);
+        getCommand("boticario").setExecutor(shopCommand);
+        getCommand("boticario").setTabCompleter(shopCommand);
 
         getCommand("guide").setExecutor((sender, cmd, label, args) -> {
             if (!(sender instanceof org.bukkit.entity.Player p)) {
@@ -101,5 +128,6 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         if (hud != null) hud.remove(e.getPlayer());
         if (blacksmithGui != null) blacksmithGui.clearSelection(e.getPlayer());
+        if (herbalistGui != null) herbalistGui.clearSelection(e.getPlayer());
     }
 }

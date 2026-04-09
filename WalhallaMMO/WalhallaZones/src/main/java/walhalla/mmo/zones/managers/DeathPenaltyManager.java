@@ -62,6 +62,8 @@ public class DeathPenaltyManager {
         }
         // Main hand weapon
         applyDurabilityToItem(player.getInventory().getItemInMainHand(), lossFraction);
+        // Off-hand (shield, torch, etc.)
+        applyDurabilityToItem(player.getInventory().getItemInOffHand(), lossFraction);
     }
 
     private void applyDurabilityToItem(ItemStack item, double lossFraction) {

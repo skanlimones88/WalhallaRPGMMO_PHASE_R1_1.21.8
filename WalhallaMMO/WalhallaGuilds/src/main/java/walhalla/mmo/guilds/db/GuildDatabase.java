@@ -51,8 +51,25 @@ public class GuildDatabase {
                     display_name         TEXT    NOT NULL,
                     owner_guild_id       INTEGER NOT NULL DEFAULT -1,
                     prime_time_hour      INTEGER NOT NULL DEFAULT -1,
-                    prime_time_duration  INTEGER NOT NULL DEFAULT 60
+                    prime_time_duration  INTEGER NOT NULL DEFAULT 60,
+                    xp_bonus             REAL    NOT NULL DEFAULT 0.0,
+                    wcoin_bonus          REAL    NOT NULL DEFAULT 0.0,
+                    market_tax_reduction_bps INTEGER NOT NULL DEFAULT 0
                 )""");
+        }
+        ensureColumn("guild_territories", "xp_bonus", "REAL NOT NULL DEFAULT 0.0");
+        ensureColumn("guild_territories", "wcoin_bonus", "REAL NOT NULL DEFAULT 0.0");
+        ensureColumn("guild_territories", "market_tax_reduction_bps", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    private void ensureColumn(String table, String column, String definition) throws SQLException {
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        } catch (SQLException e) {
+            String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+            if (!msg.contains("duplicate column") && !msg.contains("already exists")) {
+                throw e;
+            }
         }
     }
 
@@ -173,13 +190,19 @@ public class GuildDatabase {
 
     public void saveTerritory(GuildTerritory t) {
         String sql = """
-            INSERT INTO guild_territories (id, display_name, owner_guild_id, prime_time_hour, prime_time_duration)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO guild_territories (
+                id, display_name, owner_guild_id, prime_time_hour, prime_time_duration,
+                xp_bonus, wcoin_bonus, market_tax_reduction_bps
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 display_name = excluded.display_name,
                 owner_guild_id = excluded.owner_guild_id,
                 prime_time_hour = excluded.prime_time_hour,
-                prime_time_duration = excluded.prime_time_duration
+                prime_time_duration = excluded.prime_time_duration,
+                xp_bonus = excluded.xp_bonus,
+                wcoin_bonus = excluded.wcoin_bonus,
+                market_tax_reduction_bps = excluded.market_tax_reduction_bps
             """;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, t.getId());
@@ -187,6 +210,9 @@ public class GuildDatabase {
             ps.setInt(3, t.getOwnerGuildId());
             ps.setInt(4, t.getPrimeTimeHour());
             ps.setInt(5, t.getPrimeTimeDurationMin());
+            ps.setDouble(6, t.getXpBonus());
+            ps.setDouble(7, t.getWcoinBonus());
+            ps.setInt(8, t.getMarketTaxReductionBps());
             ps.executeUpdate();
         } catch (SQLException e) {
             log.warning("GuildDatabase saveTerritory: " + e.getMessage());
@@ -201,6 +227,10 @@ public class GuildDatabase {
                 GuildTerritory t = new GuildTerritory(rs.getString("id"), rs.getString("display_name"));
                 t.setOwnerGuildId(rs.getInt("owner_guild_id"));
                 t.setPrimeTimeHour(rs.getInt("prime_time_hour"));
+                t.setPrimeTimeDurationMin(rs.getInt("prime_time_duration"));
+                t.setXpBonus(rs.getDouble("xp_bonus"));
+                t.setWcoinBonus(rs.getDouble("wcoin_bonus"));
+                t.setMarketTaxReductionBps(rs.getInt("market_tax_reduction_bps"));
                 result.add(t);
             }
         } catch (SQLException e) {

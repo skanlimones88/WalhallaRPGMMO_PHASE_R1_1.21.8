@@ -93,7 +93,7 @@ public class XPManager {
      * @param rawXp   raw XP amount before anti-grind filtering (must be &gt; 0)
      * @return a {@link LevelUpEvent} if the player levelled up, otherwise {@code null}
      */
-    public LevelUpEvent addBranchXP(PlayerProfile profile, Branch branch, int rawXp) {
+    public LevelUpEvent addBranchXP(PlayerProfile profile, Branch branch, long rawXp) {
         if (profile == null || branch == null || rawXp <= 0) return null;
         if (!profile.hasBranch(branch)) return null;
 
@@ -105,7 +105,7 @@ public class XPManager {
             if (BURST_PENALTY_FACTOR == 0.0) {
                 return null; // Fully blocked — too fast, no XP
             }
-            rawXp = (int) Math.max(1, Math.floor(rawXp * BURST_PENALTY_FACTOR));
+            rawXp = Math.max(1L, Math.round(rawXp * BURST_PENALTY_FACTOR));
         }
         lastGrantTimestamp.put(burstKey, now);
 
@@ -118,7 +118,7 @@ public class XPManager {
         long grantable    = maxXpAllowed - currentXp;
         if (grantable <= 0) return null;
 
-        int actualXp = (int) Math.min(rawXp, grantable);
+        long actualXp = Math.min(rawXp, grantable);
 
         // ── Apply XP (profile.addBranchXP calls markDirty internally) ─────────
         profile.addBranchXP(branch, actualXp);

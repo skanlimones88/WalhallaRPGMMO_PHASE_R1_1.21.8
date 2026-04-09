@@ -34,6 +34,8 @@ public class PlayerProfile {
     private boolean firstJoin = false;
     // Set to true once onboarding flow has been completed.
     private boolean onboardingComplete = false;
+    // Endgame progression loop: prestige count (voluntary resets).
+    private int prestigeLevel = 0;
 
     public PlayerProfile(UUID uuid, String playerName) {
         this.uuid = uuid;
@@ -141,14 +143,35 @@ public class PlayerProfile {
         dirty = true;
     }
 
+    public int getPrestigeLevel() { return prestigeLevel; }
+    public void setPrestigeLevel(int prestigeLevel) {
+        this.prestigeLevel = Math.max(0, prestigeLevel);
+        dirty = true;
+    }
+    public void incrementPrestige() {
+        this.prestigeLevel++;
+        dirty = true;
+    }
+
     // Used when loading from DB
     public void loadBranch(Branch branch, long xp) {
         branches.add(branch);
         branchXP.put(branch, xp);
     }
 
+    public void setBranchXP(Branch branch, long xp) {
+        if (!branches.contains(branch)) return;
+        branchXP.put(branch, Math.max(0L, xp));
+        dirty = true;
+    }
+
     public void loadWeaponAffinity(String weaponKey, int points) {
         weaponAffinity.put(weaponKey, points);
+    }
+
+    public void resetAllWeaponAffinity() {
+        weaponAffinity.clear();
+        dirty = true;
     }
 
     // ── Skill XP ─────────────────────────────────────────────────────────────
@@ -170,5 +193,10 @@ public class PlayerProfile {
     public void loadSkillXP(Map<String, Integer> data) {
         skillXP.clear();
         skillXP.putAll(data);
+    }
+
+    public void resetAllSkillXP() {
+        skillXP.clear();
+        dirty = true;
     }
 }

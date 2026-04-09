@@ -1,0 +1,2 @@
+objectives:
+  onboarding_kill: "mobkill ZOMBIE,SKELETON,SPIDER 3 notify conditions:onboarding_started,!onboarding_kill_done events:onboarding_kill_done"

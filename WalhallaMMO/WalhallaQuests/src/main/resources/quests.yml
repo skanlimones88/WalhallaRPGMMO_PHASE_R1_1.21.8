@@ -1,0 +1,197 @@
+# WalhallaMMO — Quest definitions
+# Each key under 'quests' is the quest id (lowercase, underscores).
+#
+# Field reference:
+#   display-name:      string  — shown in /quest list
+#   description:       string  — flavour text
+#   repeatable:        boolean — can player start again after claiming reward?
+#   min-affinity-tier: int     — minimum weapon affinity tier required to unlock (0 = always)
+#   reward.wcoin:      long
+#   reward.gloria:     int
+#   reward.affinity-key: string (weapon key) or omit for no affinity reward
+#   reward.affinity-xp:  int
+#   objectives:        list
+#     - type:        KILL_MOB | GATHER_ITEM | REACH_AFFINITY | COMPLETE_DUNGEON | KILL_BOSS | EARN_WCOIN
+#       target:      entity/material/weapon key or "any"
+#       required:    int
+#       description: string
+
+quests:
+
+  # ── Story quests (one-time) ──────────────────────────────────────────────────
+
+  primer_sangre:
+    display-name: "Primer Sangre"
+    description: "Demuestra tu valor eliminando a las primeras amenazas."
+    repeatable: false
+    min-affinity-tier: 0
+    reward:
+      wcoin: 200
+      gloria: 10
+      affinity-key: "SWORD"
+      affinity-xp: 50
+    objectives:
+      - type: KILL_MOB
+        target: ZOMBIE
+        required: 20
+        description: "Mata Zombies"
+      - type: KILL_MOB
+        target: SKELETON
+        required: 10
+        description: "Mata Esqueletos"
+
+  camino_del_guerrero:
+    display-name: "Camino del Guerrero"
+    description: "Forja tu destino como guerrero de Walhalla."
+    repeatable: false
+    min-affinity-tier: 1
+    reward:
+      wcoin: 500
+      gloria: 25
+      affinity-key: "SWORD"
+      affinity-xp: 200
+    objectives:
+      - type: REACH_AFFINITY
+        target: SWORD
+        required: 1
+        description: "Alcanza tier 1 con SWORD"
+      - type: KILL_MOB
+        target: any
+        required: 100
+        description: "Mata 100 enemigos"
+
+  forjador_de_runas:
+    display-name: "Forjador de Runas"
+    description: "Aprende el arte de la modificación de armas."
+    repeatable: false
+    min-affinity-tier: 0
+    reward:
+      wcoin: 400
+      gloria: 15
+    objectives:
+      - type: GATHER_ITEM
+        target: IRON_ORE
+        required: 30
+        description: "Recoge hierro"
+      - type: GATHER_ITEM
+        target: GOLD_ORE
+        required: 10
+        description: "Recoge oro"
+      - type: GATHER_ITEM
+        target: DIAMOND_ORE
+        required: 5
+        description: "Recoge diamantes"
+
+  primer_dungeon:
+    display-name: "Primer Dungeon"
+    description: "Adéntrate en las profundidades y regresa victorioso."
+    repeatable: false
+    min-affinity-tier: 0
+    reward:
+      wcoin: 600
+      gloria: 30
+    objectives:
+      - type: COMPLETE_DUNGEON
+        target: any
+        required: 1
+        description: "Completa un dungeon"
+
+  cazador_de_bosses:
+    display-name: "Cazador de Bosses"
+    description: "Derrota a un boss de dungeon para probar tu valor."
+    repeatable: false
+    min-affinity-tier: 1
+    reward:
+      wcoin: 1000
+      gloria: 50
+    objectives:
+      - type: KILL_BOSS
+        target: any
+        required: 1
+        description: "Derrota un boss"
+
+  leyenda_de_walhalla:
+    display-name: "Leyenda de Walhalla"
+    description: "Solo los más fuertes alcanzan esta distinción."
+    repeatable: false
+    min-affinity-tier: 3
+    reward:
+      wcoin: 5000
+      gloria: 500
+    objectives:
+      - type: REACH_AFFINITY
+        target: SWORD
+        required: 3
+        description: "Tier 3 SWORD"
+      - type: KILL_BOSS
+        target: any
+        required: 3
+        description: "Derrota 3 bosses"
+      - type: COMPLETE_DUNGEON
+        target: any
+        required: 5
+        description: "Completa 5 dungeons"
+
+  # ── Repeatable weekly quests ─────────────────────────────────────────────────
+
+  caza_semanal_basica:
+    display-name: "Caza Semanal"
+    description: "Misión semanal: elimina amenazas del territorio."
+    repeatable: true
+    min-affinity-tier: 0
+    reward:
+      wcoin: 300
+      gloria: 20
+    objectives:
+      - type: KILL_MOB
+        target: any
+        required: 200
+        description: "Mata 200 enemigos"
+
+  recoleccion_semanal:
+    display-name: "Recolección Semanal"
+    description: "Abastece al gremio con recursos del mundo."
+    repeatable: true
+    min-affinity-tier: 0
+    reward:
+      wcoin: 250
+      gloria: 15
+    objectives:
+      - type: GATHER_ITEM
+        target: any
+        required: 100
+        description: "Recoge 100 recursos"
+
+  conquista_semanal:
+    display-name: "Conquista Semanal"
+    description: "Completa dungeons esta semana."
+    repeatable: true
+    min-affinity-tier: 1
+    reward:
+      wcoin: 800
+      gloria: 40
+    objectives:
+      - type: COMPLETE_DUNGEON
+        target: any
+        required: 3
+        description: "Completa 3 dungeons"
+
+  mazo_del_destino:
+    display-name: "El Mazo del Destino"
+    description: "Hazte maestro del martillo."
+    repeatable: false
+    min-affinity-tier: 1
+    reward:
+      wcoin: 700
+      gloria: 35
+      affinity-key: "HAMMER"
+      affinity-xp: 300
+    objectives:
+      - type: REACH_AFFINITY
+        target: HAMMER
+        required: 2
+        description: "Tier 2 HAMMER"
+      - type: KILL_MOB
+        target: any
+        required: 50
+        description: "Mata 50 con HAMMER"

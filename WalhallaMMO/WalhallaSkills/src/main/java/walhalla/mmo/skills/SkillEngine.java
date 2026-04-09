@@ -19,11 +19,25 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Vector;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves and executes active skills.
  */
 public class SkillEngine {
+
+    // ── Cast state machine ────────────────────────────────────────────────────
+
+    private record CastState(
+        SkillDefinition skill,
+        String weaponKey,
+        org.bukkit.boss.BossBar castBar,
+        org.bukkit.scheduler.BukkitTask castTask
+    ) {}
+
+    private final Map<UUID, CastState> activeCasts = new ConcurrentHashMap<>();
+
+    // ─────────────────────────────────────────────────────────────────────────
 
     private final SkillRegistry registry;
     private final CooldownManager cooldowns;
@@ -113,8 +127,82 @@ public class SkillEngine {
         }
 
         cooldowns.setCooldown(player.getUniqueId(), skill.id, skill.cooldownTicks);
+
+        if (skill.castTimeTicks > 0) {
+            startCast(player, skill, weaponKey);
+        } else {
+            executeSkill(player, skill);
+        }
+    }
+
+    // ── Cast state machine ────────────────────────────────────────────────────
+
+    private void startCast(Player player, SkillDefinition skill, String weaponKey) {
+        // Cancel any existing cast before starting a new one
+        interruptCast(player, null);
+
+        var bar = Bukkit.createBossBar(
+            "§e✦ §f" + skill.displayName + " §8— §7Cargando...",
+            org.bukkit.boss.BarColor.WHITE, org.bukkit.boss.BarStyle.SOLID
+        );
+        bar.addPlayer(player);
+        bar.setProgress(1.0);
+
+        final long[] elapsed = {0};
+        int totalTicks = skill.castTimeTicks;
+        var task = new org.bukkit.scheduler.BukkitRunnable() {
+            @Override public void run() {
+                if (!player.isOnline()) {
+                    cancel();
+                    bar.removeAll();
+                    activeCasts.remove(player.getUniqueId());
+                    return;
+                }
+                elapsed[0]++;
+                if (elapsed[0] >= totalTicks) {
+                    cancel();
+                    bar.removeAll();
+                    activeCasts.remove(player.getUniqueId());
+                    executeSkill(player, skill);
+                    return;
+                }
+                double progress = 1.0 - ((double) elapsed[0] / totalTicks);
+                bar.setProgress(Math.max(0.001, progress));
+            }
+        }.runTaskTimer(plugin, 0L, 1L);
+
+        activeCasts.put(player.getUniqueId(), new CastState(skill, weaponKey, bar, task));
+        player.sendActionBar(Component.text("§e✦ §f" + skill.displayName
+            + " §8— §7" + (totalTicks / 20) + "s"));
+    }
+
+    /**
+     * Interrupt a cast in progress.
+     * @param reason message suffix shown to the player; null = silent (used when starting a new cast).
+     * @return true if a cast was actually interrupted.
+     */
+    public boolean interruptCast(Player player, String reason) {
+        CastState state = activeCasts.remove(player.getUniqueId());
+        if (state == null) return false;
+        state.castTask().cancel();
+        state.castBar().removeAll();
+        if (reason != null) {
+            player.sendActionBar(Component.text("§c✗ §f" + state.skill().displayName
+                + " §7— §c" + reason));
+            player.getWorld().playSound(player.getLocation(),
+                Sound.BLOCK_NOTE_BLOCK_BASS, 0.5f, 0.8f);
+        }
+        return true;
+    }
+
+    /** @return true if the player is currently in a cast. */
+    public boolean isCasting(UUID uuid) {
+        return activeCasts.containsKey(uuid);
+    }
+
+    private void executeSkill(Player player, SkillDefinition skill) {
         player.sendActionBar(Component.text("§6⚔ §f" + skill.displayName));
-        spawnSkillCastEffect(player, slot, skill.displayName);
+        spawnSkillCastEffect(player, skill.slot, skill.displayName);
         skill.executor.accept(player, this);
         skillXPManager.addXP(player, skill.id, SkillXPManager.XP_PER_CAST);
         showCooldownBar(player, skill);

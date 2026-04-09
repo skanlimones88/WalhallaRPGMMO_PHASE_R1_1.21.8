@@ -23,6 +23,10 @@ import java.util.Optional;
  */
 public class WeaponItem {
 
+    /** Shared namespace key — readable by WeaponPathManager in WalhallaCore. */
+    private static final NamespacedKey KEY_WEAPON_KEY =
+        new NamespacedKey("walhalla", "weapon_key");
+
     private final NamespacedKey KEY_WEAPON_ID;
     private final NamespacedKey KEY_DAMAGE_MOD;
     private final NamespacedKey KEY_SPEED_MOD;
@@ -43,7 +47,8 @@ public class WeaponItem {
         meta.setLore(buildLore(def));
 
         // PDC
-        meta.getPersistentDataContainer().set(KEY_WEAPON_ID, PersistentDataType.STRING, def.id);
+        meta.getPersistentDataContainer().set(KEY_WEAPON_ID,  PersistentDataType.STRING, def.id);
+        meta.getPersistentDataContainer().set(KEY_WEAPON_KEY, PersistentDataType.STRING, def.weaponKey);
 
         // Attribute modifiers — attack damage
         meta.addAttributeModifier(Attribute.ATTACK_DAMAGE,

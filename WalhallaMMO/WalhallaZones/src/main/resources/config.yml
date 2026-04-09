@@ -1,6 +1,8 @@
 # Integration tuning
 integration:
   mob-kill:
+    contested-zone-reward-multiplier: 1.2
+    dangerous-zone-reward-multiplier: 1.5
     black-zone-reward-multiplier: 1.5
   worldguard:
     enabled: true
@@ -82,6 +84,10 @@ encounters:
 world-defaults:
   # Overworld outside all configured cities resolves to DANGEROUS.
   extra-black-worlds: []
+
+recommended-entry:
+  dangerous-min-level: 15
+  black-min-level: 30
 
 
 # Optional managed player spawn. Set with /whzones spawn set

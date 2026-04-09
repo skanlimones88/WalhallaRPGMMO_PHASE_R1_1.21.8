@@ -55,7 +55,8 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
 
         int max = BASE_MANA + affinityTier * MANA_PER_TIER + intStat * MANA_PER_INT;
         maxManaCache.put(uuid, max);
-        currentMana.putIfAbsent(uuid, max); // full mana on first init
+        // First init => full mana; refresh/rebalance => clamp current to the new max.
+        currentMana.compute(uuid, (_k, cur) -> cur == null ? max : Math.min(cur, max));
     }
 
     /** Returns current mana (0 if not initialised). */
@@ -97,9 +98,6 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
      */
     public void updateMaxMana(UUID uuid, int newAffinityTier) {
         initPlayer(uuid, newAffinityTier);
-        // Cap current mana to new max (tier can only increase, but guard anyway)
-        int max = maxManaCache.getOrDefault(uuid, BASE_MANA);
-        currentMana.computeIfPresent(uuid, (k, cur) -> Math.min(cur, max));
     }
 
     /** Remove cached data on logout. */

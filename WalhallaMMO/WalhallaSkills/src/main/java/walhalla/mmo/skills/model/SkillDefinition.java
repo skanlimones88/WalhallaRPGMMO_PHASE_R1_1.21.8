@@ -18,6 +18,11 @@ public final class SkillDefinition {
     /** Cooldown in ticks. */
     public final int cooldownTicks;
     /**
+     * Cast time in ticks (0 = instant execution).
+     * While casting, movement or incoming damage cancels the skill.
+     */
+    public final int castTimeTicks;
+    /**
      * Optional subrama this skill belongs to, or null for base skills.
      * If set, only players with this subrama can use this skill.
      */
@@ -25,16 +30,29 @@ public final class SkillDefinition {
     /** Execution logic. */
     public final BiConsumer<Player, SkillEngine> executor;
 
+    /**
+     * Convenience constructor for instant-cast skills (castTimeTicks = 0).
+     * Preserves backward compatibility with existing SkillRegistry registrations.
+     */
     public SkillDefinition(String id, String displayName, String description,
                            SkillSlot slot, int cooldownTicks,
                            String subrama,
                            BiConsumer<Player, SkillEngine> executor) {
-        this.id           = id;
-        this.displayName  = displayName;
-        this.description  = description;
-        this.slot         = slot;
+        this(id, displayName, description, slot, cooldownTicks, 0, subrama, executor);
+    }
+
+    /** Full constructor — use for skills that require a cast time. */
+    public SkillDefinition(String id, String displayName, String description,
+                           SkillSlot slot, int cooldownTicks, int castTimeTicks,
+                           String subrama,
+                           BiConsumer<Player, SkillEngine> executor) {
+        this.id            = id;
+        this.displayName   = displayName;
+        this.description   = description;
+        this.slot          = slot;
         this.cooldownTicks = cooldownTicks;
-        this.subrama      = subrama;
-        this.executor     = executor;
+        this.castTimeTicks = castTimeTicks;
+        this.subrama       = subrama;
+        this.executor      = executor;
     }
 }

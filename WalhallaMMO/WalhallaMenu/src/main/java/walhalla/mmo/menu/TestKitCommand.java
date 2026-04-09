@@ -140,7 +140,12 @@ public class TestKitCommand implements CommandExecutor, TabCompleter {
             var subMgr = skp.getSkillEngine().getSubramaManager();
             for (Map.Entry<String, String[]> e : walhalla.mmo.skills.SubramaManager.OPTIONS.entrySet()) {
                 subMgr.resetSubrama(uuid, e.getKey());
-                subMgr.setSubrama(uuid, e.getKey(), e.getValue()[0]);
+                String selected = e.getValue()[0];
+                subMgr.setSubrama(uuid, e.getKey(), selected);
+                if ("STAFF".equals(e.getKey())
+                    && sPlugin instanceof walhalla.mmo.spells.WalhallaSpellsPlugin sp) {
+                    sp.notifyStaffSubrama(uuid, selected);
+                }
             }
         }
 
