@@ -57,6 +57,27 @@ public class DungeonDefinition {
             0.5, 72.0, 0.5, 0f, 0f, List.of());
     }
 
+    /**
+     * Backward-compatible constructor kept for legacy manager code paths that still
+     * pass explicit entry coordinates + encounter list without full mode metadata.
+     */
+    public DungeonDefinition(
+        String id,
+        String displayName,
+        DungeonType type,
+        String worldName,
+        double entryX,
+        double entryY,
+        double entryZ,
+        float entryYaw,
+        float entryPitch,
+        List<DungeonMobSpawn> encounterMobs
+    ) {
+        this(id, displayName, type, DungeonMode.KEY_INSTANCE, worldName, type.minPlayers, type.maxPlayers,
+            true, 1, 0.18, defaultBoss(type), 1, 72.0, 1200, false, false,
+            entryX, entryY, entryZ, entryYaw, entryPitch, encounterMobs);
+    }
+
     public DungeonDefinition(
         String id,
         String displayName,

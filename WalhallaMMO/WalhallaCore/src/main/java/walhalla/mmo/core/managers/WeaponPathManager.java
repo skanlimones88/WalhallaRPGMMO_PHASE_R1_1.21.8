@@ -167,6 +167,30 @@ public class WeaponPathManager {
     }
 
     /**
+     * Compatibility helper used by combat/boss systems to map weapon context to branch.
+     */
+    public Branch resolveCombatBranch(PlayerProfile profile, String weaponKey) {
+        if (weaponKey != null) {
+            return switch (weaponKey.toUpperCase()) {
+                case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
+                case "BOW" -> Branch.CAZADOR;
+                case "STAFF" -> Branch.MAGO;
+                default -> fallbackCombatBranch(profile);
+            };
+        }
+        return fallbackCombatBranch(profile);
+    }
+
+    private Branch fallbackCombatBranch(PlayerProfile profile) {
+        if (profile == null) return Branch.GUERRERO;
+        if (profile.hasBranch(Branch.GUERRERO)) return Branch.GUERRERO;
+        if (profile.hasBranch(Branch.CAZADOR)) return Branch.CAZADOR;
+        if (profile.hasBranch(Branch.MAGO)) return Branch.MAGO;
+        if (profile.hasBranch(Branch.TANQUE)) return Branch.TANQUE;
+        return Branch.GUERRERO;
+    }
+
+    /**
      * Return affinity tier (0-5) based on total points.
      * Other modules use this to determine damage bonuses / skill unlocks.
      */
