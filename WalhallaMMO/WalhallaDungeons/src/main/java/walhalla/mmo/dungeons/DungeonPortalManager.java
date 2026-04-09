@@ -9,34 +9,1036 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
-import walhalla.mmo.dungeons.model.DungeonMode;
+import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Builds and manages dungeon portals, world-rift spawns, and portal entry.
+ * Handles dungeon portal visuals and interaction.
+ * Portals are rendered as vertical cave mouths inspired by Albion's style.
  */
 public class DungeonPortalManager {
 
-    private static final long PORTAL_ENTRY_COOLDOWN_MS = 1800L;
-    private static final int PROXIMITY_PORTAL_SEARCH_RADIUS = 1;
-    private static final int RIFT_SPAWN_ANNOUNCE_RADIUS = 96;
+    private static final long ACTIVATION_COOLDOWN_MS = 1500L;
+    private static final double INTERACT_FALLBACK_DISTANCE_SQ = 16.0;
+    private static final double INTERACT_PLAYER_DISTANCE_SQ = 20.25;
+    private static final double HINT_DISTANCE_SQ = 20.25; // 4.5 blocks radius
+    private static final long CONTESTED_PORTAL_LIFETIME_MS = 20L * 60L * 1000L;
+    private static final long CONTESTED_START_DELAY_MS = 30L * 1000L;
+    private static final int CONTESTED_NEARBY_CHUNK_RADIUS = 3;
+    private static final int CONTESTED_TARGET_MIN = 4;
+    private static final int CONTESTED_TARGET_PER_PLAYER = 2;
+    private static final int CONTESTED_TARGET_MAX = 24;
+    private static final double CONTESTED_MIN_PORTAL_DISTANCE_SQ = 48.0 * 48.0;
+
+    private final JavaPlugin plugin;
+    private final DungeonManager dungeonManager;
+
+    private final Map<BlockKey, String> triggerBlocks = new ConcurrentHashMap<>();
+    private final Map<String, Location> portalCenters = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> activationCooldown = new ConcurrentHashMap<>();
+    private final Map<UUID, ContestedWorldPortal> contestedPortals = new ConcurrentHashMap<>();
+    private final Map<BlockKey, UUID> contestedTriggerBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<BlockKey, Material>> contestedPortalOriginalBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<BlockKey>> contestedPortalTrackedBlocks = new ConcurrentHashMap<>();
+    private final Map<BlockKey, UUID> sessionExitTriggerBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<BlockKey, Material>> sessionExitOriginalBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<BlockKey>> sessionExitTrackedBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> sessionExitCenters = new ConcurrentHashMap<>();
+
+    private int fxTaskId = -1;
+    private long fxTicks = 0L;
+
+    public DungeonPortalManager(JavaPlugin plugin, DungeonManager dungeonManager) {
+        this.plugin = plugin;
+        this.dungeonManager = dungeonManager;
+    }
+
+    public int rebuildConfiguredPortals() {
+        clearState();
+        int built = 0;
+        for (DungeonDefinition definition : dungeonManager.getAllDefinitions()) {
+            if (definition.getType() == DungeonType.CONTESTED) {
+                continue;
+            }
+            if (buildPortal(definition)) {
+                built++;
+            }
+        }
+        startFxTask();
+        return built;
+    }
+
+    public boolean rebuildPortal(String dungeonId) {
+        DungeonDefinition definition = dungeonManager.getDefinition(dungeonId);
+        if (definition == null) {
+            return false;
+        }
+        if (definition.getType() == DungeonType.CONTESTED) {
+            return false;
+        }
+        removePortal(dungeonId);
+        boolean built = buildPortal(definition);
+        if (built) {
+            startFxTask();
+        }
+        return built;
+    }
+
+    public void shutdown() {
+        if (fxTaskId != -1) {
+            Bukkit.getScheduler().cancelTask(fxTaskId);
+            fxTaskId = -1;
+        }
+        clearState();
+    }
+
+    public boolean handleInteract(Player player, Block clickedBlock) {
+        if (clickedBlock != null) {
+            UUID exitSessionId = sessionExitTriggerBlocks.get(key(clickedBlock));
+            if (exitSessionId != null) {
+                return handleSessionExitInteract(player, exitSessionId);
+            }
+        }
+
+        UUID contestedPortalId = resolveContestedPortal(clickedBlock, player);
+        if (contestedPortalId != null) {
+            return handleContestedPortalInteract(player, contestedPortalId);
+        }
+
+        String dungeonId = null;
+        if (clickedBlock != null) {
+            dungeonId = triggerBlocks.get(key(clickedBlock));
+            if (dungeonId == null) {
+                dungeonId = findNearestPortal(clickedBlock.getLocation(), INTERACT_FALLBACK_DISTANCE_SQ);
+            }
+        } else {
+            dungeonId = findNearestPortal(player.getLocation(), INTERACT_PLAYER_DISTANCE_SQ);
+        }
+        if (dungeonId == null) {
+            return false;
+        }
+
+        if (isCoolingDown(player.getUniqueId())) {
+            player.sendActionBar(Component.text("Portal charging...", NamedTextColor.GRAY));
+            return true;
+        }
+
+        setCooldown(player.getUniqueId());
+        player.sendActionBar(Component.text("Entering " + dungeonId + "...", NamedTextColor.AQUA));
+        player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.8f, 1.2f);
+
+        DungeonManager.StartResult result = dungeonManager.startSessionFromPortal(player, dungeonId);
+        switch (result) {
+            case OK -> {
+                player.playSound(player.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.0f);
+                player.sendMessage("\u00A7aPortal activated: \u00A7e" + dungeonId);
+            }
+            case DUNGEON_NOT_FOUND -> player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            case WORLD_NOT_FOUND -> player.sendMessage("\u00A7cDungeon world is not loaded. Ask an admin to run /dungeon worldcheck.");
+            case ALREADY_IN_DUNGEON -> player.sendMessage("\u00A7cYou are already inside a dungeon.");
+            case NOT_ENOUGH_PLAYERS -> player.sendMessage("\u00A7cYour party does not meet this dungeon's requirements.");
+            case TOO_MANY_PLAYERS -> player.sendMessage("\u00A7cYour party is too large for this dungeon.");
+            case NO_KEY -> player.sendMessage("\u00A7cYou need a key to use this portal.");
+        }
+        return true;
+    }
+
+    public void handleProximityHint(Player player) {
+        if (findNearestSessionExitCenter(player.getLocation(), HINT_DISTANCE_SQ) != null) {
+            player.sendActionBar(Component.text(
+                "Exit Portal: click to leave dungeon",
+                NamedTextColor.GRAY
+            ));
+            return;
+        }
+        if (findNearestContestedPortal(player.getLocation(), HINT_DISTANCE_SQ) != null) {
+            player.sendActionBar(Component.text(
+                "Contested Dungeon: click portal to reserve and enter",
+                NamedTextColor.GRAY
+            ));
+            return;
+        }
+        String nearestPortal = findNearestPortal(player.getLocation(), HINT_DISTANCE_SQ);
+        if (nearestPortal == null) {
+            return;
+        }
+        player.sendActionBar(Component.text(
+            "Dungeon Portal: click the cave entrance to enter",
+            NamedTextColor.GRAY
+        ));
+    }
+
+    private void clearState() {
+        clearContestedPortals();
+        clearSessionExitPortals();
+        triggerBlocks.clear();
+        portalCenters.clear();
+        activationCooldown.clear();
+    }
+
+    private void removePortal(String dungeonId) {
+        triggerBlocks.entrySet().removeIf(entry -> dungeonId.equals(entry.getValue()));
+        portalCenters.remove(dungeonId);
+    }
+
+    private boolean buildPortal(DungeonDefinition definition) {
+        World world = Bukkit.getWorld(definition.getWorldName());
+        if (world == null) {
+            return false;
+        }
+
+        Location center = definition.createEntryLocation(world);
+        Facing facing = Facing.fromYaw(center.getYaw());
+        int baseX = center.getBlockX();
+        int baseY = center.getBlockY();
+        int baseZ = center.getBlockZ();
+
+        carveTunnel(world, definition.getId(), baseX, baseY, baseZ, facing);
+        shapeOuterMound(world, baseX, baseY, baseZ, facing);
+        placeEntranceFrame(world, definition.getId(), baseX, baseY, baseZ, facing);
+        placePortalDecor(world, baseX, baseY, baseZ, facing);
+        registerTriggerVolume(definition.getId(), world, baseX, baseY, baseZ, facing);
+
+        Location centerHint = blockToLocation(world, baseX, baseY, baseZ, facing, 0, 1, 0);
+        portalCenters.put(definition.getId(), centerHint);
+        return true;
+    }
+
+    private void carveTunnel(World world, String dungeonId, int baseX, int baseY, int baseZ, Facing facing) {
+        for (int z = 0; z <= 6; z++) {
+            int drop = z / 2;
+            for (int x = -2; x <= 2; x++) {
+                for (int y = 0; y <= 3; y++) {
+                    setType(world, baseX, baseY, baseZ, facing, x, y - drop, z, Material.AIR);
+                }
+                setType(world, baseX, baseY, baseZ, facing, x, -1 - drop, z, floorMaterial(z));
+                if (Math.abs(x) == 2) {
+                    setType(world, baseX, baseY, baseZ, facing, x, 0 - drop, z, Material.COBBLED_DEEPSLATE);
+                }
+            }
+
+            for (int x = -3; x <= 3; x++) {
+                for (int y = -1 - drop; y <= 4 - drop; y++) {
+                    boolean boundary = Math.abs(x) == 3 || y == -1 - drop || y == 4 - drop;
+                    if (boundary) {
+                        setType(world, baseX, baseY, baseZ, facing, x, y, z, caveMaterial(y));
+                    }
+                }
+            }
+        }
+    }
+
+    private void shapeOuterMound(World world, int baseX, int baseY, int baseZ, Facing facing) {
+        for (int z = -1; z <= 3; z++) {
+            for (int x = -4; x <= 4; x++) {
+                for (int y = -2; y <= 0; y++) {
+                    if (Math.abs(x) + Math.max(0, z) > 7) {
+                        continue;
+                    }
+                    setType(world, baseX, baseY, baseZ, facing, x, y, z, moundMaterial());
+                }
+            }
+        }
+    }
+
+    private void placeEntranceFrame(World world, String dungeonId, int baseX, int baseY, int baseZ, Facing facing) {
+        for (int y = 0; y <= 4; y++) {
+            setType(world, baseX, baseY, baseZ, facing, -2, y, 0, Material.DEEPSLATE_BRICKS);
+            setType(world, baseX, baseY, baseZ, facing, 2, y, 0, Material.DEEPSLATE_BRICKS);
+        }
+        for (int x = -2; x <= 2; x++) {
+            setType(world, baseX, baseY, baseZ, facing, x, 4, 0, Material.POLISHED_DEEPSLATE);
+        }
+
+        setType(world, baseX, baseY, baseZ, facing, -1, 2, 0, Material.CRYING_OBSIDIAN);
+        setType(world, baseX, baseY, baseZ, facing, 1, 2, 0, Material.CRYING_OBSIDIAN);
+        setType(world, baseX, baseY, baseZ, facing, 0, 0, -1, Material.RESPAWN_ANCHOR);
+
+        registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, -2, 1, 0);
+        registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, 2, 1, 0);
+        registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, 0, 0, 0);
+        registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, 0, 1, 0);
+    }
+
+    private void placePortalDecor(World world, int baseX, int baseY, int baseZ, Facing facing) {
+        setType(world, baseX, baseY, baseZ, facing, -3, 0, 0, Material.SOUL_CAMPFIRE);
+        setType(world, baseX, baseY, baseZ, facing, 3, 0, 0, Material.SOUL_CAMPFIRE);
+        setType(world, baseX, baseY, baseZ, facing, -1, 3, 1, Material.SOUL_LANTERN);
+        setType(world, baseX, baseY, baseZ, facing, 1, 3, 1, Material.SOUL_LANTERN);
+        setType(world, baseX, baseY, baseZ, facing, 0, 3, 0, Material.CHISELED_DEEPSLATE);
+    }
+
+    private void registerTriggerVolume(String dungeonId, World world, int baseX, int baseY, int baseZ, Facing facing) {
+        for (int z = -1; z <= 1; z++) {
+            for (int x = -2; x <= 2; x++) {
+                for (int y = 0; y <= 3; y++) {
+                    registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, x, y, z);
+                }
+            }
+        }
+    }
+
+    private void registerTrigger(
+        String dungeonId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        triggerBlocks.put(key(block), dungeonId);
+    }
+
+    private String findNearestPortal(Location location, double maxDistanceSquared) {
+        if (location == null || location.getWorld() == null) {
+            return null;
+        }
+        String nearestId = null;
+        double nearestDistance = maxDistanceSquared;
+        for (Map.Entry<String, Location> entry : portalCenters.entrySet()) {
+            Location portal = entry.getValue();
+            if (portal == null || portal.getWorld() == null) {
+                continue;
+            }
+            if (!portal.getWorld().getUID().equals(location.getWorld().getUID())) {
+                continue;
+            }
+            double distance = portal.distanceSquared(location);
+            if (distance <= nearestDistance) {
+                nearestDistance = distance;
+                nearestId = entry.getKey();
+            }
+        }
+        return nearestId;
+    }
+
+    private void startFxTask() {
+        if (fxTaskId != -1) {
+            return;
+        }
+        fxTaskId = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, () -> {
+            fxTicks++;
+            if (fxTicks % 10L == 0L) {
+                tickContestedWorldPortals();
+            }
+            Collection<Location> centers = collectAllPortalCenters();
+            for (Location center : centers) {
+                if (center == null || center.getWorld() == null) {
+                    continue;
+                }
+                World world = center.getWorld();
+                world.spawnParticle(Particle.PORTAL, center.clone().add(0.0, 1.1, 0.0), 18, 0.9, 1.2, 0.9, 0.06);
+                world.spawnParticle(Particle.SOUL, center.clone().add(0.0, 0.6, 0.0), 8, 0.5, 0.8, 0.5, 0.01);
+                world.spawnParticle(Particle.SMOKE, center.clone().add(0.0, 0.2, 0.0), 4, 0.6, 0.4, 0.6, 0.01);
+                if (fxTicks % 20L == 0L) {
+                    world.playSound(center, Sound.BLOCK_RESPAWN_ANCHOR_AMBIENT, 0.45f, 1.0f);
+                }
+            }
+        }, 20L, 10L);
+    }
+
+    private Collection<Location> collectAllPortalCenters() {
+        List<Location> centers = new ArrayList<>(portalCenters.values());
+        for (ContestedWorldPortal portal : contestedPortals.values()) {
+            if (portal != null && portal.center != null) {
+                centers.add(portal.center);
+            }
+        }
+        centers.addAll(sessionExitCenters.values());
+        return centers;
+    }
+
+    private void tickContestedWorldPortals() {
+        long now = System.currentTimeMillis();
+
+        for (ContestedWorldPortal portal : new ArrayList<>(contestedPortals.values())) {
+            if (portal == null) {
+                continue;
+            }
+            if (portal.reservedSessionId == null && now >= portal.expiresAt) {
+                removeContestedPortal(portal.portalId, true);
+                continue;
+            }
+            if (portal.reservedSessionId == null) {
+                continue;
+            }
+
+            DungeonSession session = dungeonManager.getSession(portal.reservedSessionId);
+            if (session == null || session.isCompleted() || session.isFailed()) {
+                removeContestedPortal(portal.portalId, true);
+                continue;
+            }
+
+            if (session.isEncounterStarted()) {
+                removeContestedPortal(portal.portalId, true);
+                continue;
+            }
+
+            if (!session.allExpectedPlayersInside()) {
+                portal.countdownStartedAt = -1L;
+                portal.lastCountdownSecond = Integer.MIN_VALUE;
+                continue;
+            }
+
+            if (portal.countdownStartedAt <= 0L) {
+                portal.countdownStartedAt = now;
+                for (UUID playerId : session.getPlayers()) {
+                    Player online = Bukkit.getPlayer(playerId);
+                    if (online != null) {
+                        online.sendMessage("Â§dParty complete. Dungeon starts in 30 seconds...");
+                    }
+                }
+            }
+
+            long remainingMs = CONTESTED_START_DELAY_MS - (now - portal.countdownStartedAt);
+            int remainingSeconds = (int) Math.ceil(Math.max(0L, remainingMs) / 1000.0D);
+            if (remainingSeconds != portal.lastCountdownSecond) {
+                sendCountdownOverlay(session, remainingSeconds);
+                portal.lastCountdownSecond = remainingSeconds;
+            }
+
+            if (remainingMs <= 0L) {
+                boolean started = dungeonManager.startPendingEncounter(session.getSessionId());
+                if (started) {
+                    removeContestedPortal(portal.portalId, true);
+                } else {
+                    portal.countdownStartedAt = -1L;
+                    portal.lastCountdownSecond = Integer.MIN_VALUE;
+                }
+            }
+        }
+
+        spawnContestedPortalsIfNeeded();
+    }
+
+    private void spawnContestedPortalsIfNeeded() {
+        List<DungeonDefinition> contestedDefinitions = dungeonManager.getDefinitionsByType(DungeonType.CONTESTED);
+        if (contestedDefinitions.isEmpty()) {
+            return;
+        }
+
+        List<Player> onlinePlayers = new ArrayList<>();
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (!online.isOnline()) continue;
+            if (online.getWorld() == null) continue;
+            if (dungeonManager.isDungeonInstanceWorld(online.getWorld())) continue;
+            onlinePlayers.add(online);
+        }
+        if (onlinePlayers.isEmpty()) {
+            return;
+        }
+
+        int target = Math.max(CONTESTED_TARGET_MIN, onlinePlayers.size() * CONTESTED_TARGET_PER_PLAYER);
+        target = Math.min(target, CONTESTED_TARGET_MAX);
+        if (contestedPortals.size() >= target) {
+            return;
+        }
+
+        int attempts = Math.max(4, target * 3);
+        while (contestedPortals.size() < target && attempts-- > 0) {
+            if (!trySpawnContestedPortal(contestedDefinitions, onlinePlayers)) {
+                continue;
+            }
+        }
+    }
+
+    private boolean trySpawnContestedPortal(List<DungeonDefinition> contestedDefinitions, List<Player> onlinePlayers) {
+        if (contestedDefinitions.isEmpty() || onlinePlayers.isEmpty()) {
+            return false;
+        }
+        DungeonDefinition definition = contestedDefinitions.get(ThreadLocalRandom.current().nextInt(contestedDefinitions.size()));
+        Player anchor = onlinePlayers.get(ThreadLocalRandom.current().nextInt(onlinePlayers.size()));
+        Location spawnLocation = pickContestedSpawnLocation(anchor);
+        if (spawnLocation == null) {
+            return false;
+        }
+
+        UUID portalId = UUID.randomUUID();
+        ContestedWorldPortal portal = new ContestedWorldPortal(
+            portalId,
+            definition.getId(),
+            spawnLocation,
+            System.currentTimeMillis(),
+            System.currentTimeMillis() + CONTESTED_PORTAL_LIFETIME_MS
+        );
+        if (!buildContestedPortal(portal)) {
+            removeContestedPortal(portalId, true);
+            return false;
+        }
+
+        contestedPortals.put(portalId, portal);
+        return true;
+    }
+
+    private Location pickContestedSpawnLocation(Player anchor) {
+        if (anchor == null || anchor.getWorld() == null) {
+            return null;
+        }
+        World world = anchor.getWorld();
+
+        for (int attempt = 0; attempt < 24; attempt++) {
+            int chunkDx = ThreadLocalRandom.current().nextInt(-CONTESTED_NEARBY_CHUNK_RADIUS, CONTESTED_NEARBY_CHUNK_RADIUS + 1);
+            int chunkDz = ThreadLocalRandom.current().nextInt(-CONTESTED_NEARBY_CHUNK_RADIUS, CONTESTED_NEARBY_CHUNK_RADIUS + 1);
+            if (chunkDx == 0 && chunkDz == 0) {
+                continue;
+            }
+
+            int chunkX = anchor.getLocation().getChunk().getX() + chunkDx;
+            int chunkZ = anchor.getLocation().getChunk().getZ() + chunkDz;
+            int blockX = (chunkX << 4) + ThreadLocalRandom.current().nextInt(2, 14);
+            int blockZ = (chunkZ << 4) + ThreadLocalRandom.current().nextInt(2, 14);
+            int blockY = Math.max(world.getHighestBlockYAt(blockX, blockZ) + 1, world.getMinHeight() + 2);
+
+            Location candidate = new Location(
+                world,
+                blockX + 0.5D,
+                blockY,
+                blockZ + 0.5D,
+                ThreadLocalRandom.current().nextFloat() * 360.0F,
+                0.0F
+            );
+            if (!isSpawnLocationSafe(candidate)) {
+                continue;
+            }
+            if (!hasNearbyPlayerInAdjacentChunks(candidate, CONTESTED_NEARBY_CHUNK_RADIUS)) {
+                continue;
+            }
+            if (isPortalTooClose(candidate)) {
+                continue;
+            }
+            return candidate;
+        }
+        return null;
+    }
+
+    private boolean isSpawnLocationSafe(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return false;
+        }
+        Block feet = location.getBlock();
+        Block head = location.clone().add(0.0, 1.0, 0.0).getBlock();
+        Block below = location.clone().add(0.0, -1.0, 0.0).getBlock();
+        return below.getType().isSolid() && feet.isPassable() && head.isPassable();
+    }
+
+    private boolean hasNearbyPlayerInAdjacentChunks(Location center, int chunkRadius) {
+        if (center == null || center.getWorld() == null) {
+            return false;
+        }
+        int maxDistanceBlocks = Math.max(1, chunkRadius) * 16;
+        double maxDistanceSq = maxDistanceBlocks * maxDistanceBlocks;
+        for (Player player : center.getWorld().getPlayers()) {
+            if (player.getLocation().distanceSquared(center) <= maxDistanceSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isPortalTooClose(Location candidate) {
+        for (Location center : portalCenters.values()) {
+            if (center != null
+                && center.getWorld() != null
+                && candidate.getWorld() != null
+                && center.getWorld().getUID().equals(candidate.getWorld().getUID())
+                && center.distanceSquared(candidate) < CONTESTED_MIN_PORTAL_DISTANCE_SQ) {
+                return true;
+            }
+        }
+        for (ContestedWorldPortal portal : contestedPortals.values()) {
+            if (portal == null || portal.center == null || portal.center.getWorld() == null) {
+                continue;
+            }
+            if (candidate.getWorld() != null
+                && portal.center.getWorld().getUID().equals(candidate.getWorld().getUID())
+                && portal.center.distanceSquared(candidate) < CONTESTED_MIN_PORTAL_DISTANCE_SQ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private UUID resolveContestedPortal(Block clickedBlock, Player player) {
+        if (clickedBlock != null) {
+            UUID fromBlock = contestedTriggerBlocks.get(key(clickedBlock));
+            if (fromBlock != null) {
+                return fromBlock;
+            }
+            return findNearestContestedPortal(clickedBlock.getLocation(), INTERACT_FALLBACK_DISTANCE_SQ);
+        }
+        return findNearestContestedPortal(player.getLocation(), INTERACT_PLAYER_DISTANCE_SQ);
+    }
+
+    private UUID findNearestContestedPortal(Location location, double maxDistanceSquared) {
+        if (location == null || location.getWorld() == null) {
+            return null;
+        }
+        UUID nearestId = null;
+        double nearestDistance = maxDistanceSquared;
+        for (ContestedWorldPortal portal : contestedPortals.values()) {
+            if (portal == null || portal.center == null || portal.center.getWorld() == null) {
+                continue;
+            }
+            if (!portal.center.getWorld().getUID().equals(location.getWorld().getUID())) {
+                continue;
+            }
+            double distance = portal.center.distanceSquared(location);
+            if (distance <= nearestDistance) {
+                nearestDistance = distance;
+                nearestId = portal.portalId;
+            }
+        }
+        return nearestId;
+    }
+
+    private Location findNearestSessionExitCenter(Location location, double maxDistanceSquared) {
+        if (location == null || location.getWorld() == null) {
+            return null;
+        }
+        Location nearest = null;
+        double nearestDistance = maxDistanceSquared;
+        for (Location center : sessionExitCenters.values()) {
+            if (center == null || center.getWorld() == null) {
+                continue;
+            }
+            if (!center.getWorld().getUID().equals(location.getWorld().getUID())) {
+                continue;
+            }
+            double distance = center.distanceSquared(location);
+            if (distance <= nearestDistance) {
+                nearestDistance = distance;
+                nearest = center;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean handleContestedPortalInteract(Player player, UUID portalId) {
+        ContestedWorldPortal portal = contestedPortals.get(portalId);
+        if (portal == null) {
+            return false;
+        }
+
+        if (isCoolingDown(player.getUniqueId())) {
+            player.sendActionBar(Component.text("Portal charging...", NamedTextColor.GRAY));
+            return true;
+        }
+        setCooldown(player.getUniqueId());
+
+        if (portal.reservedSessionId == null) {
+            List<Player> party = dungeonManager.resolvePartyMembers(player);
+            DungeonManager.PendingSessionResult created = dungeonManager.createPendingWorldSession(portal.dungeonId, party);
+            if (created.result() != DungeonManager.StartResult.OK || created.sessionId() == null) {
+                switch (created.result()) {
+                    case DUNGEON_NOT_FOUND -> player.sendMessage("\u00A7cUnknown dungeon: " + portal.dungeonId);
+                    case WORLD_NOT_FOUND -> player.sendMessage("\u00A7cDungeon world is not loaded. Ask an admin to run /dungeon worldcheck.");
+                    case ALREADY_IN_DUNGEON -> player.sendMessage("\u00A7cA party member is already in a dungeon.");
+                    case NOT_ENOUGH_PLAYERS -> player.sendMessage("\u00A7cYour party does not meet this dungeon's requirements.");
+                    case TOO_MANY_PLAYERS -> player.sendMessage("\u00A7cYour party is too large for this dungeon.");
+                    case NO_KEY, OK -> player.sendMessage("\u00A7cCould not reserve this portal right now.");
+                }
+                return true;
+            }
+            portal.reservedSessionId = created.sessionId();
+            portal.allowedPlayers.clear();
+            for (Player member : party) {
+                portal.allowedPlayers.add(member.getUniqueId());
+            }
+            player.sendMessage("\u00A7dPortal reserved for your party. Everyone must enter to begin.");
+        }
+
+        if (!portal.allowedPlayers.contains(player.getUniqueId())) {
+            player.sendMessage("\u00A7cThis portal is reserved by another party.");
+            return true;
+        }
+
+        boolean entered = dungeonManager.enterPendingSession(portal.reservedSessionId, player);
+        if (!entered) {
+            player.sendMessage("\u00A7cYou cannot enter this dungeon right now.");
+            return true;
+        }
+
+        player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.8f, 1.2f);
+        player.sendActionBar(Component.text("Entering " + portal.dungeonId + "...", NamedTextColor.AQUA));
+        DungeonSession session = dungeonManager.getSession(portal.reservedSessionId);
+        if (session == null) {
+            return true;
+        }
+
+        int inside = session.getPlayers().size();
+        int expected = session.getExpectedPlayers().size();
+        if (inside < expected) {
+            player.sendMessage("\u00A77Waiting for party: \u00A7e" + inside + "\u00A77/\u00A7e" + expected + "\u00A77 inside.");
+            return true;
+        }
+
+        if (portal.countdownStartedAt <= 0L) {
+            portal.countdownStartedAt = System.currentTimeMillis();
+            portal.lastCountdownSecond = Integer.MIN_VALUE;
+            for (UUID playerId : session.getPlayers()) {
+                Player online = Bukkit.getPlayer(playerId);
+                if (online != null) {
+                    online.sendMessage("\u00A7dAll party members are inside. Dungeon starts in 30 seconds.");
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean handleSessionExitInteract(Player player, UUID sessionId) {
+        if (!dungeonManager.isPlayerInSession(sessionId, player.getUniqueId())) {
+            player.sendMessage("\u00A7cThis exit portal is not linked to your dungeon run.");
+            return true;
+        }
+        if (dungeonManager.exitPlayer(player)) {
+            player.playSound(player.getLocation(), Sound.BLOCK_BEACON_DEACTIVATE, 0.7f, 1.1f);
+            player.sendMessage("\u00A7aYou left the dungeon.");
+        } else {
+            player.sendMessage("\u00A7cCould not leave dungeon right now.");
+        }
+        return true;
+    }
+
+    private void sendCountdownOverlay(DungeonSession session, int secondsRemaining) {
+        if (session == null) {
+            return;
+        }
+        DungeonDefinition definition = session.getDef();
+        int mobs = definition.getEncounterMobCount();
+        String title = "\u00A7d" + definition.getDisplayName();
+        String subtitle = "\u00A77Start in \u00A7f" + secondsRemaining + "s \u00A78| \u00A77Objective \u00A7f" + mobs + " mobs + boss";
+        String rewardLine = "\u00A7eReward: \u00A7f" + definition.getType().baseWcoin
+            + " WCOIN \u00A78+ \u00A7b" + definition.getType().baseTokens + " tokens";
+
+        for (UUID playerId : session.getPlayers()) {
+            Player online = Bukkit.getPlayer(playerId);
+            if (online == null) {
+                continue;
+            }
+            online.sendTitle(title, subtitle, 0, 25, 0);
+            online.sendActionBar(Component.text(rewardLine));
+        }
+    }
+
+    public void ensureSessionEntryReturnPortal(UUID sessionId, Location entry) {
+        buildSessionExitPortal(sessionId, entry, false);
+    }
+
+    public void openSessionVictoryPortal(UUID sessionId, Location entry) {
+        buildSessionExitPortal(sessionId, entry, true);
+    }
+
+    public void unregisterSessionPortals(UUID sessionId) {
+        sessionExitTriggerBlocks.entrySet().removeIf(entry -> sessionId.equals(entry.getValue()));
+        restoreTrackedBlocks(sessionId, sessionExitOriginalBlocks, sessionExitTrackedBlocks);
+        sessionExitCenters.remove(sessionId);
+    }
+
+    private void buildSessionExitPortal(UUID sessionId, Location anchor, boolean victoryPortal) {
+        if (sessionId == null || anchor == null || anchor.getWorld() == null) {
+            return;
+        }
+        World world = anchor.getWorld();
+        Facing facing = Facing.fromYaw(anchor.getYaw());
+        int baseX = anchor.getBlockX();
+        int baseY = anchor.getBlockY();
+        int baseZ = anchor.getBlockZ();
+        int localZ = victoryPortal ? 6 : -3;
+
+        for (int x = -1; x <= 1; x++) {
+            for (int y = 0; y <= 3; y++) {
+                boolean frame = Math.abs(x) == 1 || y == 3;
+                Material material = frame ? Material.CRYING_OBSIDIAN : Material.AIR;
+                setSessionTrackedType(sessionId, world, baseX, baseY, baseZ, facing, x, y, localZ, material);
+            }
+            setSessionTrackedType(sessionId, world, baseX, baseY, baseZ, facing, x, -1, localZ, Material.POLISHED_DEEPSLATE);
+        }
+        setSessionTrackedType(sessionId, world, baseX, baseY, baseZ, facing, 0, 0, localZ, Material.RESPAWN_ANCHOR);
+        setSessionTrackedType(sessionId, world, baseX, baseY, baseZ, facing, -2, 0, localZ, Material.SOUL_CAMPFIRE);
+        setSessionTrackedType(sessionId, world, baseX, baseY, baseZ, facing, 2, 0, localZ, Material.SOUL_CAMPFIRE);
+
+        for (int x = -1; x <= 1; x++) {
+            for (int y = 0; y <= 3; y++) {
+                registerSessionExitTrigger(sessionId, world, baseX, baseY, baseZ, facing, x, y, localZ);
+            }
+        }
+        sessionExitCenters.put(sessionId, blockToLocation(world, baseX, baseY, baseZ, facing, 0, 1, localZ));
+    }
+
+    private void registerSessionExitTrigger(
+        UUID sessionId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        sessionExitTriggerBlocks.put(key(block), sessionId);
+    }
+
+    private boolean buildContestedPortal(ContestedWorldPortal portal) {
+        if (portal == null || portal.center == null || portal.center.getWorld() == null) {
+            return false;
+        }
+        World world = portal.center.getWorld();
+        Facing facing = Facing.fromYaw(portal.center.getYaw());
+        int baseX = portal.center.getBlockX();
+        int baseY = portal.center.getBlockY();
+        int baseZ = portal.center.getBlockZ();
+
+        for (int z = -1; z <= 2; z++) {
+            for (int x = -2; x <= 2; x++) {
+                for (int y = -2; y <= 4; y++) {
+                    boolean inner = Math.abs(x) <= 1 && y >= 0 && y <= 3 && z >= 0 && z <= 1;
+                    Material material = inner
+                        ? Material.AIR
+                        : (y <= -1 ? Material.COBBLED_DEEPSLATE : Material.DEEPSLATE_BRICKS);
+                    setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, x, y, z, material);
+                }
+            }
+        }
+
+        for (int y = 0; y <= 3; y++) {
+            setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, -1, y, 0, Material.CRYING_OBSIDIAN);
+            setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, 1, y, 0, Material.CRYING_OBSIDIAN);
+        }
+        for (int x = -1; x <= 1; x++) {
+            setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, x, 3, 0, Material.CRYING_OBSIDIAN);
+        }
+
+        setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, 0, 0, 0, Material.RESPAWN_ANCHOR);
+        setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, -2, 0, 0, Material.SOUL_CAMPFIRE);
+        setContestedTrackedType(portal.portalId, world, baseX, baseY, baseZ, facing, 2, 0, 0, Material.SOUL_CAMPFIRE);
+
+        for (int z = -1; z <= 1; z++) {
+            for (int x = -1; x <= 1; x++) {
+                for (int y = 0; y <= 3; y++) {
+                    registerContestedTrigger(portal.portalId, world, baseX, baseY, baseZ, facing, x, y, z);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private void registerContestedTrigger(
+        UUID portalId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        contestedTriggerBlocks.put(key(block), portalId);
+    }
+
+    private void setContestedTrackedType(
+        UUID portalId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ,
+        Material material
+    ) {
+        setTrackedType(portalId, contestedPortalOriginalBlocks, contestedPortalTrackedBlocks,
+            world, baseX, baseY, baseZ, facing, localX, localY, localZ, material);
+    }
+
+    private void setSessionTrackedType(
+        UUID sessionId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ,
+        Material material
+    ) {
+        setTrackedType(sessionId, sessionExitOriginalBlocks, sessionExitTrackedBlocks,
+            world, baseX, baseY, baseZ, facing, localX, localY, localZ, material);
+    }
+
+    private void setTrackedType(
+        UUID ownerId,
+        Map<UUID, Map<BlockKey, Material>> originals,
+        Map<UUID, Set<BlockKey>> tracked,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ,
+        Material material
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        BlockKey key = key(block);
+        originals.computeIfAbsent(ownerId, ignored -> new HashMap<>()).putIfAbsent(key, block.getType());
+        tracked.computeIfAbsent(ownerId, ignored -> new HashSet<>()).add(key);
+        block.setType(material, false);
+    }
+
+    private void restoreTrackedBlocks(
+        UUID ownerId,
+        Map<UUID, Map<BlockKey, Material>> originals,
+        Map<UUID, Set<BlockKey>> tracked
+    ) {
+        Map<BlockKey, Material> original = originals.remove(ownerId);
+        Set<BlockKey> keys = tracked.remove(ownerId);
+        if (keys == null) {
+            return;
+        }
+        for (BlockKey key : keys) {
+            World world = Bukkit.getWorld(key.worldId);
+            if (world == null) {
+                continue;
+            }
+            Material restoreTo = original != null ? original.getOrDefault(key, Material.AIR) : Material.AIR;
+            world.getBlockAt(key.x, key.y, key.z).setType(restoreTo, false);
+        }
+    }
+
+    private void removeContestedPortal(UUID portalId, boolean restoreBlocks) {
+        contestedPortals.remove(portalId);
+        contestedTriggerBlocks.entrySet().removeIf(entry -> portalId.equals(entry.getValue()));
+        if (restoreBlocks) {
+            restoreTrackedBlocks(portalId, contestedPortalOriginalBlocks, contestedPortalTrackedBlocks);
+        } else {
+            contestedPortalOriginalBlocks.remove(portalId);
+            contestedPortalTrackedBlocks.remove(portalId);
+        }
+    }
+
+    private void clearContestedPortals() {
+        for (UUID portalId : new ArrayList<>(contestedPortals.keySet())) {
+            removeContestedPortal(portalId, true);
+        }
+        contestedPortals.clear();
+        contestedTriggerBlocks.clear();
+        contestedPortalOriginalBlocks.clear();
+        contestedPortalTrackedBlocks.clear();
+    }
+
+    private void clearSessionExitPortals() {
+        for (UUID sessionId : new ArrayList<>(sessionExitTrackedBlocks.keySet())) {
+            unregisterSessionPortals(sessionId);
+        }
+        sessionExitTriggerBlocks.clear();
+        sessionExitOriginalBlocks.clear();
+        sessionExitTrackedBlocks.clear();
+        sessionExitCenters.clear();
+    }
+
+    private boolean isCoolingDown(UUID playerId) {
+        Long lastUse = activationCooldown.get(playerId);
+        return lastUse != null && (System.currentTimeMillis() - lastUse) < ACTIVATION_COOLDOWN_MS;
+    }
+
+    private void setCooldown(UUID playerId) {
+        activationCooldown.put(playerId, System.currentTimeMillis());
+    }
+
+    private BlockKey key(Block block) {
+        return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
+    }
+
+    private Location blockToLocation(
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        int x = baseX + (localX * facing.rightX) + (localZ * facing.forwardX);
+        int y = baseY + localY;
+        int z = baseZ + (localX * facing.rightZ) + (localZ * facing.forwardZ);
+        return new Location(world, x + 0.5, y + 0.5, z + 0.5);
+    }
+
+    private Block blockAt(
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        int x = baseX + (localX * facing.rightX) + (localZ * facing.forwardX);
+        int y = baseY + localY;
+        int z = baseZ + (localX * facing.rightZ) + (localZ * facing.forwardZ);
+        return world.getBlockAt(x, y, z);
+    }
+
+    private void setType(
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ,
+        Material material
+    ) {
+        blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ).setType(material, false);
+    }
+
+    private Material floorMaterial(int depth) {
+        if (depth <= 1) {
+            return Material.COBBLED_DEEPSLATE;
+        }
+        return depth % 2 == 0 ? Material.POLISHED_DEEPSLATE : Material.DEEPSLATE_TILES;
+    }
+
+    private Material caveMaterial(int y) {
+        Material[] high = {Material.DEEPSLATE_BRICKS, Material.TUFF_BRICKS, Material.COBBLED_DEEPSLATE};
+        Material[] low = {Material.STONE, Material.ANDESITE, Material.COBBLESTONE, Material.MOSSY_COBBLESTONE};
+        Material[] pool = y <= 0 ? low : high;
+        return pool[ThreadLocalRandom.current().nextInt(pool.length)];
+    }
+
+    private Material moundMaterial() {
+        Material[] pool = {Material.STONE, Material.ANDESITE, Material.COARSE_DIRT, Material.COBBLESTONE};
+        return pool[ThreadLocalRandom.current().nextInt(pool.length)];
+    }
 
     private enum Facing {
         NORTH(0, -1, 1, 0),
@@ -55,544 +1057,81 @@ public class DungeonPortalManager {
             this.rightX = rightX;
             this.rightZ = rightZ;
         }
-    }
 
-    private static final class BlockSnapshot {
-        private final Location loc;
-        private final Material type;
-        private final BlockData data;
-
-        private BlockSnapshot(Location loc, Material type, BlockData data) {
-            this.loc = loc.clone();
-            this.type = type;
-            this.data = data.clone();
+        private static Facing fromYaw(float yaw) {
+            float normalized = yaw % 360.0f;
+            if (normalized < 0.0f) {
+                normalized += 360.0f;
+            }
+            if (normalized >= 45.0f && normalized < 135.0f) {
+                return WEST;
+            }
+            if (normalized >= 135.0f && normalized < 225.0f) {
+                return NORTH;
+            }
+            if (normalized >= 225.0f && normalized < 315.0f) {
+                return EAST;
+            }
+            return SOUTH;
         }
     }
 
-    private static final class ActivePortal {
-        private final UUID id = UUID.randomUUID();
+    private static final class ContestedWorldPortal {
+        private final UUID portalId;
         private final String dungeonId;
-        private final String displayName;
-        private final DungeonType type;
         private final Location center;
-        private final Facing facing;
-        private final boolean permanent;
         private final long createdAt;
-        private final long ttlMillis;
-        private final Map<String, BlockSnapshot> replaced = new LinkedHashMap<>();
-        private final Set<String> mappedCells = new HashSet<>();
-        private final Set<String> triggerCells = new HashSet<>();
-        private final List<Location> fxPoints = new ArrayList<>();
-        private final Set<UUID> sessionPlayers = new HashSet<>();
-        private UUID sessionId;
-        private long lastAmbientFxAt = 0L;
+        private final long expiresAt;
+        private final Set<UUID> allowedPlayers = new HashSet<>();
+        private UUID reservedSessionId;
+        private long countdownStartedAt = -1L;
+        private int lastCountdownSecond = Integer.MIN_VALUE;
 
-        private ActivePortal(
-            String dungeonId,
-            String displayName,
-            DungeonType type,
-            Location center,
-            Facing facing,
-            boolean permanent,
-            int ttlSeconds
-        ) {
+        private ContestedWorldPortal(UUID portalId, String dungeonId, Location center, long createdAt, long expiresAt) {
+            this.portalId = portalId;
             this.dungeonId = dungeonId;
-            this.displayName = displayName;
-            this.type = type;
-            this.center = center.clone();
-            this.facing = facing;
-            this.permanent = permanent;
-            this.createdAt = System.currentTimeMillis();
-            this.ttlMillis = Math.max(60, ttlSeconds) * 1000L;
-        }
-
-        private boolean isExpired(long now) {
-            return !permanent && sessionId == null && (now - createdAt) >= ttlMillis;
+            this.center = center;
+            this.createdAt = createdAt;
+            this.expiresAt = expiresAt;
         }
     }
 
-    private final JavaPlugin plugin;
-    private final DungeonManager dungeonManager;
-    private final Object zoneManager;
-    private final Map<UUID, ActivePortal> portals = new LinkedHashMap<>();
-    private final Map<String, UUID> locationToPortal = new LinkedHashMap<>();
-    private final Map<String, UUID> triggerToPortal = new LinkedHashMap<>();
-    private final Map<UUID, Long> playerPortalCooldown = new LinkedHashMap<>();
+    private static final class BlockKey {
+        private final UUID worldId;
+        private final int x;
+        private final int y;
+        private final int z;
 
-    private long lastRiftSpawnAttempt = 0L;
-
-    public DungeonPortalManager(JavaPlugin plugin, DungeonManager dungeonManager) {
-        this.plugin = plugin;
-        this.dungeonManager = dungeonManager;
-        this.zoneManager = resolveZoneManager(plugin);
-    }
-
-    private Object resolveZoneManager(JavaPlugin plugin) {
-        Plugin zones = plugin.getServer().getPluginManager().getPlugin("WalhallaZones");
-        if (zones == null) return null;
-        try {
-            return zones.getClass().getMethod("getZoneManager").invoke(zones);
-        } catch (ReflectiveOperationException ignored) {
-            return null;
+        private BlockKey(UUID worldId, int x, int y, int z) {
+            this.worldId = worldId;
+            this.x = x;
+            this.y = y;
+            this.z = z;
         }
-    }
 
-    private DungeonType parseZoneTierName(String zoneName) {
-        String normalized = zoneName == null ? "" : zoneName.trim().toUpperCase(Locale.ROOT);
-        return switch (normalized) {
-            case "INTRAMUROS", "SAFE" -> DungeonType.CONTESTED;
-            case "CONTESTED" -> DungeonType.DANGEROUS;
-            case "DANGEROUS" -> DungeonType.BLACK;
-            case "BLACK" -> DungeonType.CORRUPTED;
-            default -> DungeonType.DANGEROUS;
-        };
-    }
-
-    private String resolveZoneTypeName(Player player) {
-        if (zoneManager == null) return null;
-        try {
-            Object zoneType = zoneManager.getClass().getMethod("getZoneType", Player.class).invoke(zoneManager, player);
-            return zoneType == null ? null : zoneType.toString();
-        } catch (ReflectiveOperationException ignored) {
-            return null;
-        }
-    }
-
-    private DungeonType inferRiftTier(Player player) {
-        String zoneName = resolveZoneTypeName(player);
-        if (zoneName == null) return DungeonType.DANGEROUS;
-        return parseZoneTierName(zoneName);
-    }
-
-    private Location findSpawnLocation(Location around) {
-        World world = around.getWorld();
-        if (world == null) return null;
-        int minDist = Math.max(8, plugin.getConfig().getInt("world-rifts.min-distance", 20));
-        int maxDist = Math.max(minDist + 1, plugin.getConfig().getInt("world-rifts.max-distance", 50));
-
-        for (int i = 0; i < 16; i++) {
-            double angle = ThreadLocalRandom.current().nextDouble(0.0, Math.PI * 2.0);
-            int dist = ThreadLocalRandom.current().nextInt(minDist, maxDist + 1);
-            int x = around.getBlockX() + (int) Math.round(Math.cos(angle) * dist);
-            int z = around.getBlockZ() + (int) Math.round(Math.sin(angle) * dist);
-            int y = world.getHighestBlockYAt(x, z) + 1;
-            Location test = new Location(world, x, y, z, around.getYaw(), around.getPitch());
-            if (test.getBlock().getType().isAir() && test.clone().add(0, 1, 0).getBlock().getType().isAir()) {
-                return test;
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
             }
-        }
-        return null;
-    }
-
-    public void bootstrapPermanentPortals() {
-        clearAllPortals();
-        for (DungeonDefinition def : dungeonManager.getAllDefinitions()) {
-            if (!def.getMode().isPortalDriven()) continue;
-            if (!def.isPermanentPortal()) continue;
-            World world = Bukkit.getWorld(def.getWorldName());
-            if (world == null) continue;
-            Location center = def.createEntryLocation(world);
-            placePortal(def, center, true, def.getPortalTtlSeconds());
-        }
-    }
-
-    public void shutdown() {
-        clearAllPortals();
-    }
-
-    public void tick() {
-        long now = System.currentTimeMillis();
-        List<UUID> toRemove = new ArrayList<>();
-        for (ActivePortal portal : portals.values()) {
-            if (portal.sessionId != null) {
-                if (!isPortalSessionStillActive(portal)) {
-                    portal.sessionId = null;
-                    portal.sessionPlayers.clear();
-                    if (!portal.permanent) toRemove.add(portal.id);
-                }
-                continue;
+            if (!(obj instanceof BlockKey other)) {
+                return false;
             }
-            if (portal.isExpired(now)) toRemove.add(portal.id);
-        }
-        for (UUID id : toRemove) removePortal(id);
-
-        animatePortals(now);
-        trySpawnRandomRift(now);
-    }
-
-    private boolean isPortalSessionStillActive(ActivePortal portal) {
-        if (portal.sessionPlayers.isEmpty()) return false;
-        for (UUID playerId : portal.sessionPlayers) {
-            if (dungeonManager.isInDungeon(playerId)) return true;
-        }
-        return false;
-    }
-
-    private void trySpawnRandomRift(long now) {
-        if (!plugin.getConfig().getBoolean("world-rifts.enabled", true)) return;
-        int intervalTicks = Math.max(20, plugin.getConfig().getInt("world-rifts.spawn-interval-ticks", 200));
-        long intervalMillis = intervalTicks * 50L;
-        if (now - lastRiftSpawnAttempt < intervalMillis) return;
-        lastRiftSpawnAttempt = now;
-
-        int maxActive = Math.max(1, plugin.getConfig().getInt("world-rifts.max-active", 6));
-        long activeRifts = portals.values().stream().filter(p -> !p.permanent).count();
-        if (activeRifts >= maxActive) return;
-
-        double chance = plugin.getConfig().getDouble("world-rifts.spawn-chance", 0.65);
-        if (ThreadLocalRandom.current().nextDouble() > chance) return;
-
-        List<Player> online = new ArrayList<>(plugin.getServer().getOnlinePlayers());
-        if (online.isEmpty()) return;
-        Player anchor = online.get(ThreadLocalRandom.current().nextInt(online.size()));
-
-        DungeonType tier = inferRiftTier(anchor);
-        List<DungeonDefinition> candidates = dungeonManager.getAllDefinitions().stream()
-            .filter(d -> d.getMode() == DungeonMode.WORLD_RIFT)
-            .filter(DungeonDefinition::isRandomRiftEnabled)
-            .filter(d -> d.getType() == tier)
-            .toList();
-        if (candidates.isEmpty()) return;
-
-        DungeonDefinition picked = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
-        Location candidateLoc = findSpawnLocation(anchor.getLocation());
-        if (candidateLoc == null) return;
-        placePortal(picked, candidateLoc, false, picked.getPortalTtlSeconds());
-    }
-
-    private void placePortal(DungeonDefinition def, Location center, boolean permanent, int ttlSeconds) {
-        Location normalized = normalizeCenter(center);
-        ActivePortal portal = new ActivePortal(
-            def.getId(),
-            def.getDisplayName(),
-            def.getType(),
-            normalized,
-            facingFromYaw(normalized.getYaw()),
-            permanent,
-            ttlSeconds
-        );
-        buildCaveMouthPortal(portal);
-        portals.put(portal.id, portal);
-        if (!permanent) announceRiftSpawn(portal);
-    }
-
-    private Location normalizeCenter(Location source) {
-        return new Location(
-            source.getWorld(),
-            source.getBlockX(),
-            source.getBlockY(),
-            source.getBlockZ(),
-            source.getYaw(),
-            source.getPitch()
-        );
-    }
-
-    private Facing facingFromYaw(float yaw) {
-        float normalized = yaw % 360.0f;
-        if (normalized < -180.0f) normalized += 360.0f;
-        if (normalized > 180.0f) normalized -= 360.0f;
-
-        if (normalized >= -45.0f && normalized < 45.0f) return Facing.SOUTH;
-        if (normalized >= 45.0f && normalized < 135.0f) return Facing.WEST;
-        if (normalized >= -135.0f && normalized < -45.0f) return Facing.EAST;
-        return Facing.NORTH;
-    }
-
-    private void buildCaveMouthPortal(ActivePortal portal) {
-        Material[] framePalette = framePalette(portal.type);
-        Material[] floorPalette = floorPalette(portal.type);
-        Material[] moundPalette = moundPalette(portal.type);
-
-        // local-space: right [-4..4], up [-1..6], forward [-2..5]
-        for (int right = -4; right <= 4; right++) {
-            for (int up = -1; up <= 6; up++) {
-                for (int forward = -2; forward <= 5; forward++) {
-                    Location loc = local(portal, right, up, forward);
-
-                    boolean cavity = Math.abs(right) <= 2 && up >= 1 && up <= 4 && forward >= 0 && forward <= 3;
-                    boolean tunnel = Math.abs(right) <= 1 && (
-                        (forward == 4 && up >= 1 && up <= 3) ||
-                        (forward == 5 && up >= 0 && up <= 2)
-                    );
-
-                    if (cavity || tunnel) {
-                        setPortalBlock(portal, loc, Material.AIR, false);
-                        if (forward >= 0 && forward <= 4 && up >= 0 && up <= 2) registerTriggerCell(portal, loc);
-                        continue;
-                    }
-
-                    boolean floor = up == 0 && Math.abs(right) <= 3 && forward >= 0 && forward <= 4;
-                    boolean tunnelFloor = up == -1 && Math.abs(right) <= 1 && forward >= 3 && forward <= 5;
-                    boolean arch = (
-                        (Math.abs(right) == 3 && up >= 1 && up <= 4 && forward >= 0 && forward <= 3) ||
-                        (up == 5 && Math.abs(right) <= 3 && forward >= 0 && forward <= 3) ||
-                        (forward == 4 && Math.abs(right) <= 2 && up >= 1 && up <= 4) ||
-                        (forward == 5 && Math.abs(right) <= 1 && up >= 0 && up <= 3)
-                    );
-                    boolean buttress = Math.abs(right) == 4 && up >= 0 && up <= 3 && forward >= 0 && forward <= 2;
-                    boolean mound = forward <= 0 && up <= 3 && Math.abs(right) <= 4;
-
-                    if (floor || tunnelFloor) {
-                        setPortalBlock(portal, loc, pick(floorPalette), true);
-                    } else if (arch || buttress) {
-                        setPortalBlock(portal, loc, pick(framePalette), true);
-                    } else if (mound && loc.getBlock().getType().isAir()) {
-                        setPortalBlock(portal, loc, pick(moundPalette), false);
-                    }
-                }
-            }
+            return x == other.x && y == other.y && z == other.z && worldId.equals(other.worldId);
         }
 
-        // Signature accents so the portal is visible from distance.
-        setPortalBlock(portal, local(portal, 0, 6, 0), Material.SOUL_CAMPFIRE, true);
-        setPortalBlock(portal, local(portal, -2, 5, 1), Material.SOUL_LANTERN, true);
-        setPortalBlock(portal, local(portal, 2, 5, 1), Material.SOUL_LANTERN, true);
-        setPortalBlock(portal, local(portal, -3, 1, 0), Material.CRYING_OBSIDIAN, true);
-        setPortalBlock(portal, local(portal, 3, 1, 0), Material.CRYING_OBSIDIAN, true);
-        setPortalBlock(portal, local(portal, 0, 0, 1), Material.RESPAWN_ANCHOR, true);
-    }
-
-    private Location local(ActivePortal portal, int right, int up, int forward) {
-        int x = portal.center.getBlockX() + right * portal.facing.rightX + forward * portal.facing.forwardX;
-        int y = portal.center.getBlockY() + up;
-        int z = portal.center.getBlockZ() + right * portal.facing.rightZ + forward * portal.facing.forwardZ;
-        return new Location(portal.center.getWorld(), x, y, z, portal.center.getYaw(), portal.center.getPitch());
-    }
-
-    private void setPortalBlock(ActivePortal portal, Location loc, Material material, boolean clickable) {
-        captureSnapshot(portal, loc);
-        Block block = loc.getBlock();
-        block.setType(material, false);
-        if (clickable) registerMappedCell(portal, loc);
-    }
-
-    private void captureSnapshot(ActivePortal portal, Location loc) {
-        String locKey = key(loc);
-        if (portal.replaced.containsKey(locKey)) return;
-        Block block = loc.getBlock();
-        portal.replaced.put(locKey, new BlockSnapshot(loc, block.getType(), block.getBlockData()));
-    }
-
-    private void registerMappedCell(ActivePortal portal, Location loc) {
-        String locKey = key(loc);
-        portal.mappedCells.add(locKey);
-        locationToPortal.put(locKey, portal.id);
-    }
-
-    private void registerTriggerCell(ActivePortal portal, Location loc) {
-        String locKey = key(loc);
-        portal.triggerCells.add(locKey);
-        triggerToPortal.put(locKey, portal.id);
-        portal.fxPoints.add(loc.clone().add(0.5, 0.12, 0.5));
-    }
-
-    private Material[] framePalette(DungeonType tier) {
-        return switch (tier) {
-            case CONTESTED -> new Material[]{Material.STONE_BRICKS, Material.MOSSY_STONE_BRICKS, Material.COBBLESTONE};
-            case DANGEROUS -> new Material[]{Material.DEEPSLATE_BRICKS, Material.CRACKED_DEEPSLATE_BRICKS, Material.POLISHED_DEEPSLATE};
-            case BLACK -> new Material[]{Material.POLISHED_BLACKSTONE_BRICKS, Material.CRACKED_POLISHED_BLACKSTONE_BRICKS, Material.BLACKSTONE};
-            case CORRUPTED -> new Material[]{Material.OBSIDIAN, Material.CRYING_OBSIDIAN, Material.POLISHED_BLACKSTONE};
-        };
-    }
-
-    private Material[] floorPalette(DungeonType tier) {
-        return switch (tier) {
-            case CONTESTED -> new Material[]{Material.COBBLESTONE, Material.STONE_BRICKS};
-            case DANGEROUS -> new Material[]{Material.COBBLED_DEEPSLATE, Material.DEEPSLATE_TILES};
-            case BLACK -> new Material[]{Material.BLACKSTONE, Material.POLISHED_BLACKSTONE};
-            case CORRUPTED -> new Material[]{Material.OBSIDIAN, Material.CRYING_OBSIDIAN};
-        };
-    }
-
-    private Material[] moundPalette(DungeonType tier) {
-        return switch (tier) {
-            case CONTESTED -> new Material[]{Material.COBBLESTONE, Material.ANDESITE, Material.MOSSY_COBBLESTONE};
-            case DANGEROUS -> new Material[]{Material.COBBLED_DEEPSLATE, Material.TUFF, Material.DEEPSLATE};
-            case BLACK -> new Material[]{Material.BLACKSTONE, Material.BASALT, Material.POLISHED_BLACKSTONE};
-            case CORRUPTED -> new Material[]{Material.OBSIDIAN, Material.CRYING_OBSIDIAN, Material.BLACKSTONE};
-        };
-    }
-
-    private Material pick(Material[] palette) {
-        return palette[ThreadLocalRandom.current().nextInt(palette.length)];
-    }
-
-    private void announceRiftSpawn(ActivePortal portal) {
-        World world = portal.center.getWorld();
-        if (world == null) return;
-        double maxDistSq = RIFT_SPAWN_ANNOUNCE_RADIUS * RIFT_SPAWN_ANNOUNCE_RADIUS;
-        for (Player online : world.getPlayers()) {
-            if (online.getLocation().distanceSquared(portal.center) > maxDistSq) continue;
-            online.sendMessage("\u00A75A dungeon rift has appeared nearby: \u00A7f" + portal.displayName);
-            online.playSound(portal.center, Sound.BLOCK_END_PORTAL_FRAME_FILL, 0.8f, 1.2f);
-        }
-    }
-
-    private void animatePortals(long now) {
-        for (ActivePortal portal : portals.values()) {
-            World world = portal.center.getWorld();
-            if (world == null) continue;
-
-            Location mouth = portal.center.clone().add(0.5, 1.2, 0.5);
-            world.spawnParticle(Particle.PORTAL, mouth, 12, 0.55, 0.85, 0.55, 0.08);
-            world.spawnParticle(Particle.SOUL_FIRE_FLAME, mouth, 4, 0.35, 0.45, 0.35, 0.01);
-            world.spawnParticle(Particle.SOUL, mouth.clone().add(0.0, 3.4, 0.0), 6, 0.4, 0.35, 0.4, 0.01);
-            world.spawnParticle(Particle.SMOKE, mouth.clone().add(0.0, 4.8, 0.0), 3, 0.25, 0.2, 0.25, 0.005);
-
-            for (Location fxPoint : portal.fxPoints) {
-                world.spawnParticle(Particle.ENCHANT, fxPoint, 2, 0.18, 0.12, 0.18, 0.02);
-            }
-
-            if (now - portal.lastAmbientFxAt >= 2800L) {
-                portal.lastAmbientFxAt = now;
-                world.playSound(mouth, Sound.BLOCK_PORTAL_AMBIENT, 0.35f, 1.4f);
-            }
-        }
-    }
-
-    public boolean handleInteract(Player player, Block clicked) {
-        if (clicked == null) return false;
-        UUID portalId = resolvePortalFromClicked(clicked);
-        if (portalId == null) return false;
-        ActivePortal portal = portals.get(portalId);
-        if (portal == null) return false;
-        return attemptEnterPortal(player, portal, false);
-    }
-
-    public boolean handleProximity(Player player, Location at) {
-        if (player == null || at == null) return false;
-        if (dungeonManager.isInDungeon(player.getUniqueId())) return false;
-        UUID portalId = resolvePortalFromTrigger(at);
-        if (portalId == null) return false;
-        ActivePortal portal = portals.get(portalId);
-        if (portal == null) return false;
-        return attemptEnterPortal(player, portal, true);
-    }
-
-    private UUID resolvePortalFromClicked(Block clicked) {
-        UUID direct = locationToPortal.get(key(clicked.getLocation()));
-        if (direct != null) return direct;
-        for (BlockFace face : BlockFace.values()) {
-            if (face.getModX() == 0 && face.getModY() == 0 && face.getModZ() == 0) continue;
-            UUID near = locationToPortal.get(key(clicked.getRelative(face).getLocation()));
-            if (near != null) return near;
-        }
-        return null;
-    }
-
-    private UUID resolvePortalFromTrigger(Location at) {
-        for (int y = 0; y <= 1; y++) {
-            int by = at.getBlockY() + y;
-            for (int dx = -PROXIMITY_PORTAL_SEARCH_RADIUS; dx <= PROXIMITY_PORTAL_SEARCH_RADIUS; dx++) {
-                for (int dz = -PROXIMITY_PORTAL_SEARCH_RADIUS; dz <= PROXIMITY_PORTAL_SEARCH_RADIUS; dz++) {
-                    Location probe = new Location(at.getWorld(), at.getBlockX() + dx, by, at.getBlockZ() + dz);
-                    UUID hit = triggerToPortal.get(key(probe));
-                    if (hit != null) return hit;
-                }
-            }
-        }
-        return null;
-    }
-
-    private boolean attemptEnterPortal(Player player, ActivePortal portal, boolean fromProximity) {
-        long now = System.currentTimeMillis();
-        Long cooldownUntil = playerPortalCooldown.get(player.getUniqueId());
-        if (cooldownUntil != null && now < cooldownUntil) return true;
-        playerPortalCooldown.put(player.getUniqueId(), now + PORTAL_ENTRY_COOLDOWN_MS);
-
-        if (portal.sessionId != null) {
-            if (fromProximity) {
-                player.sendActionBar(Component.text("Portal occupied.", NamedTextColor.RED));
-            } else {
-                player.sendMessage("\u00A7cThis portal is currently occupied.");
-            }
-            return true;
+        @Override
+        public int hashCode() {
+            int result = worldId.hashCode();
+            result = 31 * result + x;
+            result = 31 * result + y;
+            result = 31 * result + z;
+            return result;
         }
 
-        DungeonDefinition def = dungeonManager.getDefinition(portal.dungeonId);
-        if (def == null) {
-            player.sendMessage("\u00A7cPortal definition missing.");
-            return true;
+        @Override
+        public String toString() {
+            return worldId + ":" + x + "," + y + "," + z;
         }
-
-        List<Player> party = dungeonManager.resolvePartyMembers(player);
-        boolean adminBypass = player.hasPermission("walhalla.admin") || player.isOp();
-
-        player.sendActionBar(Component.text("Stabilizing portal...", NamedTextColor.LIGHT_PURPLE));
-        player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.9f, 1.2f);
-
-        DungeonManager.StartResult result = dungeonManager.startSession(player, def.getId(), party, adminBypass);
-        if (result != DungeonManager.StartResult.OK) {
-            if (fromProximity) {
-                player.sendActionBar(Component.text(failureReason(result), NamedTextColor.RED));
-            } else {
-                player.sendMessage("\u00A7cUnable to enter portal: " + failureReason(result));
-            }
-            return true;
-        }
-
-        var session = dungeonManager.getSessionOf(player.getUniqueId());
-        portal.sessionPlayers.clear();
-        for (Player member : party) {
-            portal.sessionPlayers.add(member.getUniqueId());
-        }
-        if (session != null) portal.sessionId = session.getSessionId();
-
-        for (Player member : party) {
-            member.sendMessage("\u00A7dDungeon portal engaged: \u00A7f" + def.getDisplayName());
-            member.playSound(member.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.95f);
-        }
-        return true;
-    }
-
-    private String failureReason(DungeonManager.StartResult result) {
-        return switch (result) {
-            case DUNGEON_NOT_FOUND -> "Dungeon not found";
-            case WORLD_NOT_FOUND -> "Dungeon world is offline";
-            case ALREADY_IN_DUNGEON -> "Your party is already in a dungeon";
-            case NOT_ENOUGH_PLAYERS -> "Not enough party members";
-            case NO_KEY -> "You need a valid dungeon key";
-            case OK -> "ready";
-            default -> result.name();
-        };
-    }
-
-    private void removePortal(UUID portalId) {
-        ActivePortal portal = portals.remove(portalId);
-        if (portal == null) return;
-        for (String locKey : portal.mappedCells) {
-            locationToPortal.remove(locKey);
-        }
-        for (String locKey : portal.triggerCells) {
-            triggerToPortal.remove(locKey);
-        }
-        for (BlockSnapshot snapshot : portal.replaced.values()) {
-            Block block = snapshot.loc.getBlock();
-            block.setType(snapshot.type, false);
-            block.setBlockData(snapshot.data, false);
-        }
-    }
-
-    private void clearAllPortals() {
-        List<UUID> ids = new ArrayList<>(portals.keySet());
-        for (UUID id : ids) removePortal(id);
-        portals.clear();
-        locationToPortal.clear();
-        triggerToPortal.clear();
-        playerPortalCooldown.clear();
-    }
-
-    private String key(Location loc) {
-        World world = loc.getWorld();
-        String worldName = world == null ? "null" : world.getName().toLowerCase(Locale.ROOT);
-        return worldName + ":" + loc.getBlockX() + ":" + loc.getBlockY() + ":" + loc.getBlockZ();
-    }
-
-    public int getActivePortalCount() {
-        return portals.size();
-    }
-
-    public Collection<String> debugPortalIds() {
-        return portals.values().stream().map(p -> p.dungeonId + "@" + key(p.center)).toList();
     }
 }

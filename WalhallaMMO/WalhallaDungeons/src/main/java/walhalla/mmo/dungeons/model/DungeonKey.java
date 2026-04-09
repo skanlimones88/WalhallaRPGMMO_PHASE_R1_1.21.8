@@ -34,7 +34,7 @@ public class DungeonKey {
         meta.lore(List.of(
             net.kyori.adventure.text.Component.text("§7Dungeon: §f" + dungeonId),
             net.kyori.adventure.text.Component.text("§7Tier: §f" + type.name()),
-            net.kyori.adventure.text.Component.text("§8Right-click to open this instant dungeon.")
+            net.kyori.adventure.text.Component.text("§8Right-click at dungeon entrance to enter.")
         ));
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(KEY_TYPE_KEY, PersistentDataType.STRING, type.name());
