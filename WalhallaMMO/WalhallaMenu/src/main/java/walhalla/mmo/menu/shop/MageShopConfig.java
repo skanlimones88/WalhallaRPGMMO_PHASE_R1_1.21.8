@@ -25,12 +25,17 @@ public final class MageShopConfig {
         Material icon,
         String displayName,
         long price,
+        int tier,
         Set<String> allowedCategories,
         Map<Enchantment, Integer> enchantments,
         List<String> description
     ) {
         public boolean allows(String category) {
             return category != null && (allowedCategories.contains("ANY") || allowedCategories.contains(category.toUpperCase(Locale.ROOT)));
+        }
+
+        public boolean allowsTier(int targetTier) {
+            return targetTier >= tier;
         }
     }
 
@@ -40,6 +45,8 @@ public final class MageShopConfig {
 
     private boolean requireMageBranch;
     private Set<String> allowedWeaponKeys;
+    private Map<String, TierProfile> profiles;
+    private String defaultProfileId;
     private Map<String, Long> buyPrices;
     private Map<String, Long> spellPrices;
     private List<EnchantOffer> enchantOffers;
@@ -72,6 +79,7 @@ public final class MageShopConfig {
         if (allowedWeaponKeys.isEmpty()) {
             allowedWeaponKeys = new LinkedHashSet<>(List.of("STAFF"));
         }
+        loadProfiles();
 
         buyPrices = new LinkedHashMap<>();
         ConfigurationSection buy = yaml.getConfigurationSection("buy-prices");
@@ -98,6 +106,7 @@ public final class MageShopConfig {
                 Material icon = parseMaterial(section.getString("icon"), Material.ENCHANTED_BOOK);
                 String displayName = color(section.getString("name", "&dOferta Arcana"));
                 long price = Math.max(0L, section.getLong("price", 0L));
+                int tier = Math.max(1, section.getInt("tier", 1));
                 Set<String> allowed = new LinkedHashSet<>();
                 for (String entry : section.getStringList("allowed-categories")) {
                     if (entry != null && !entry.isBlank()) {
@@ -127,9 +136,43 @@ public final class MageShopConfig {
                     description.add("§7Canalización arcana sobre tu equipo.");
                 }
                 if (!enchantments.isEmpty()) {
-                    enchantOffers.add(new EnchantOffer(id, icon, displayName, price, allowed, enchantments, description));
+                    enchantOffers.add(new EnchantOffer(id, icon, displayName, price, tier, allowed, enchantments, description));
                 }
             }
+        }
+    }
+
+    private void loadProfiles() {
+        profiles = new LinkedHashMap<>();
+        defaultProfileId = "default";
+
+        ConfigurationSection profileSection = yaml.getConfigurationSection("profiles");
+        if (profileSection != null) {
+            for (String rawId : profileSection.getKeys(false)) {
+                ConfigurationSection section = profileSection.getConfigurationSection(rawId);
+                if (section == null) {
+                    continue;
+                }
+                String id = rawId.toLowerCase(Locale.ROOT);
+                String display = section.getString("display", rawId);
+                int minTier = Math.max(1, section.getInt("min-tier", 1));
+                int maxTier = Math.max(minTier, section.getInt("max-tier", 8));
+                profiles.put(id, new TierProfile(id, display, minTier, maxTier));
+            }
+        }
+
+        String configuredDefault = yaml.getString("default-profile", "default");
+        if (configuredDefault != null && !configuredDefault.isBlank()) {
+            defaultProfileId = configuredDefault.toLowerCase(Locale.ROOT);
+        }
+
+        if (profiles.isEmpty()) {
+            profiles.put("default", new TierProfile("default", "Default Vendor", 1, 8));
+            defaultProfileId = "default";
+            return;
+        }
+        if (!profiles.containsKey(defaultProfileId)) {
+            defaultProfileId = profiles.keySet().iterator().next();
         }
     }
 
@@ -150,6 +193,29 @@ public final class MageShopConfig {
 
     public boolean requireMageBranch() {
         return requireMageBranch;
+    }
+
+    public String getDefaultProfileId() {
+        return defaultProfileId;
+    }
+
+    public String resolveProfileId(String profileId) {
+        if (profileId == null || profileId.isBlank()) {
+            return defaultProfileId;
+        }
+        String normalized = profileId.toLowerCase(Locale.ROOT);
+        if (profiles.containsKey(normalized)) {
+            return normalized;
+        }
+        return defaultProfileId;
+    }
+
+    public TierProfile getProfile(String profileId) {
+        return profiles.get(resolveProfileId(profileId));
+    }
+
+    public Map<String, TierProfile> getProfiles() {
+        return Collections.unmodifiableMap(profiles);
     }
 
     public boolean isAllowedWeaponKey(String weaponKey) {

@@ -1,6 +1,33 @@
 shop:
   require-herbalist-branch: true
 
+default-profile: herborista_local
+profiles:
+  herborista_local:
+    display: "&aBoticario Local"
+    min-tier: 1
+    max-tier: 3
+  alquimista_itinerante:
+    display: "&2Alquimista Itinerante"
+    min-tier: 4
+    max-tier: 6
+  maestro_elixires:
+    display: "&dMaestro de Elixires"
+    min-tier: 7
+    max-tier: 8
+
+material-tiers:
+  NETHER_WART: 3
+  GLASS_BOTTLE: 1
+  REDSTONE: 4
+  GLOWSTONE_DUST: 5
+  FERMENTED_SPIDER_EYE: 4
+  MAGMA_CREAM: 5
+  GHAST_TEAR: 6
+  BLAZE_POWDER: 6
+  SPIDER_EYE: 3
+  SUGAR: 2
+
 buy-materials:
   NETHER_WART: 8
   GLASS_BOTTLE: 3
@@ -41,8 +68,9 @@ sell-materials:
 potions:
   healing_draught:
     material: POTION
-    name: "&c&lPoción de Curación"
+    name: "&c&lPocion de Curacion"
     price: 50
+    tier: 2
     base-potion-type: HEALING
     description:
       - "&7Recupera vida al instante."
@@ -50,27 +78,30 @@ potions:
 
   regeneration_tonic:
     material: POTION
-    name: "&d&lTónico de Regeneración"
+    name: "&d&lTonico de Regeneracion"
     price: 85
+    tier: 4
     base-potion-type: REGENERATION
     description:
       - "&7Regenera salud durante un tiempo."
-      - "&7Ideal para exploración prolongada."
+      - "&7Ideal para exploracion prolongada."
 
   swiftness_elixir:
     material: POTION
     name: "&b&lElixir de Celeridad"
     price: 70
+    tier: 3
     base-potion-type: SWIFTNESS
     description:
       - "&7Aumenta tu velocidad de movimiento."
-      - "&7Útil para escapar o rotar rápido."
+      - "&7Util para escapar o rotar rapido."
 
   night_vision_brew:
     material: POTION
-    name: "&9&lInfusión de Visión Nocturna"
+    name: "&9&lInfusion de Vision Nocturna"
     price: 65
+    tier: 3
     base-potion-type: NIGHT_VISION
     description:
-      - "&7Mejora la visión en cuevas y de noche."
-      - "&7Muy útil para rutas de recolección."
+      - "&7Mejora la vision en cuevas y de noche."
+      - "&7Muy util para rutas de recoleccion."

@@ -1,0 +1,402 @@
+# Walhalla Albion-like Crafting
+# Loop: gather -> refine -> craft -> progress branch tier
+
+import-vanilla-recipes: true
+vanilla-import:
+  # Transitional rollout:
+  # false -> legacy station mapping for imported vanilla recipes
+  # true  -> route combat items (bow/crossbow/trident/blaze rod/shield/weapon gear) to forge/HERRERO
+  combat-recipes-to-forge: false
+
+tier-xp-thresholds:
+  - 0
+  - 220
+  - 600
+  - 1300
+  - 2400
+  - 3900
+  - 6000
+  - 8800
+
+stations:
+  sawmill:
+    display: "Sawmill"
+    branch: "LENYADOR"
+  smelter:
+    display: "Smelter"
+    branch: "MINERO"
+  alchemy:
+    display: "Herbalist Bench"
+    branch: "DON_HIERBAS"
+  kitchen:
+    display: "Cookhouse"
+    branch: "PESCADOR"
+  forge:
+    display: "War Forge"
+    branch: "HERRERO"
+
+recipes:
+  plank_t1:
+    station: sawmill
+    branch: LENYADOR
+    tier: 1
+    output: { material: OAK_PLANKS, amount: 8 }
+    inputs: { OAK_LOG: 2 }
+    wcraft-cost: 0
+    xp-reward: 8
+    wcraft-reward: 1
+  plank_t2:
+    station: sawmill
+    branch: LENYADOR
+    tier: 2
+    output: { material: BIRCH_PLANKS, amount: 8 }
+    inputs: { BIRCH_LOG: 2 }
+    wcraft-cost: 0
+    xp-reward: 10
+    wcraft-reward: 1
+  plank_t3:
+    station: sawmill
+    branch: LENYADOR
+    tier: 3
+    output: { material: SPRUCE_PLANKS, amount: 8 }
+    inputs: { SPRUCE_LOG: 2 }
+    wcraft-cost: 0
+    xp-reward: 12
+    wcraft-reward: 2
+  plank_t4:
+    station: sawmill
+    branch: LENYADOR
+    tier: 4
+    output: { material: JUNGLE_PLANKS, amount: 8 }
+    inputs: { JUNGLE_LOG: 2 }
+    wcraft-cost: 1
+    xp-reward: 14
+    wcraft-reward: 2
+  plank_t5:
+    station: sawmill
+    branch: LENYADOR
+    tier: 5
+    output: { material: ACACIA_PLANKS, amount: 8 }
+    inputs: { ACACIA_LOG: 2 }
+    wcraft-cost: 1
+    xp-reward: 16
+    wcraft-reward: 3
+  plank_t6:
+    station: sawmill
+    branch: LENYADOR
+    tier: 6
+    output: { material: DARK_OAK_PLANKS, amount: 8 }
+    inputs: { DARK_OAK_LOG: 2 }
+    wcraft-cost: 2
+    xp-reward: 18
+    wcraft-reward: 3
+  plank_t7:
+    station: sawmill
+    branch: LENYADOR
+    tier: 7
+    output: { material: MANGROVE_PLANKS, amount: 8 }
+    inputs: { MANGROVE_LOG: 2 }
+    wcraft-cost: 2
+    xp-reward: 20
+    wcraft-reward: 4
+  plank_t8:
+    station: sawmill
+    branch: LENYADOR
+    tier: 8
+    output: { material: CHERRY_PLANKS, amount: 8 }
+    inputs: { CHERRY_LOG: 2 }
+    wcraft-cost: 3
+    xp-reward: 24
+    wcraft-reward: 5
+
+  ingot_t1:
+    station: smelter
+    branch: MINERO
+    tier: 1
+    output: { material: IRON_INGOT, amount: 1 }
+    inputs: { RAW_IRON: 2, COAL: 1 }
+    wcraft-cost: 0
+    xp-reward: 10
+    wcraft-reward: 2
+  ingot_t2:
+    station: smelter
+    branch: MINERO
+    tier: 2
+    output: { material: COPPER_INGOT, amount: 2 }
+    inputs: { RAW_COPPER: 2, COAL: 1 }
+    wcraft-cost: 0
+    xp-reward: 10
+    wcraft-reward: 2
+  ingot_t3:
+    station: smelter
+    branch: MINERO
+    tier: 3
+    output: { material: GOLD_INGOT, amount: 1 }
+    inputs: { RAW_GOLD: 2, COAL: 1 }
+    wcraft-cost: 1
+    xp-reward: 12
+    wcraft-reward: 2
+  stone_t4:
+    station: smelter
+    branch: MINERO
+    tier: 4
+    output: { material: SMOOTH_STONE, amount: 2 }
+    inputs: { STONE: 4, COAL: 1 }
+    wcraft-cost: 1
+    xp-reward: 14
+    wcraft-reward: 3
+  prismarine_t5:
+    station: smelter
+    branch: MINERO
+    tier: 5
+    output: { material: PRISMARINE, amount: 2 }
+    inputs: { COBBLESTONE: 8, QUARTZ: 1 }
+    wcraft-cost: 2
+    xp-reward: 16
+    wcraft-reward: 3
+  obsidian_t6:
+    station: smelter
+    branch: MINERO
+    tier: 6
+    output: { material: OBSIDIAN, amount: 1 }
+    inputs: { COBBLESTONE: 16, BLAZE_POWDER: 1 }
+    wcraft-cost: 3
+    xp-reward: 20
+    wcraft-reward: 4
+  quartz_t7:
+    station: smelter
+    branch: MINERO
+    tier: 7
+    output: { material: QUARTZ, amount: 2 }
+    inputs: { NETHERRACK: 12, COAL: 2 }
+    wcraft-cost: 4
+    xp-reward: 24
+    wcraft-reward: 5
+  crystal_t8:
+    station: smelter
+    branch: MINERO
+    tier: 8
+    output: { material: DIAMOND, amount: 1 }
+    inputs: { QUARTZ: 8, OBSIDIAN: 2 }
+    wcraft-cost: 6
+    xp-reward: 28
+    wcraft-reward: 6
+
+  herb_t1:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 1
+    output: { material: SUGAR, amount: 2 }
+    inputs: { WHEAT: 3 }
+    wcraft-cost: 0
+    xp-reward: 8
+    wcraft-reward: 1
+  herb_t2:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 2
+    output: { material: HONEY_BOTTLE, amount: 1 }
+    inputs: { SUGAR: 2, GLASS_BOTTLE: 1 }
+    wcraft-cost: 1
+    xp-reward: 10
+    wcraft-reward: 1
+  herb_t3:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 3
+    output: { material: FERMENTED_SPIDER_EYE, amount: 1 }
+    inputs: { BROWN_MUSHROOM: 1, SUGAR: 1, SPIDER_EYE: 1 }
+    wcraft-cost: 1
+    xp-reward: 12
+    wcraft-reward: 2
+  herb_t4:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 4
+    output: { material: MAGMA_CREAM, amount: 1 }
+    inputs: { SLIME_BALL: 1, BLAZE_POWDER: 1 }
+    wcraft-cost: 2
+    xp-reward: 14
+    wcraft-reward: 2
+  herb_t5:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 5
+    output: { material: GLISTERING_MELON_SLICE, amount: 1 }
+    inputs: { MELON_SLICE: 4, GOLD_NUGGET: 4 }
+    wcraft-cost: 2
+    xp-reward: 16
+    wcraft-reward: 3
+  herb_t6:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 6
+    output: { material: RABBIT_FOOT, amount: 1 }
+    inputs: { RABBIT_HIDE: 2, SUGAR: 2 }
+    wcraft-cost: 3
+    xp-reward: 18
+    wcraft-reward: 3
+  herb_t7:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 7
+    output: { material: GHAST_TEAR, amount: 1 }
+    inputs: { GLASS_BOTTLE: 1, QUARTZ: 4, BLAZE_POWDER: 2 }
+    wcraft-cost: 4
+    xp-reward: 22
+    wcraft-reward: 4
+  herb_t8:
+    station: alchemy
+    branch: DON_HIERBAS
+    tier: 8
+    output: { material: DRAGON_BREATH, amount: 1 }
+    inputs: { GLASS_BOTTLE: 1, GHAST_TEAR: 1, DIAMOND: 1 }
+    wcraft-cost: 6
+    xp-reward: 26
+    wcraft-reward: 5
+
+  fish_t1:
+    station: kitchen
+    branch: PESCADOR
+    tier: 1
+    output: { material: COOKED_COD, amount: 2 }
+    inputs: { COD: 2, COAL: 1 }
+    wcraft-cost: 0
+    xp-reward: 8
+    wcraft-reward: 1
+  fish_t2:
+    station: kitchen
+    branch: PESCADOR
+    tier: 2
+    output: { material: COOKED_SALMON, amount: 2 }
+    inputs: { SALMON: 2, COAL: 1 }
+    wcraft-cost: 0
+    xp-reward: 10
+    wcraft-reward: 1
+  fish_t3:
+    station: kitchen
+    branch: PESCADOR
+    tier: 3
+    output: { material: DRIED_KELP, amount: 4 }
+    inputs: { KELP: 8, COAL: 1 }
+    wcraft-cost: 1
+    xp-reward: 12
+    wcraft-reward: 2
+  fish_t4:
+    station: kitchen
+    branch: PESCADOR
+    tier: 4
+    output: { material: PUFFERFISH, amount: 1 }
+    inputs: { COD: 2, SALMON: 2, SEA_PICKLE: 1 }
+    wcraft-cost: 2
+    xp-reward: 14
+    wcraft-reward: 2
+  fish_t5:
+    station: kitchen
+    branch: PESCADOR
+    tier: 5
+    output: { material: BREAD, amount: 2 }
+    inputs: { COOKED_COD: 2, WHEAT: 3 }
+    wcraft-cost: 2
+    xp-reward: 16
+    wcraft-reward: 3
+  fish_t6:
+    station: kitchen
+    branch: PESCADOR
+    tier: 6
+    output: { material: COOKED_BEEF, amount: 1 }
+    inputs: { COOKED_SALMON: 2, BREAD: 1 }
+    wcraft-cost: 3
+    xp-reward: 18
+    wcraft-reward: 3
+  fish_t7:
+    station: kitchen
+    branch: PESCADOR
+    tier: 7
+    output: { material: GOLDEN_CARROT, amount: 2 }
+    inputs: { CARROT: 2, GOLD_NUGGET: 8 }
+    wcraft-cost: 4
+    xp-reward: 22
+    wcraft-reward: 4
+  fish_t8:
+    station: kitchen
+    branch: PESCADOR
+    tier: 8
+    output: { material: ENCHANTED_GOLDEN_APPLE, amount: 1 }
+    inputs: { GOLDEN_CARROT: 8, APPLE: 1, DIAMOND: 2 }
+    wcraft-cost: 8
+    xp-reward: 30
+    wcraft-reward: 6
+
+  forge_t1_sword:
+    station: forge
+    branch: HERRERO
+    tier: 1
+    output: { material: STONE_SWORD, amount: 1 }
+    inputs: { COBBLESTONE: 4, STICK: 1 }
+    wcraft-cost: 1
+    xp-reward: 12
+    wcraft-reward: 2
+  forge_t2_sword:
+    station: forge
+    branch: HERRERO
+    tier: 2
+    output: { material: IRON_SWORD, amount: 1 }
+    inputs: { IRON_INGOT: 2, STICK: 1 }
+    wcraft-cost: 2
+    xp-reward: 14
+    wcraft-reward: 2
+  forge_t3_pick:
+    station: forge
+    branch: HERRERO
+    tier: 3
+    output: { material: IRON_PICKAXE, amount: 1 }
+    inputs: { IRON_INGOT: 3, STICK: 2 }
+    wcraft-cost: 2
+    xp-reward: 14
+    wcraft-reward: 2
+  forge_t4_chest:
+    station: forge
+    branch: HERRERO
+    tier: 4
+    output: { material: IRON_CHESTPLATE, amount: 1 }
+    inputs: { IRON_INGOT: 8 }
+    wcraft-cost: 3
+    xp-reward: 18
+    wcraft-reward: 3
+  forge_t5_sword:
+    station: forge
+    branch: HERRERO
+    tier: 5
+    output: { material: DIAMOND_SWORD, amount: 1 }
+    inputs: { DIAMOND: 2, STICK: 1 }
+    wcraft-cost: 4
+    xp-reward: 22
+    wcraft-reward: 3
+  forge_t6_chest:
+    station: forge
+    branch: HERRERO
+    tier: 6
+    output: { material: DIAMOND_CHESTPLATE, amount: 1 }
+    inputs: { DIAMOND: 8 }
+    wcraft-cost: 6
+    xp-reward: 26
+    wcraft-reward: 4
+  forge_t7_axe:
+    station: forge
+    branch: HERRERO
+    tier: 7
+    output: { material: NETHERITE_AXE, amount: 1 }
+    inputs: { NETHERITE_INGOT: 1, DIAMOND_AXE: 1 }
+    wcraft-cost: 8
+    xp-reward: 30
+    wcraft-reward: 5
+  forge_t8_sword:
+    station: forge
+    branch: HERRERO
+    tier: 8
+    output: { material: NETHERITE_SWORD, amount: 1 }
+    inputs: { NETHERITE_INGOT: 1, DIAMOND_SWORD: 1 }
+    wcraft-cost: 9
+    xp-reward: 34
+    wcraft-reward: 6

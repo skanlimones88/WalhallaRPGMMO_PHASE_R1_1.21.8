@@ -10,3 +10,10 @@ commands:
   prof:
     description: Show profession XP
     usage: /prof [player]
+  craft:
+    description: Albion-style crafting stations and recipes
+    usage: /craft <tree|stations|list|search|make|reload>
+permissions:
+  walhalla.craft.admin:
+    description: Allows /craft reload
+    default: op

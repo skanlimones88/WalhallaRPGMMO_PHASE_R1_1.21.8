@@ -12,6 +12,8 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Distributes tokens and WCOIN on dungeon clear.
@@ -77,4 +79,38 @@ public class TokenManager {
     }
 
     private record RewardResult(UUID uuid, int baseWcoin, int tokenReward, boolean firstClearThisWeek) {}
+
+    public void payoutPending(Set<UUID> players, Map<UUID, Integer> pendingWcoin, Map<UUID, Integer> pendingTokens, String source) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            List<RewardResult> results = new ArrayList<>();
+            for (UUID uuid : players) {
+                int wcoin = Math.max(0, pendingWcoin.getOrDefault(uuid, 0));
+                int tokens = Math.max(0, pendingTokens.getOrDefault(uuid, 0));
+                if (tokens > 0) db.addTokens(uuid, tokens);
+                results.add(new RewardResult(uuid, wcoin, tokens, false));
+            }
+
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                for (RewardResult result : results) {
+                    Player online = Bukkit.getPlayer(result.uuid());
+                    if (online == null) continue;
+                    if (result.baseWcoin() > 0) {
+                        WalhallaAPI.get().getEconomy().awardWcoin(
+                            online,
+                            result.baseWcoin(),
+                            source == null ? "dungeon_pending" : source
+                        );
+                    }
+                    if (result.baseWcoin() > 0 && result.tokenReward() > 0) {
+                        online.sendMessage("§aDungeon stash paid: §e+" + result.baseWcoin()
+                            + " WCOIN §7| §b+" + result.tokenReward() + " tokens");
+                    } else if (result.baseWcoin() > 0) {
+                        online.sendMessage("§aDungeon stash paid: §e+" + result.baseWcoin() + " WCOIN");
+                    } else if (result.tokenReward() > 0) {
+                        online.sendMessage("§aDungeon stash paid: §b+" + result.tokenReward() + " tokens");
+                    }
+                }
+            });
+        });
+    }
 }

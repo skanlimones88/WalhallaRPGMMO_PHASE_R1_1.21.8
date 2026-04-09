@@ -184,7 +184,7 @@ public class BranchSelectionGui {
                 "§8Skills: Bola de Fuego, Ventisca, Descarga");
             case TANQUE -> List.of(
                 "§7Defensa y control",
-                "§7Martillo + control de masas",
+                "§7Escudo/Martillo + control de masas",
                 "§8Skills: Fortaleza, Temblor, Aturdir");
             case CAZADOR -> List.of(
                 "§7DPS a distancia físico",

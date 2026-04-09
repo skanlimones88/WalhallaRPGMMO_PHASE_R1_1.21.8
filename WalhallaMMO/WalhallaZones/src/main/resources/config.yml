@@ -24,6 +24,9 @@ encounters:
   encounter-lifetime-seconds: 300
   announce-spawns: true
   show-spawn-effects: true
+  # Worlds where dynamic elite encounters must never spawn.
+  excluded-worlds:
+    - walhalla_dungeons_instances
 
   zone-types:
     contested:

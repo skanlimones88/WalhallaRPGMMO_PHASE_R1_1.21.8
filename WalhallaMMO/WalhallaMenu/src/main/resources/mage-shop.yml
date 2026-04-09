@@ -3,6 +3,21 @@ shop:
   allowed-weapon-keys:
     - STAFF
 
+default-profile: torre_aprendiz
+profiles:
+  torre_aprendiz:
+    display: "&dInstructor Arcano"
+    min-tier: 1
+    max-tier: 3
+  academia_superior:
+    display: "&5Maestro de Conclave"
+    min-tier: 4
+    max-tier: 6
+  santuario_ancestral:
+    display: "&bArchimago Ancestral"
+    min-tier: 7
+    max-tier: 8
+
 buy-prices:
   apprentice_staff: 100
   channeling_rod: 220
@@ -38,6 +53,7 @@ enchant:
       icon: ENCHANTED_BOOK
       name: "&dFilo Arcano"
       price: 140
+      tier: 3
       allowed-categories:
         - WEAPON
         - STAFF
@@ -52,6 +68,7 @@ enchant:
       icon: AMETHYST_CLUSTER
       name: "&bGuardia Arcana"
       price: 170
+      tier: 4
       allowed-categories:
         - ARMOR
         - SHIELD
@@ -66,6 +83,7 @@ enchant:
       icon: LIGHTNING_ROD
       name: "&eVista de Tormenta"
       price: 190
+      tier: 5
       allowed-categories:
         - RANGED
       enchantments:

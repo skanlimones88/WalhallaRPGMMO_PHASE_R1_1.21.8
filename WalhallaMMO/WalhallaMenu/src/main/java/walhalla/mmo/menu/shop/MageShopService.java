@@ -19,12 +19,14 @@ import walhalla.mmo.weapons.model.WeaponDefinition;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 public final class MageShopService {
 
@@ -34,6 +36,7 @@ public final class MageShopService {
     public record EnchantTarget(EnchantSource source, ItemStack preview) {}
 
     private final MageShopConfig config;
+    private final Map<UUID, String> activeProfiles = new HashMap<>();
 
     public MageShopService(MageShopConfig config) {
         this.config = config;
@@ -49,13 +52,41 @@ public final class MageShopService {
         return "§cEste arcanista solo comercia con aventureros de la rama §dMago§c.";
     }
 
+    public String activateProfile(Player player, String profileId) {
+        String resolved = config.resolveProfileId(profileId);
+        activeProfiles.put(player.getUniqueId(), resolved);
+        return resolved;
+    }
+
+    public void clearSession(Player player) {
+        if (player != null) {
+            activeProfiles.remove(player.getUniqueId());
+        }
+    }
+
+    public TierProfile getActiveProfile(Player player) {
+        String id = player == null ? config.getDefaultProfileId() : activeProfiles.get(player.getUniqueId());
+        return config.getProfile(id);
+    }
+
+    public String getActiveProfileLabel(Player player) {
+        TierProfile profile = getActiveProfile(player);
+        return profile.displayName() + " (" + profile.rangeLabel() + ")";
+    }
+
     public List<WeaponDefinition> getAllowedStaffs() {
+        return getAllowedStaffs(null);
+    }
+
+    public List<WeaponDefinition> getAllowedStaffs(Player player) {
         WalhallaWeaponsPlugin weapons = WalhallaWeaponsPlugin.getInstance();
         if (weapons == null || !config.isAllowedWeaponKey("STAFF")) {
             return List.of();
         }
+        TierProfile profile = getActiveProfile(player);
         return weapons.getRegistry().getByWeaponKey("STAFF").stream()
             .filter(w -> config.getBuyPrice(w.id) >= 0L)
+            .filter(w -> profile.allows(tierOfWeapon(w)))
             .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
             .toList();
     }
@@ -70,6 +101,9 @@ public final class MageShopService {
         }
         if (!"STAFF".equalsIgnoreCase(definition.weaponKey) || !config.isAllowedWeaponKey(definition.weaponKey)) {
             return new PurchaseResult(false, "§cEse objeto no pertenece a la tienda de magia.");
+        }
+        if (!getActiveProfile(player).allows(tierOfWeapon(definition))) {
+            return new PurchaseResult(false, "Â§cEste vendedor no ofrece ese tier de baston.");
         }
         if (!canUseMageShop(player)) {
             return new PurchaseResult(false, getBranchRestrictionMessage());
@@ -101,12 +135,18 @@ public final class MageShopService {
     }
 
     public List<SpellDefinition> getSpellsForSchool(SpellSchool school) {
+        return getSpellsForSchool(null, school);
+    }
+
+    public List<SpellDefinition> getSpellsForSchool(Player player, SpellSchool school) {
         WalhallaSpellsPlugin spells = spellsPlugin();
         if (spells == null || school == null) {
             return List.of();
         }
+        TierProfile profile = getActiveProfile(player);
         return spells.getSpellRegistry().getBySchool(school).stream()
             .filter(spell -> config.getSpellPrice(spell.id) >= 0L)
+            .filter(spell -> profile.allows(tierOfSpell(spell)))
             .sorted(Comparator.comparingInt((SpellDefinition s) -> s.minAffinityTier)
                 .thenComparing(s -> s.displayName.toLowerCase(Locale.ROOT)))
             .toList();
@@ -119,6 +159,9 @@ public final class MageShopService {
     public PurchaseResult purchaseSpell(Player player, SpellDefinition spell) {
         if (spell == null) {
             return new PurchaseResult(false, "§cHechizo inválido.");
+        }
+        if (!getActiveProfile(player).allows(tierOfSpell(spell))) {
+            return new PurchaseResult(false, "Â§cEste vendedor no ofrece ese tier de hechizo.");
         }
         if (!canUseMageShop(player)) {
             return new PurchaseResult(false, getBranchRestrictionMessage());
@@ -155,6 +198,10 @@ public final class MageShopService {
     }
 
     public List<MageShopConfig.EnchantOffer> getApplicableOffers(ItemStack item) {
+        return getApplicableOffers(null, item);
+    }
+
+    public List<MageShopConfig.EnchantOffer> getApplicableOffers(Player player, ItemStack item) {
         if (item == null || item.getType().isAir()) {
             return List.of();
         }
@@ -162,10 +209,11 @@ public final class MageShopService {
         if (categories.isEmpty()) {
             return List.of();
         }
+        TierProfile profile = getActiveProfile(player);
         List<MageShopConfig.EnchantOffer> result = new ArrayList<>();
         for (MageShopConfig.EnchantOffer offer : config.getEnchantOffers()) {
             boolean allowed = categories.stream().anyMatch(offer::allows);
-            if (allowed && wouldChange(item, offer)) {
+            if (allowed && profile.allows(offer.tier()) && wouldChange(item, offer)) {
                 result.add(offer);
             }
         }
@@ -175,12 +223,12 @@ public final class MageShopService {
     public List<EnchantTarget> getEnchantableTargets(Player player) {
         PlayerInventory inv = player.getInventory();
         List<EnchantTarget> targets = new ArrayList<>();
-        addTarget(targets, EnchantSource.MAIN_HAND, inv.getItemInMainHand());
-        addTarget(targets, EnchantSource.OFF_HAND, inv.getItemInOffHand());
-        addTarget(targets, EnchantSource.HELMET, inv.getHelmet());
-        addTarget(targets, EnchantSource.CHESTPLATE, inv.getChestplate());
-        addTarget(targets, EnchantSource.LEGGINGS, inv.getLeggings());
-        addTarget(targets, EnchantSource.BOOTS, inv.getBoots());
+        addTarget(player, targets, EnchantSource.MAIN_HAND, inv.getItemInMainHand());
+        addTarget(player, targets, EnchantSource.OFF_HAND, inv.getItemInOffHand());
+        addTarget(player, targets, EnchantSource.HELMET, inv.getHelmet());
+        addTarget(player, targets, EnchantSource.CHESTPLATE, inv.getChestplate());
+        addTarget(player, targets, EnchantSource.LEGGINGS, inv.getLeggings());
+        addTarget(player, targets, EnchantSource.BOOTS, inv.getBoots());
         return targets;
     }
 
@@ -200,7 +248,7 @@ public final class MageShopService {
         if (item == null || item.getType().isAir()) {
             return new EnchantResult(false, "§cNo hay objeto en ese espacio.", 0L);
         }
-        List<MageShopConfig.EnchantOffer> applicable = getApplicableOffers(item);
+        List<MageShopConfig.EnchantOffer> applicable = getApplicableOffers(player, item);
         if (applicable.stream().noneMatch(o -> o.id().equalsIgnoreCase(offer.id()))) {
             return new EnchantResult(false, "§cEse objeto no puede recibir esta imbuición arcana.", 0L);
         }
@@ -262,9 +310,9 @@ public final class MageShopService {
             .orElse(null);
     }
 
-    private void addTarget(List<EnchantTarget> targets, EnchantSource source, ItemStack item) {
+    private void addTarget(Player player, List<EnchantTarget> targets, EnchantSource source, ItemStack item) {
         if (item == null || item.getType().isAir()) return;
-        if (!getApplicableOffers(item).isEmpty()) {
+        if (!getApplicableOffers(player, item).isEmpty()) {
             targets.add(new EnchantTarget(source, item.clone()));
         }
     }
@@ -360,6 +408,14 @@ public final class MageShopService {
             }
         }
         return -1;
+    }
+
+    private int tierOfWeapon(WeaponDefinition definition) {
+        return definition.tier.ordinal() + 1;
+    }
+
+    private int tierOfSpell(SpellDefinition definition) {
+        return Math.max(1, definition.minAffinityTier);
     }
 
     private static String stripColor(String input) {

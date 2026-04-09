@@ -50,6 +50,7 @@ public final class BlacksmithGui {
     private final JavaPlugin plugin;
     private final BlacksmithShopService service;
     private final Map<UUID, BlacksmithSellSelection> selections = new HashMap<>();
+    private final Map<UUID, String> vendorProfilesByPlayer = new HashMap<>();
 
     public BlacksmithGui(JavaPlugin plugin, BlacksmithShopService service) {
         this.plugin = plugin;
@@ -57,11 +58,19 @@ public final class BlacksmithGui {
     }
 
     public void openMain(Player player) {
+        openMain(player, currentVendorProfile(player));
+    }
+
+    public void openMain(Player player, String requestedVendorProfile) {
+        String vendorProfile = service.resolveVendorProfile(requestedVendorProfile);
+        vendorProfilesByPlayer.put(player.getUniqueId(), vendorProfile);
         Gui gui = Gui.gui().title(TITLE_MAIN).rows(5).disableAllInteractions().create();
         paintTheme(gui, 5, DyeColor.ORANGE, DyeColor.BLACK);
 
         long balance = WalhallaAPI.get().getEconomy().getWcoin(player);
         List<String> bannerLore = new ArrayList<>();
+        bannerLore.add("§7Vendedor: §f" + vendorProfile);
+        bannerLore.add("§7Tiers disponibles: §f" + service.describeVendorTiers(vendorProfile));
         bannerLore.add("§7Forja especializada en armas para la rama §6Guerrero§7.");
         bannerLore.add("§7Saldo actual: §6" + balance + " WCOIN");
         bannerLore.add("§8────────────────────");
@@ -77,15 +86,15 @@ public final class BlacksmithGui {
         gui.setItem(4, new GuiItem(wrapItem(Material.SMITHING_TABLE, "§6§lForja del Guerrero", bannerLore)));
 
         gui.setItem(10, new GuiItem(
-            MenuItemBuilder.category(Material.IRON_SWORD, "§f§lEspadas", "SWORD", service),
+            MenuItemBuilder.category(Material.IRON_SWORD, "§f§lEspadas", "SWORD", service, vendorProfile),
             event -> openCategory((Player) event.getWhoClicked(), "SWORD")
         ));
         gui.setItem(12, new GuiItem(
-            MenuItemBuilder.category(Material.IRON_AXE, "§6§lHachas", "AXE", service),
+            MenuItemBuilder.category(Material.IRON_AXE, "§6§lHachas", "AXE", service, vendorProfile),
             event -> openCategory((Player) event.getWhoClicked(), "AXE")
         ));
         gui.setItem(14, new GuiItem(
-            MenuItemBuilder.category(Material.MACE, "§7§lMartillos", "HAMMER", service),
+            MenuItemBuilder.category(Material.MACE, "§7§lMartillos", "HAMMER", service, vendorProfile),
             event -> openCategory((Player) event.getWhoClicked(), "HAMMER")
         ));
 
@@ -126,7 +135,7 @@ public final class BlacksmithGui {
         Gui gui = Gui.gui().title(title).rows(4).disableAllInteractions().create();
         paintTheme(gui, 4, DyeColor.GRAY, DyeColor.BLACK);
 
-        List<WeaponDefinition> weapons = service.getAllowedWeaponsFor(weaponKey).stream()
+        List<WeaponDefinition> weapons = service.getAllowedWeaponsFor(weaponKey, currentVendorProfile(player)).stream()
             .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
             .toList();
 
@@ -157,7 +166,8 @@ public final class BlacksmithGui {
                 "§8No hay devolución automática."),
             event -> {
                 Player p = (Player) event.getWhoClicked();
-                BlacksmithShopService.PurchaseResult result = service.purchase(p, definition);
+                BlacksmithShopService.PurchaseResult result =
+                    service.purchaseForVendor(p, definition, currentVendorProfile(p));
                 p.closeInventory();
                 p.sendMessage(result.message());
             }
@@ -559,11 +569,21 @@ public final class BlacksmithGui {
     public void clearSelection(Player player) {
         if (player != null) {
             selections.remove(player.getUniqueId());
+            vendorProfilesByPlayer.remove(player.getUniqueId());
         }
     }
 
     private BlacksmithSellSelection selection(Player player) {
         return selections.computeIfAbsent(player.getUniqueId(), id -> new BlacksmithSellSelection());
+    }
+
+    private String currentVendorProfile(Player player) {
+        String profile = vendorProfilesByPlayer.get(player.getUniqueId());
+        if (profile == null || profile.isBlank()) {
+            profile = service.getDefaultVendorProfile();
+            vendorProfilesByPlayer.put(player.getUniqueId(), profile);
+        }
+        return service.resolveVendorProfile(profile);
     }
 
     private void paintTheme(Gui gui, int rows, DyeColor accent, DyeColor border) {
@@ -623,8 +643,9 @@ public final class BlacksmithGui {
     }
 
     private static final class MenuItemBuilder {
-        private static ItemStack category(Material icon, String name, String key, BlacksmithShopService service) {
-            List<WeaponDefinition> defs = service.getAllowedWeaponsFor(key);
+        private static ItemStack category(Material icon, String name, String key,
+                                          BlacksmithShopService service, String vendorProfile) {
+            List<WeaponDefinition> defs = service.getAllowedWeaponsFor(key, vendorProfile);
             List<String> lore = new ArrayList<>();
             lore.add("§7Catálogo disponible: §f" + defs.size() + " armas");
             lore.add("§8────────────────────");

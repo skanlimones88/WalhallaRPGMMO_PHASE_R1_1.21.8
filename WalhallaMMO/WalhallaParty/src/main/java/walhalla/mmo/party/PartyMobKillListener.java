@@ -11,6 +11,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
 import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.party.model.Party;
 
 import java.util.UUID;
@@ -61,12 +62,16 @@ public class PartyMobKillListener implements Listener {
             if (member == null || !member.isOnline()) continue;
             if (!member.getWorld().equals(killer.getWorld())) continue;
             if (member.getLocation().distanceSquared(killerLoc) > radiusSq) continue;
+            PlayerProfile memberProfile = WalhallaAPI.get().getPlayerData().get(member);
+            if (memberProfile == null || !memberProfile.hasBranch(branch)) continue;
 
-            WalhallaAPI.get().getBranch().grantXP(member, branch, sharedXp);
-            member.sendActionBar(Component.text(
-                "§b[Party] §f+" + sharedXp + " XP §7[§e" + branch.getDisplayName() + "§7]"
-            ));
-            recipients++;
+            boolean applied = WalhallaAPI.get().getBranch().grantXP(member, branch, sharedXp);
+            if (applied) {
+                member.sendActionBar(Component.text(
+                    "§b[Party] §f+" + sharedXp + " XP §7[§e" + branch.getDisplayName() + "§7]"
+                ));
+                recipients++;
+            }
         }
 
         // Killer reward feedback is handled by combat/visual systems.
