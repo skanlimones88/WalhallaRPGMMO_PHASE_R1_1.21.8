@@ -3,11 +3,11 @@ version: 1.5.0
 main: walhalla.mmo.dungeons.WalhallaDungeonsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
-softdepend: [WalhallaParty, WalhallaEvents]
+softdepend: [WalhallaParty, WalhallaEvents, WalhallaZones, WorldEdit]
 
 commands:
   dungeon:
-    description: Dungeon system — keys, sessions, tokens
-    usage: /dungeon <list|info|start|tokens|complete|key>
+    description: Dungeon system - portals, keys, sessions, tokens
+    usage: /dungeon <list|maps|mapinfo|instancestatus|info|start|tokens|continue|exit|buykey|sellkeys|setportal|settier|setplayers|setmap|complete|key>
 
 permissions:

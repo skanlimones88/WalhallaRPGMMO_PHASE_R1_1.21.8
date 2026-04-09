@@ -52,19 +52,20 @@ public class BranchManager {
      *   <li>If XPManager returns a LevelUpEvent, trigger visual/audio feedback.</li>
      * </ol>
      */
-    public void grantXP(Player player, Branch branch, long amount) {
+    public boolean grantXP(Player player, Branch branch, long amount) {
         PlayerProfile profile = dataManager.get(player);
-        if (profile == null || !profile.hasBranch(branch)) return;
+        if (profile == null || !profile.hasBranch(branch)) return false;
 
         BranchXPGainEvent event = new BranchXPGainEvent(player, branch, amount);
         player.getServer().getPluginManager().callEvent(event);
-        if (event.isCancelled()) return;
+        if (event.isCancelled() || event.getAmount() <= 0L) return false;
 
         // XPManager enforces anti-grind burst window, hard cap, and level-up detection.
         XPManager.LevelUpEvent levelUp = xpManager.addBranchXP(profile, branch, event.getAmount());
         if (levelUp != null) {
             handleLevelUp(player, profile, levelUp);
         }
+        return true;
     }
 
     /**

@@ -2,6 +2,13 @@
 # Phase 2: progression / XP curves are configurable (canon does not define numeric balance).
 autosaveTicks: 1200
 
+combat:
+  weapon-path:
+    # Transitional toggle:
+    # true  -> vanilla STICK is treated as STAFF (legacy behavior)
+    # false -> only explicit staff materials are tracked as STAFF
+    allow-vanilla-stick-as-staff: true
+
 xp:
   curves:
     global:

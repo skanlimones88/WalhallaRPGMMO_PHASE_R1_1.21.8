@@ -50,6 +50,18 @@ public class WeaponPathManager {
     }
 
     /**
+     * Backward-compatible constructor used by branches that toggle vanilla stick/blaze-rod staff behavior.
+     */
+    public WeaponPathManager(PlayerDataManager dataManager, boolean allowVanillaStickAsStaff) {
+        this(dataManager);
+        STAFF_MATERIALS.clear();
+        if (allowVanillaStickAsStaff) {
+            STAFF_MATERIALS.add(Material.STICK);
+            STAFF_MATERIALS.add(Material.BLAZE_ROD);
+        }
+    }
+
+    /**
      * Detect weapon category from the material in hand and return its key.
      * Returns null if the item is not a tracked weapon.
      */
@@ -152,6 +164,30 @@ public class WeaponPathManager {
             .build());
         meta.setPower(1);
         fw.setFireworkMeta(meta);
+    }
+
+    /**
+     * Compatibility helper used by combat/boss systems to map weapon context to branch.
+     */
+    public Branch resolveCombatBranch(PlayerProfile profile, String weaponKey) {
+        if (weaponKey != null) {
+            return switch (weaponKey.toUpperCase()) {
+                case "SWORD", "AXE", "HAMMER" -> Branch.GUERRERO;
+                case "BOW" -> Branch.CAZADOR;
+                case "STAFF" -> Branch.MAGO;
+                default -> fallbackCombatBranch(profile);
+            };
+        }
+        return fallbackCombatBranch(profile);
+    }
+
+    private Branch fallbackCombatBranch(PlayerProfile profile) {
+        if (profile == null) return Branch.GUERRERO;
+        if (profile.hasBranch(Branch.GUERRERO)) return Branch.GUERRERO;
+        if (profile.hasBranch(Branch.CAZADOR)) return Branch.CAZADOR;
+        if (profile.hasBranch(Branch.MAGO)) return Branch.MAGO;
+        if (profile.hasBranch(Branch.TANQUE)) return Branch.TANQUE;
+        return Branch.GUERRERO;
     }
 
     /**

@@ -11,6 +11,13 @@
   <name>WalhallaDungeons</name>
   <packaging>jar</packaging>
 
+  <repositories>
+    <repository>
+      <id>enginehub</id>
+      <url>https://maven.enginehub.org/repo/</url>
+    </repository>
+  </repositories>
+
   <dependencies>
     <dependency>
       <groupId>io.papermc.paper</groupId>
@@ -30,10 +37,22 @@
       <scope>provided</scope>
     </dependency>
     <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-zones</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
       <groupId>org.xerial</groupId>
       <artifactId>sqlite-jdbc</artifactId>
       <version>3.47.1.0</version>
       <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.sk89q.worldedit</groupId>
+      <artifactId>worldedit-bukkit</artifactId>
+      <version>7.4.0</version>
+      <scope>provided</scope>
     </dependency>
   </dependencies>
 

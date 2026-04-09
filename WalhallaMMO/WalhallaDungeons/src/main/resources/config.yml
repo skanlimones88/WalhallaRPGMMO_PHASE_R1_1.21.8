@@ -1,12 +1,92 @@
-# WalhallaDungeons config
-# Each dungeon needs a unique id, display-name, type, and world name.
-# Supported types: CONTESTED, DANGEROUS, BLACK, CORRUPTED
+# WalhallaDungeons
+# Modes:
+# - KEY_INSTANCE: current key-based instant dungeon
+# - WORLD_RIFT: random world portal by zone risk
+# - CITY_TOWER: city portal with floor progression
+# - ADMIN_CAVE: admin-defined cave portal
+
+world-rifts:
+  enabled: true
+  spawn-interval-ticks: 200
+  spawn-chance: 0.65
+  max-active: 6
+  min-distance: 20
+  max-distance: 50
+
+instances:
+  enabled: true
+  world: walhalla_dungeons_instances
+  base-x: 7000
+  base-y: 72
+  base-z: 7000
+  slot-size: 160
+  slots-per-row: 8
+  max-slots: 32
+  floor-min-offset: 8
+  floor-max-offset: 80
+  # Keep false to avoid watchdog spikes on large slot volumes.
+  clear-before-paste: false
+  # Only set true if you explicitly accept lag spikes during arena reset.
+  clear-before-paste-force: false
+  clear-on-close: false
+  paste-ignore-air: false
+  tower-floor-blueprints:
+    1: v3_tower_floor_01
+    2: v3_tower_floor_02
+    3: v3_tower_floor_03
+    4: v3_tower_floor_04
+    5: v3_tower_floor_05
+
+admin-cave-map-presets:
+  crypt_frost:
+    biome: snow
+    sections: 4
+    boss-arena-radius: 14
+  grotto_swamp:
+    biome: swamp
+    sections: 4
+    boss-arena-radius: 14
+  cavern_desert:
+    biome: desert
+    sections: 5
+    boss-arena-radius: 15
+  forge_volcanic:
+    biome: volcanic
+    sections: 5
+    boss-arena-radius: 16
+  mines_crystal:
+    biome: crystal
+    sections: 5
+    boss-arena-radius: 16
+  catacomb_shadow:
+    biome: shadow
+    sections: 6
+    boss-arena-radius: 17
+  temple_jungle:
+    biome: jungle
+    sections: 6
+    boss-arena-radius: 18
+  bastion_abyss:
+    biome: abyss
+    sections: 6
+    boss-arena-radius: 20
 
 dungeons:
   dungeon_contested_1:
     display-name: "The Hollow Crypt"
+    mode: KEY_INSTANCE
     type: CONTESTED
     world: world
+    min-players: 1
+    max-players: 2
+    key-required: true
+    session-radius: 120
+    waves:
+      count: 2
+      scaling-per-wave: 0.18
+      boss:
+        type: ZOMBIE
+        count: 1
     entry:
       x: 1500.5
       y: 80.0
@@ -22,8 +102,19 @@ dungeons:
 
   dungeon_dangerous_1:
     display-name: "Ironwood Fortress"
+    mode: KEY_INSTANCE
     type: DANGEROUS
     world: world
+    min-players: 1
+    max-players: 2
+    key-required: true
+    session-radius: 120
+    waves:
+      count: 3
+      scaling-per-wave: 0.20
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
     entry:
       x: 1700.5
       y: 82.0
@@ -41,8 +132,19 @@ dungeons:
 
   dungeon_black_1:
     display-name: "Abyss of Shadows"
+    mode: KEY_INSTANCE
     type: BLACK
     world: world
+    min-players: 1
+    max-players: 4
+    key-required: true
+    session-radius: 120
+    waves:
+      count: 3
+      scaling-per-wave: 0.24
+      boss:
+        type: WITHER_SKELETON
+        count: 1
     entry:
       x: 1900.5
       y: 84.0
@@ -60,8 +162,19 @@ dungeons:
 
   dungeon_corrupted_1:
     display-name: "The Corrupted Spire"
+    mode: KEY_INSTANCE
     type: CORRUPTED
     world: world
+    min-players: 1
+    max-players: 4
+    key-required: true
+    session-radius: 130
+    waves:
+      count: 4
+      scaling-per-wave: 0.27
+      boss:
+        type: WARDEN
+        count: 1
     entry:
       x: 2100.5
       y: 86.0
@@ -76,3 +189,481 @@ dungeons:
           count: 8
         - type: EVOKER
           count: 3
+
+  rift_safe_rookie:
+    display-name: "Rift: Broken Catacombs"
+    mode: WORLD_RIFT
+    type: CONTESTED
+    world: world
+    min-players: 1
+    max-players: 2
+    key-required: false
+    random-rift-enabled: true
+    portal:
+      permanent: false
+    portal-ttl-seconds: 1200
+    session-radius: 80
+    waves:
+      count: 3
+      scaling-per-wave: 0.20
+      boss:
+        type: ZOMBIE
+        count: 1
+    entry:
+      x: 0.5
+      y: 70.0
+      z: 0.5
+      yaw: 0.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: ZOMBIE
+          count: 5
+        - type: SKELETON
+          count: 4
+
+  rift_contested_mid:
+    display-name: "Rift: Ironmouth Den"
+    mode: WORLD_RIFT
+    type: DANGEROUS
+    world: world
+    min-players: 1
+    max-players: 2
+    key-required: false
+    random-rift-enabled: true
+    portal:
+      permanent: false
+    portal-ttl-seconds: 1200
+    session-radius: 90
+    waves:
+      count: 3
+      scaling-per-wave: 0.22
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
+    entry:
+      x: 0.5
+      y: 70.0
+      z: 0.5
+      yaw: 0.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: PILLAGER
+          count: 5
+        - type: CAVE_SPIDER
+          count: 4
+
+  rift_danger_high:
+    display-name: "Rift: Ashen Bastion"
+    mode: WORLD_RIFT
+    type: BLACK
+    world: world
+    min-players: 1
+    max-players: 4
+    key-required: false
+    random-rift-enabled: true
+    portal:
+      permanent: false
+    portal-ttl-seconds: 1200
+    session-radius: 95
+    waves:
+      count: 4
+      scaling-per-wave: 0.24
+      boss:
+        type: WITHER_SKELETON
+        count: 1
+    entry:
+      x: 0.5
+      y: 70.0
+      z: 0.5
+      yaw: 0.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 6
+        - type: BLAZE
+          count: 5
+
+  rift_black_epic:
+    display-name: "Rift: Veil of Ruin"
+    mode: WORLD_RIFT
+    type: CORRUPTED
+    world: world
+    min-players: 1
+    max-players: 4
+    key-required: false
+    random-rift-enabled: true
+    portal:
+      permanent: false
+    portal-ttl-seconds: 1200
+    session-radius: 100
+    waves:
+      count: 4
+      scaling-per-wave: 0.27
+      boss:
+        type: WARDEN
+        count: 1
+    entry:
+      x: 0.5
+      y: 70.0
+      z: 0.5
+      yaw: 0.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 8
+        - type: EVOKER
+          count: 4
+
+  city_tower_1:
+    display-name: "Tower of the City"
+    mode: CITY_TOWER
+    type: DANGEROUS
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 120
+    waves:
+      count: 5
+      scaling-per-wave: 0.25
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
+    layout:
+      blueprint: v3_tower_floor_01
+      map-preset: v3_tower_floor_01
+      biome: city
+      sections: 5
+      indestructible: true
+      boss-arena-radius: 16
+    entry:
+      x: 100.5
+      y: 70.0
+      z: 100.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: HUSK
+          count: 6
+        - type: CAVE_SPIDER
+          count: 4
+
+  cave_admin_1:
+    display-name: "Admin Cave - Frost Crypt"
+    mode: ADMIN_CAVE
+    type: DANGEROUS
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 120
+    waves:
+      count: 4
+      scaling-per-wave: 0.22
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
+        phases: 3
+    layout:
+      blueprint: crypt_frost
+      map-preset: crypt_frost
+      biome: snow
+      sections: 4
+      indestructible: true
+      boss-arena-radius: 14
+    entry:
+      x: 130.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: HUSK
+          count: 5
+        - type: VINDICATOR
+          count: 3
+
+  cave_admin_2:
+    display-name: "Admin Cave - Swamp Grotto"
+    mode: ADMIN_CAVE
+    type: DANGEROUS
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 120
+    waves:
+      count: 4
+      scaling-per-wave: 0.22
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
+        phases: 3
+    layout:
+      blueprint: grotto_swamp
+      map-preset: grotto_swamp
+      biome: swamp
+      sections: 4
+      indestructible: true
+      boss-arena-radius: 14
+    entry:
+      x: 146.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: CAVE_SPIDER
+          count: 5
+        - type: VINDICATOR
+          count: 3
+
+  cave_admin_3:
+    display-name: "Admin Cave - Desert Cavern"
+    mode: ADMIN_CAVE
+    type: DANGEROUS
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 125
+    waves:
+      count: 5
+      scaling-per-wave: 0.24
+      boss:
+        type: PIGLIN_BRUTE
+        count: 1
+        phases: 3
+    layout:
+      blueprint: cavern_desert
+      map-preset: cavern_desert
+      biome: desert
+      sections: 5
+      indestructible: true
+      boss-arena-radius: 15
+    entry:
+      x: 162.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: HUSK
+          count: 6
+        - type: PILLAGER
+          count: 4
+
+  cave_admin_4:
+    display-name: "Admin Cave - Volcanic Forge"
+    mode: ADMIN_CAVE
+    type: BLACK
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 130
+    waves:
+      count: 5
+      scaling-per-wave: 0.26
+      boss:
+        type: WITHER_SKELETON
+        count: 1
+        phases: 3
+    layout:
+      blueprint: forge_volcanic
+      map-preset: forge_volcanic
+      biome: volcanic
+      sections: 5
+      indestructible: true
+      boss-arena-radius: 16
+    entry:
+      x: 178.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: BLAZE
+          count: 5
+        - type: VINDICATOR
+          count: 4
+
+  cave_admin_5:
+    display-name: "Admin Cave - Crystal Mines"
+    mode: ADMIN_CAVE
+    type: BLACK
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 130
+    waves:
+      count: 5
+      scaling-per-wave: 0.26
+      boss:
+        type: WITHER_SKELETON
+        count: 1
+        phases: 3
+    layout:
+      blueprint: mines_crystal
+      map-preset: mines_crystal
+      biome: crystal
+      sections: 5
+      indestructible: true
+      boss-arena-radius: 16
+    entry:
+      x: 194.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 6
+        - type: BLAZE
+          count: 4
+
+  cave_admin_6:
+    display-name: "Admin Cave - Shadow Catacomb"
+    mode: ADMIN_CAVE
+    type: BLACK
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 135
+    waves:
+      count: 6
+      scaling-per-wave: 0.28
+      boss:
+        type: WITHER_SKELETON
+        count: 1
+        phases: 4
+    layout:
+      blueprint: catacomb_shadow
+      map-preset: catacomb_shadow
+      biome: shadow
+      sections: 6
+      indestructible: true
+      boss-arena-radius: 17
+    entry:
+      x: 210.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 7
+        - type: EVOKER
+          count: 2
+
+  cave_admin_7:
+    display-name: "Admin Cave - Jungle Temple"
+    mode: ADMIN_CAVE
+    type: CORRUPTED
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 140
+    waves:
+      count: 6
+      scaling-per-wave: 0.30
+      boss:
+        type: WARDEN
+        count: 1
+        phases: 4
+    layout:
+      blueprint: temple_jungle
+      map-preset: temple_jungle
+      biome: jungle
+      sections: 6
+      indestructible: true
+      boss-arena-radius: 18
+    entry:
+      x: 226.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: VINDICATOR
+          count: 8
+        - type: EVOKER
+          count: 3
+
+  cave_admin_8:
+    display-name: "Admin Cave - Abyss Bastion"
+    mode: ADMIN_CAVE
+    type: CORRUPTED
+    world: world
+    min-players: 1
+    max-players: 5
+    key-required: false
+    random-rift-enabled: false
+    portal:
+      permanent: true
+    session-radius: 145
+    waves:
+      count: 6
+      scaling-per-wave: 0.32
+      boss:
+        type: WARDEN
+        count: 1
+        phases: 5
+    layout:
+      blueprint: bastion_abyss
+      map-preset: bastion_abyss
+      biome: abyss
+      sections: 6
+      indestructible: true
+      boss-arena-radius: 20
+    entry:
+      x: 242.5
+      y: 70.0
+      z: 130.5
+      yaw: 180.0
+      pitch: 0.0
+    encounter:
+      mobs:
+        - type: WITHER_SKELETON
+          count: 8
+        - type: EVOKER
+          count: 4

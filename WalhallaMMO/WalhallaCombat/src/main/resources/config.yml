@@ -1,5 +1,20 @@
 # WalhallaCombat (Phase 3)
 # These are not final balance values; they are knobs for testing and future tuning.
+combat:
+  untracked-weapon-policy:
+    # LEGACY_SWORD_FALLBACK (default safe rollout, keeps current behavior)
+    # NEUTRAL_NO_AFFINITY  (no fallback, unknown weapons get no affinity scaling)
+    # BLOCK_DAMAGE         (strict, unknown weapons cannot deal combat/skill damage)
+    mode: LEGACY_SWORD_FALLBACK
+    notify-on-block: true
+  rewards:
+    mob-kill:
+      base-branch-xp: 25
+      base-wcoin: 2
+      # Transitional toggle: when true, apply the branch multipliers below to base-branch-xp.
+      # Default false keeps current gameplay/balance unchanged.
+      apply-branch-multiplier: false
+
 xp:
   globalPerHit: 1
   branchPerHit: 1
@@ -50,16 +65,3 @@ kitCostUnits:
   MEDIO: 10
   ALTO: 20
   MUY_ALTO: 30
-
-# Group combat participation rewards (MMO-style assist credit)
-assist:
-  enabled: true
-  # Keep contribution state alive this long after a hit
-  tracker-ttl-ms: 30000
-  # Minimum contribution required to receive assist rewards
-  min-damage: 8.0
-  min-share: 0.15
-  max-recipients: 3
-  # Assist rewards are a fraction of killer rewards multiplied by damage share
-  reward-ratio-xp: 0.50
-  reward-ratio-wcoin: 0.35

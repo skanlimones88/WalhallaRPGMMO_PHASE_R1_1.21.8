@@ -11,6 +11,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.*;
@@ -34,12 +35,30 @@ public class DungeonManager {
 
     private final TokenManager tokenManager;
     private final walhalla.mmo.party.PartyManager partyManager;
+    private final JavaPlugin plugin;
 
     private static final record DefaultEntry(double x, double y, double z, float yaw, float pitch) {}
 
     public DungeonManager(TokenManager tokenManager, walhalla.mmo.party.PartyManager partyManager) {
         this.tokenManager = tokenManager;
         this.partyManager = partyManager;
+        this.plugin = null;
+    }
+
+    /**
+     * Compatibility constructor used by the newer dungeon plugin wiring that also
+     * passes blueprint/instance managers.
+     */
+    public DungeonManager(
+        JavaPlugin plugin,
+        TokenManager tokenManager,
+        DungeonBlueprintManager blueprintManager,
+        DungeonInstanceManager instanceManager,
+        walhalla.mmo.party.PartyManager partyManager
+    ) {
+        this.tokenManager = tokenManager;
+        this.partyManager = partyManager;
+        this.plugin = plugin;
     }
 
     // ── Config loading ────────────────────────────────────────────────────────
@@ -176,6 +195,21 @@ public class DungeonManager {
 
     public boolean isPartyIntegrationEnabled() { return partyManager != null; }
 
+    public PartyRange getEffectivePartyRange(DungeonDefinition definition) {
+        if (definition == null) {
+            return new PartyRange(1, 4);
+        }
+        int min = Math.max(1, definition.getMinPlayers());
+        int max = Math.max(min, definition.getMaxPlayers());
+        return new PartyRange(min, max);
+    }
+
+    public String randomDungeonIdForTier(DungeonType type) {
+        List<DungeonDefinition> defs = getDefinitionsByType(type);
+        if (defs.isEmpty()) return null;
+        return defs.get(ThreadLocalRandom.current().nextInt(defs.size())).getId();
+    }
+
     /** Resolves dungeon party members from WalhallaParty as source-of-truth when available. */
     public List<Player> resolvePartyMembers(Player initiator) {
         if (partyManager == null) return List.of(initiator);
@@ -196,7 +230,18 @@ public class DungeonManager {
 
     // ── Session lifecycle ─────────────────────────────────────────────────────
 
-    public enum StartResult { OK, DUNGEON_NOT_FOUND, WORLD_NOT_FOUND, ALREADY_IN_DUNGEON, NOT_ENOUGH_PLAYERS, NO_KEY }
+    public enum StartResult {
+        OK,
+        DUNGEON_NOT_FOUND,
+        WORLD_NOT_FOUND,
+        ALREADY_IN_DUNGEON,
+        NOT_ENOUGH_PLAYERS,
+        TOO_MANY_PLAYERS,
+        NO_KEY,
+        INSTANCE_UNAVAILABLE
+    }
+
+    public record PartyRange(int minPlayers, int maxPlayers) {}
 
     /**
      * Start a dungeon run.
@@ -214,7 +259,9 @@ public class DungeonManager {
         if (def == null) return StartResult.DUNGEON_NOT_FOUND;
         World world = Bukkit.getWorld(def.getWorldName());
         if (world == null) return StartResult.WORLD_NOT_FOUND;
-        if (party.size() < def.getType().minPlayers) return StartResult.NOT_ENOUGH_PLAYERS;
+        PartyRange range = getEffectivePartyRange(def);
+        if (party.size() < range.minPlayers()) return StartResult.NOT_ENOUGH_PLAYERS;
+        if (party.size() > range.maxPlayers()) return StartResult.TOO_MANY_PLAYERS;
         for (Player member : party) {
             if (isInDungeon(member.getUniqueId())) return StartResult.ALREADY_IN_DUNGEON;
         }
@@ -262,6 +309,118 @@ public class DungeonManager {
         }
         teleportPlayersToReturn(session);
         closeSession(sessionId);
+    }
+
+    public void forceTowerExit(UUID sessionId) {
+        DungeonSession session = activeSessions.get(sessionId);
+        if (session == null) return;
+        teleportPlayersToReturn(session);
+        closeSession(sessionId);
+    }
+
+    public void failTowerSession(UUID sessionId, String reason) {
+        DungeonSession session = activeSessions.get(sessionId);
+        if (session == null) return;
+        for (UUID playerUuid : session.getPlayers()) {
+            Player online = Bukkit.getPlayer(playerUuid);
+            if (online != null) {
+                online.sendMessage("§cDungeon failed: " + reason);
+            }
+        }
+        teleportPlayersToReturn(session);
+        closeSession(sessionId);
+    }
+
+    public boolean decideTower(UUID leaderUuid, boolean continueRun) {
+        DungeonSession session = getSessionOf(leaderUuid);
+        if (session == null || session.isCompleted()) return false;
+        if (session.getDef().getMode() != DungeonMode.CITY_TOWER) return false;
+        if (!leaderUuid.equals(session.getLeader())) return false;
+        if (!session.isWaitingTowerDecision()) return false;
+
+        session.setWaitingTowerDecision(false);
+        if (!continueRun) {
+            forceTowerExit(session.getSessionId());
+            return true;
+        }
+
+        session.nextWave();
+        World world = Bukkit.getWorld(session.getDef().getWorldName());
+        if (world != null) {
+            List<Player> party = session.getPlayers().stream()
+                .map(Bukkit::getPlayer)
+                .filter(Objects::nonNull)
+                .toList();
+            spawnEncounter(session, world, party);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isTowerDecisionPendingForLeader(UUID playerUuid) {
+        DungeonSession session = getSessionOf(playerUuid);
+        if (session == null || session.isCompleted()) return false;
+        return session.getDef().getMode() == DungeonMode.CITY_TOWER
+            && session.isWaitingTowerDecision()
+            && playerUuid.equals(session.getLeader());
+    }
+
+    public void tickActiveSessions() {
+        for (DungeonSession session : new ArrayList<>(activeSessions.values())) {
+            for (UUID playerUuid : new ArrayList<>(session.getPlayers())) {
+                Player online = Bukkit.getPlayer(playerUuid);
+                if (online == null || !online.isOnline()) {
+                    removePlayerFromSession(playerUuid);
+                }
+            }
+        }
+    }
+
+    public boolean isTrackedDungeonMob(UUID entityId) {
+        return encounterMobSession.containsKey(entityId);
+    }
+
+    public boolean isBuildLocked(UUID playerUuid) {
+        DungeonSession session = getSessionOf(playerUuid);
+        if (session == null || session.isCompleted()) return false;
+        return session.getDef().isIndestructibleMap();
+    }
+
+    public boolean isIndestructibleDungeonLocation(Location location) {
+        if (location == null || location.getWorld() == null) return false;
+        for (DungeonSession session : activeSessions.values()) {
+            if (session.isCompleted()) continue;
+            if (!session.getDef().isIndestructibleMap()) continue;
+            World world = Bukkit.getWorld(session.getDef().getWorldName());
+            if (world == null || !world.getUID().equals(location.getWorld().getUID())) continue;
+            Location entry = resolveEntryLocation(session.getDef(), world);
+            double radius = Math.max(8.0, session.getDef().getSessionRadius());
+            if (entry.distanceSquared(location) <= (radius * radius)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int adminCleanupSessions() {
+        int closed = activeSessions.size();
+        for (UUID sessionId : new ArrayList<>(activeSessions.keySet())) {
+            closeSession(sessionId);
+        }
+        return closed;
+    }
+
+    public int adminPurgeTaggedDungeonMobs() {
+        int purged = 0;
+        for (UUID mobId : new ArrayList<>(encounterMobSession.keySet())) {
+            var entity = Bukkit.getEntity(mobId);
+            if (entity instanceof LivingEntity living && !living.isDead()) {
+                living.remove();
+                purged++;
+            }
+            encounterMobSession.remove(mobId);
+        }
+        return purged;
     }
 
     public void removePlayerFromSession(UUID playerUuid) {

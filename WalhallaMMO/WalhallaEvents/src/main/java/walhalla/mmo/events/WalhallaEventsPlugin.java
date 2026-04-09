@@ -10,15 +10,12 @@ import walhalla.mmo.events.listeners.*;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
 import java.sql.SQLException;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.EnumMap;
-import java.util.Map;
 
 public class WalhallaEventsPlugin extends JavaPlugin {
 
@@ -26,7 +23,6 @@ public class WalhallaEventsPlugin extends JavaPlugin {
     private GloriaManager gloriaManager;
     private WorldBossManager bossManager;
     private DailyObjectiveManager dailyManager;
-    private final Map<DayOfWeek, BukkitTask> bossAnnouncementTasks = new EnumMap<>(DayOfWeek.class);
 
     @Override
     public void onEnable() {
@@ -73,7 +69,6 @@ public class WalhallaEventsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        cancelBossAnnouncementTasks();
         if (db != null) db.close();
         getLogger().info("WalhallaEvents disabled.");
     }
@@ -88,9 +83,6 @@ public class WalhallaEventsPlugin extends JavaPlugin {
     }
 
     private void scheduleNextBossAnnouncement(DayOfWeek day, WorldBossType type, int spawnHour) {
-        if (!isEnabled()) return;
-        cancelBossAnnouncementTask(day);
-
         LocalDateTime now  = LocalDateTime.now();
         LocalDateTime next = now.with(java.time.temporal.TemporalAdjusters.nextOrSame(day))
             .withHour(spawnHour).withMinute(0).withSecond(0).withNano(0);
@@ -98,37 +90,16 @@ public class WalhallaEventsPlugin extends JavaPlugin {
 
         // Announcement 10 min before spawn
         LocalDateTime announce = next.minusMinutes(10);
-        if (!announce.isAfter(now)) {
-            // If today's announcement window already passed, schedule for next week.
-            next = next.plusWeeks(1);
-            announce = next.minusMinutes(10);
-        }
         long secondsUntilAnnounce = ChronoUnit.SECONDS.between(now, announce);
-        if (secondsUntilAnnounce < 1) secondsUntilAnnounce = 1;
+        if (secondsUntilAnnounce < 0) secondsUntilAnnounce = 0;
 
         long announceTicks = secondsUntilAnnounce * 20L;
-        BukkitTask task = Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!isEnabled()) return;
+        Bukkit.getScheduler().runTaskLater(this, () -> {
             Bukkit.broadcastMessage("§c§l[World Boss] §e" + type.displayName
                 + " §cwill emerge in §e10 minutes§c! Prepare yourself!");
             // Reschedule for next week after the boss window
             scheduleNextBossAnnouncement(day, type, spawnHour);
         }, announceTicks);
-        bossAnnouncementTasks.put(day, task);
-    }
-
-    private void cancelBossAnnouncementTask(DayOfWeek day) {
-        BukkitTask task = bossAnnouncementTasks.remove(day);
-        if (task != null) {
-            task.cancel();
-        }
-    }
-
-    private void cancelBossAnnouncementTasks() {
-        for (BukkitTask task : bossAnnouncementTasks.values()) {
-            task.cancel();
-        }
-        bossAnnouncementTasks.clear();
     }
 
     // ── Public API ────────────────────────────────────────────────────────────

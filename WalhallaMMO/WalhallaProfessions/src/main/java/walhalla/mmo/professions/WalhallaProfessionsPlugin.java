@@ -2,11 +2,15 @@ package walhalla.mmo.professions;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.professions.commands.CraftCommand;
 import walhalla.mmo.professions.commands.ProfessionCommand;
 import walhalla.mmo.professions.commands.RepairCommand;
+import walhalla.mmo.professions.crafting.CraftingConfig;
+import walhalla.mmo.professions.crafting.CraftingService;
 import walhalla.mmo.professions.listeners.GatheringListener;
 import walhalla.mmo.professions.managers.ProfessionXPManager;
 import walhalla.mmo.professions.managers.RepairManager;
+import walhalla.mmo.professions.managers.ProfessionResourceDropManager;
 
 public class WalhallaProfessionsPlugin extends JavaPlugin {
 
@@ -19,13 +23,20 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
         }
 
         ProfessionXPManager xpManager = new ProfessionXPManager();
+        ProfessionResourceDropManager dropManager = new ProfessionResourceDropManager();
         RepairManager repairManager = new RepairManager(xpManager, WalhallaAPI.get().getWeaponPath());
+        CraftingConfig craftingConfig = new CraftingConfig(this);
+        craftingConfig.load();
+        CraftingService craftingService = new CraftingService(craftingConfig);
+        CraftCommand craftCommand = new CraftCommand(craftingService);
 
-        getServer().getPluginManager().registerEvents(new GatheringListener(xpManager), this);
+        getServer().getPluginManager().registerEvents(new GatheringListener(xpManager, dropManager), this);
 
         getCommand("repair").setExecutor(new RepairCommand(repairManager));
         getCommand("prof").setExecutor(new ProfessionCommand());
         getCommand("prof").setTabCompleter(new ProfessionCommand());
+        getCommand("craft").setExecutor(craftCommand);
+        getCommand("craft").setTabCompleter(craftCommand);
 
         getLogger().info("WalhallaProfessions enabled.");
     }
