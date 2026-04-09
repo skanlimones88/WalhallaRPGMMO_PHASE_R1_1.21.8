@@ -5,7 +5,7 @@
 Estamos cerrando el **tipo 1 de mazmorras** para que sea jugable sin friccion:
 - portal visible y claro,
 - entrada fiable para jugador/party,
-- runs mas legibles y sin comportamientos confusos.
+- runs legibles y sin comportamientos confusos.
 
 ## Lo que ya subimos en esta rama
 
@@ -22,12 +22,20 @@ Cambios funcionales:
 
 ## Foco actual inmediato
 
-Estamos iterando ahora sobre la parte de **layout/carga de mapa** del tipo 1:
-- evitar que salga siempre el mismo mapa,
+Estamos concentrados en cerrar el bloque de **aislamiento de instancias y limpieza de sesiones**:
+- al terminar una mazmorra, la siguiente no debe heredar drops ni estado residual,
+- el slot/instancia debe quedar limpio al reutilizarse,
+- ningun jugador fuera del grupo inicial debe poder colarse ni permanecer dentro.
+
+En paralelo seguimos con **layout/carga de mapa** del tipo 1:
 - evitar plataformas planas o mapas mal pegados,
 - validar spawn de jugador y mobs dentro del recorrido jugable.
 
 ## Ownership
 
-Este frente de trabajo de mazmorras tipo 1 lo estamos llevando **nosotros** (ivilimon + soporte tecnico Codex) y centralizamos aqui las decisiones para mantener alineacion con el resto del equipo.
+Este frente de trabajo de mazmorras tipo 1 lo estamos llevando **nosotros** (ivilimon + soporte tecnico Codex).
 
+Nos ocupamos especificamente de:
+- reglas de acceso por party,
+- ciclo de vida de sesion (crear, reservar, limpiar, liberar),
+- estabilidad de experiencia de jugador (spawn/entrada/salida).
