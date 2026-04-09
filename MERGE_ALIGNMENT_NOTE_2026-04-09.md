@@ -38,3 +38,18 @@ Estos puntos estaban en nuestra linea local y pueden revisarse para reintroducci
 Revisar juntos solo los 8 archivos en conflicto y decidir por bloque:
 - mantener 100% version colega,
 - o reintroducir partes locales puntuales (sobre todo saneo de `DungeonManager`) en un commit de alineacion separado.
+
+## Alerta tecnica detectada tras merge
+
+Se detecta una desalineacion puntual no resuelta por el merge de conflictos:
+- `ValhallaCorePlugin` instancia `WeaponPathManager` con 2 argumentos:
+  - `new WeaponPathManager(playerDataManager, allowVanillaStickAsStaff)`
+- `WeaponPathManager` expone constructor de 1 argumento:
+  - `WeaponPathManager(PlayerDataManager dataManager)`
+
+Impacto:
+- Este punto debe resolverse antes de build/release en entorno con JDK objetivo.
+
+Sugerencia de decision conjunta:
+- O bien mantener la firma del colega (1 argumento) y ajustar `ValhallaCorePlugin`,
+- o reintroducir sobrecarga de constructor (2 argumentos) si quereis conservar ese flag de config en runtime.
