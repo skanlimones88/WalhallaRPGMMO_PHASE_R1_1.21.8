@@ -1,5 +1,46 @@
 # WalhallaMMO — Claude Code Rules
 
+---
+
+## ⚠️ BRANCHING RULES — READ THIS FIRST, EVERY SESSION
+
+**This applies to every AI agent working in this repo, including codex agents.**
+
+### The only allowed workflow is:
+1. `git pull origin master` — sync before every session
+2. Work directly on `master`
+3. Commit in small increments (one logical change per commit, max ~300 lines)
+4. `git push origin master` after every meaningful commit
+
+### What is FORBIDDEN:
+- Creating `codex/*`, `feature/*`, `snapshot/*` or any branch without explicit human approval
+- Accumulating more than ~300 lines of changes before pushing to master
+- Leaving a branch alive for more than 24 hours without merging
+- Making large-scale refactors across multiple files in a single session without syncing
+
+### Why this rule exists:
+Every time a long-lived branch is created, it diverges from master. The result is
+painful merge conflicts that another AI (or human) has to resolve manually — wasting
+hours of work. In this project's history, every `codex/*` branch has caused conflicts.
+
+### If you feel the urge to create a branch:
+**Don't.** Push directly to master in small commits instead.
+The only exception: if Alejandro explicitly tells you to create a branch in this session.
+
+### Before every session, run:
+```bash
+git pull origin master
+git status  # must be clean before starting
+```
+
+### Before finishing every session, run:
+```bash
+git push origin master
+git branch -a  # must show only master locally
+```
+
+---
+
 ## Project Identity
 - **WalhallaMMO** — Custom MMO plugin suite for Minecraft Paper 1.21.x
 - **Stack:** Java 21, Paper API, Maven multi-module (17 modules), SQLite (dev) → MySQL (prod)
