@@ -58,12 +58,7 @@ public class BossManager {
         BossDefinition def = registry.get(bossId).orElse(null);
         if (def == null) return null;
 
-        // Sort phases descending by hpThreshold so checkPhase() activates them in correct order
-        // (0.75 fires before 0.5, etc.). YAML order is not guaranteed.
-        if (def.phases != null && def.phases.size() > 1) {
-            def.phases.sort(Comparator.comparingDouble(BossPhase::hpThreshold).reversed());
-        }
-
+        // Phases are pre-sorted descending in BossDefinition constructor (BUG-001 fix).
         ActiveBoss boss = spawner.spawn(def, location);
         activeBosses.put(boss.entity.getUniqueId(), boss);
 

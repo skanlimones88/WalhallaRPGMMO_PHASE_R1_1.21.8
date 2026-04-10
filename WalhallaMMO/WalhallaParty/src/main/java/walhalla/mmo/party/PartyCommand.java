@@ -13,7 +13,7 @@ import java.util.*;
 
 /**
  * /party (alias /p)
- * Subcommands: invite, accept, deny, leave, kick, disband, tp, list, chat
+ * Subcommands: invite, accept, deny, leave, kick, disband, tp, tpaccept, tpdeny, list, chat
  * Shortcut: /p <message> → sends to party chat if in party
  */
 public class PartyCommand implements CommandExecutor, TabCompleter {
@@ -43,9 +43,11 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
             case "deny"    -> cmdDeny(p);
             case "leave"   -> cmdLeave(p);
             case "kick"    -> cmdKick(p, args);
-            case "disband" -> cmdDisband(p);
-            case "tp"      -> cmdTp(p, args);
-            case "list"    -> cmdList(p);
+            case "disband"   -> cmdDisband(p);
+            case "tp"        -> cmdTp(p, args);
+            case "tpaccept"  -> cmdTpAccept(p);
+            case "tpdeny"    -> cmdTpDeny(p);
+            case "list"      -> cmdList(p);
             case "chat"    -> cmdChat(p);
             default        -> {
                 // Treat as chat message shortcut regardless of subcommand check
@@ -128,11 +130,10 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
     }
 
     private void cmdTp(Player p, String[] args) {
-        if (!p.hasPermission("walhalla.party.tp")) { p.sendMessage("§cNo permission."); return; }
         Party party = partyManager.getParty(p.getUniqueId());
         if (party == null) { p.sendMessage("§cYou are not in a party."); return; }
 
-        // /party tp → tp to leader; /party tp <member> → tp to specific member
+        // /party tp → request to leader; /party tp <member> → request to specific member
         Player target;
         if (args.length >= 2) {
             target = Bukkit.getPlayerExact(args[1]);
@@ -145,8 +146,36 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
                 p.sendMessage("§cLeader is not online or you are the leader."); return;
             }
         }
-        p.teleport(target.getLocation());
-        p.sendMessage("§7Teleported to §e" + target.getName() + "§7.");
+        if (target.equals(p)) { p.sendMessage("§cCannot teleport to yourself."); return; }
+
+        // BUG-022: send consent request — target must accept
+        partyManager.requestTp(p.getUniqueId(), target.getUniqueId());
+        p.sendMessage("§7[Party] Teleport request sent to §e" + target.getName() + "§7. Waiting…");
+        target.sendMessage("§7[Party] §e" + p.getName()
+            + " §7wants to teleport to you. §f/party tpaccept §7or §f/party tpdeny");
+    }
+
+    private void cmdTpAccept(Player p) {
+        UUID requesterUuid = partyManager.acceptTp(p.getUniqueId());
+        if (requesterUuid == null) {
+            p.sendMessage("§cNo pending teleport request (or it expired after 30s)."); return;
+        }
+        Player requester = Bukkit.getPlayer(requesterUuid);
+        if (requester == null || !requester.isOnline()) {
+            p.sendMessage("§cThe requesting player is no longer online."); return;
+        }
+        requester.teleport(p.getLocation());
+        requester.sendMessage("§7[Party] Teleported to §e" + p.getName() + "§7.");
+        p.sendMessage("§7[Party] §e" + requester.getName() + " §7has been teleported to you.");
+    }
+
+    private void cmdTpDeny(Player p) {
+        UUID requesterUuid = partyManager.denyTp(p.getUniqueId());
+        if (requesterUuid != null) {
+            Player requester = Bukkit.getPlayer(requesterUuid);
+            if (requester != null) requester.sendMessage("§c[Party] " + p.getName() + " denied your teleport request.");
+        }
+        p.sendMessage("§7[Party] Teleport request denied.");
     }
 
     private void cmdList(Player p) {
@@ -197,14 +226,14 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
     }
 
     private boolean isSubcommand(String s) {
-        return Set.of("invite","accept","deny","leave","kick","disband","tp","list","chat")
+        return Set.of("invite","accept","deny","leave","kick","disband","tp","tpaccept","tpdeny","list","chat")
             .contains(s.toLowerCase());
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1)
-            return List.of("invite","accept","deny","leave","kick","disband","tp","list","chat");
+            return List.of("invite","accept","deny","leave","kick","disband","tp","tpaccept","tpdeny","list","chat");
         return Collections.emptyList();
     }
 }

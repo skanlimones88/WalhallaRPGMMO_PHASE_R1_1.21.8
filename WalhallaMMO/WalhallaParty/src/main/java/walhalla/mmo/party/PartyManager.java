@@ -23,10 +23,17 @@ public class PartyManager {
 
     private static final String TEAM_PREFIX = "pt_";
 
+    private static final long TP_REQUEST_TTL_MS = 30_000L;
+    private record TpRequest(UUID requester, long expiresAt) {
+        boolean isExpired() { return System.currentTimeMillis() > expiresAt; }
+    }
+
     /** playerUUID -> Party */
     private final Map<UUID, Party> playerParty = new ConcurrentHashMap<>();
     /** inviteeUUID -> inviterUUID */
     private final Map<UUID, UUID> pendingInvites = new ConcurrentHashMap<>();
+    /** targetUUID -> pending TP request (BUG-022: consent-based teleport) */
+    private final Map<UUID, TpRequest> pendingTpRequests = new ConcurrentHashMap<>();
 
     // Lookup
 
@@ -151,10 +158,30 @@ public class PartyManager {
         return true;
     }
 
+    // Teleport consent (BUG-022)
+
+    public void requestTp(UUID requester, UUID target) {
+        pendingTpRequests.put(target, new TpRequest(requester, System.currentTimeMillis() + TP_REQUEST_TTL_MS));
+    }
+
+    /** @return requester UUID, or null if no valid non-expired request */
+    public UUID acceptTp(UUID target) {
+        TpRequest req = pendingTpRequests.remove(target);
+        if (req == null || req.isExpired()) return null;
+        return req.requester();
+    }
+
+    /** @return requester UUID for notification, or null */
+    public UUID denyTp(UUID target) {
+        TpRequest req = pendingTpRequests.remove(target);
+        return (req != null && !req.isExpired()) ? req.requester() : null;
+    }
+
     // Lifecycle hooks
 
     public Party onPlayerQuit(UUID uuid) {
         pendingInvites.remove(uuid);
+        pendingTpRequests.remove(uuid);
         return leave(uuid);
     }
 

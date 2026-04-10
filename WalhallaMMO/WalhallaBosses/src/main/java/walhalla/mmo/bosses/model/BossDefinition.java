@@ -2,6 +2,8 @@ package walhalla.mmo.bosses.model;
 
 import org.bukkit.entity.EntityType;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -31,7 +33,12 @@ public final class BossDefinition {
         this.displayName  = displayName;
         this.entityType   = entityType;
         this.maxHp        = maxHp;
-        this.phases       = List.copyOf(phases);
+        // Sort descending by hpThreshold at construction so getActivePhase() and BossManager work correctly.
+        // BUG-001: List.copyOf() produced an unmodifiable list; BossManager.spawnBoss() then crashed
+        // calling sort() on it. Fix: sort a mutable copy first, then freeze.
+        List<BossPhase> sorted = new ArrayList<>(phases);
+        sorted.sort(Comparator.comparingDouble(BossPhase::hpThreshold).reversed());
+        this.phases       = List.copyOf(sorted);
         this.lootTableKey = lootTableKey;
         this.wcoinReward  = wcoinReward;
         this.gloriaReward = gloriaReward;
