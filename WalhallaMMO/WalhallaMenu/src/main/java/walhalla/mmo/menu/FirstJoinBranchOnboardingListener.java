@@ -47,12 +47,19 @@ public class FirstJoinBranchOnboardingListener implements Listener {
                 return;
             }
 
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
-                "walhalla onboarding locate " + player.getName());
-            player.sendMessage("§6[Walhalla] §fHabla con §eWalhallaGuide §fen spawn para iniciar tu primera misión.");
             if (isBetonFirstJoinEventReady()) {
+                // Full quest path: NPC gives onboarding quest, ends with walhalla onboarding branch.
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+                    "walhalla onboarding locate " + player.getName());
+                player.sendMessage("§6[Walhalla] §fHabla con §eWalhallaGuide §fen spawn para iniciar tu primera misión.");
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
                     "q event " + player.getName() + " walhalla_core.first_join");
+            } else {
+                // BetonQuest package not deployed — skip NPC quest, go straight to branch selection.
+                plugin.getLogger().info("[Onboarding] BetonQuest not ready; skipping quest for "
+                    + player.getName() + " and opening branch selection directly.");
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+                    "walhalla onboarding branch " + player.getName());
             }
         }, 30L);
     }
