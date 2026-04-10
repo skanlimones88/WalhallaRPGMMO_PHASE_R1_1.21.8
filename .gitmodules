@@ -1,0 +1,36 @@
+[submodule "references/ValhallaMMO"]
+	path = references/ValhallaMMO
+	url = https://github.com/Athlaeos/ValhallaMMO.git
+[submodule "references/MobArena"]
+	path = references/MobArena
+	url = https://github.com/garbagemule/MobArena.git
+[submodule "references/mcMMO"]
+	path = references/mcMMO
+	url = https://github.com/mcMMO-Dev/mcMMO.git
+[submodule "references/MagicPlugin"]
+	path = references/MagicPlugin
+	url = https://github.com/elBukkit/MagicPlugin.git
+[submodule "references/AuraSkills"]
+	path = references/AuraSkills
+	url = https://github.com/Archy-X/AuraSkills.git
+[submodule "references/FastInv"]
+	path = references/FastInv
+	url = https://github.com/MrMicky-FR/FastInv.git
+[submodule "references/SmartInvs"]
+	path = references/SmartInvs
+	url = https://github.com/MinusKube/SmartInvs.git
+[submodule "references/NDatabase"]
+	path = references/NDatabase
+	url = https://github.com/NivixX/NDatabase.git
+[submodule "references/BetonQuest"]
+	path = references/BetonQuest
+	url = https://github.com/BetonQuest/BetonQuest.git
+[submodule "references/FastBoard"]
+	path = references/FastBoard
+	url = https://github.com/MrMicky-FR/FastBoard.git
+[submodule "references/ChestShop3"]
+	path = references/ChestShop3
+	url = https://github.com/ChestShop-authors/ChestShop-3.git
+[submodule "references/Slimefun4"]
+	path = references/Slimefun4
+	url = https://github.com/Slimefun/Slimefun4.git

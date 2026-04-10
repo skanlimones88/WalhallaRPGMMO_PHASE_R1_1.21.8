@@ -76,7 +76,7 @@ Thumbs.db
 SERVER_REPLACEMENT_PACKAGE/
 ubuntu/
 /walhalla/
-/references/
+# /references/ — removed: now tracked as git submodules
 
 # Old documentation
 CLEANUP_SUMMARY.txt
