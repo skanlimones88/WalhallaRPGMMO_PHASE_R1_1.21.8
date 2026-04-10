@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import walhalla.mmo.core.api.WalhallaAPI;
@@ -84,6 +85,14 @@ public class BranchSelectionListener implements Listener {
         inv.setItem(slot, BranchSelectionGui.branchItem(clicked, selected));
         BranchSelectionGui.updateCounter(inv, selected);
         BranchSelectionGui.updateConfirm(inv, selected);
+    }
+
+    @EventHandler
+    public void onClose(InventoryCloseEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) return;
+        if (BranchSelectionGui.TITLE.equals(event.getView().getTitle())) {
+            pendingSelections.remove(player.getUniqueId());
+        }
     }
 
     @EventHandler

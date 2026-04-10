@@ -379,29 +379,18 @@ public class SpellListener implements Listener {
      * Returns true if target is a player on the same scoreboard team as the caster.
      * Used to prevent AoE spells from hitting party/guild allies.
      */
+    /**
+     * Returns true if target is an ally of caster (same party or same scoreboard team).
+     * PartyManager.syncPartyTeam() keeps the main scoreboard in sync, so the team check
+     * is sufficient — no reflection needed.
+     */
     private boolean isAlly(Player caster, org.bukkit.entity.Entity target) {
         if (!(target instanceof Player targetPlayer)) return false;
-        if (isSameParty(caster, targetPlayer)) return true;
-
         var manager = org.bukkit.Bukkit.getScoreboardManager();
         if (manager == null) return false;
         org.bukkit.scoreboard.Team casterTeam = manager.getMainScoreboard().getEntryTeam(caster.getName());
         if (casterTeam == null) return false;
         return casterTeam.equals(manager.getMainScoreboard().getEntryTeam(targetPlayer.getName()));
-    }
-
-    private boolean isSameParty(Player a, Player b) {
-        Plugin partyPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaParty");
-        if (partyPlugin == null || !partyPlugin.isEnabled()) return false;
-        try {
-            Object partyManager = partyPlugin.getClass().getMethod("getPartyManager").invoke(partyPlugin);
-            if (partyManager == null) return false;
-            Object partyA = partyManager.getClass().getMethod("getParty", UUID.class).invoke(partyManager, a.getUniqueId());
-            Object partyB = partyManager.getClass().getMethod("getParty", UUID.class).invoke(partyManager, b.getUniqueId());
-            return partyA != null && partyA == partyB;
-        } catch (ReflectiveOperationException ignored) {
-            return false;
-        }
     }
 
     private LivingEntity getPrimaryTarget(Player caster, double maxDistance) {
