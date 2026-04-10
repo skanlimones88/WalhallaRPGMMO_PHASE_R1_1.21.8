@@ -59,6 +59,7 @@ public class QuestCommand implements CommandExecutor, TabCompleter {
                     case "ACTIVE"    -> "§e[ACTIVA]";
                     case "COMPLETE"  -> "§a[COMPLETA]";
                     case "CLAIMED"   -> def.repeatable ? "§7[RECLAMADA — repetible]" : "§7[RECLAMADA]";
+                    case "EXPIRED"   -> "§c[EXPIRADA]";
                     default -> "§7[?]";
                 } : "§8[disponible]";
                 p.sendMessage(status + " §f" + def.displayName + " §8— §7" + def.id
@@ -91,10 +92,11 @@ public class QuestCommand implements CommandExecutor, TabCompleter {
             switch (result) {
                 case OK              -> p.sendMessage("§a[Quest] Misión iniciada: §e"
                     + registry.get(args[1]).map(d -> d.displayName).orElse(args[1]));
-                case ALREADY_ACTIVE  -> p.sendMessage("§cYa tienes esta misión activa.");
-                case ALREADY_CLAIMED -> p.sendMessage("§cYa completaste esta misión.");
-                case TIER_TOO_LOW    -> p.sendMessage("§cNecesitas mayor afinidad para esta misión.");
-                case NOT_FOUND       -> p.sendMessage("§cMisión no encontrada: §e" + args[1]);
+                case ALREADY_ACTIVE       -> p.sendMessage("§cYa tienes esta misión activa.");
+                case ALREADY_CLAIMED      -> p.sendMessage("§cYa completaste esta misión.");
+                case TIER_TOO_LOW         -> p.sendMessage("§cNecesitas mayor afinidad para esta misión.");
+                case PREREQUISITE_NOT_MET -> p.sendMessage("§cDebes completar las misiones previas antes de iniciar esta.");
+                case NOT_FOUND            -> p.sendMessage("§cMisión no encontrada: §e" + args[1]);
             }
         });
     }
@@ -110,6 +112,10 @@ public class QuestCommand implements CommandExecutor, TabCompleter {
         p.sendMessage("§7Recompensas: §6" + def.rewardWcoin + " WCOIN"
             + (def.rewardGloria > 0 ? " §8| §7Gloria: " + def.rewardGloria : "")
             + (def.rewardAffinityKey != null ? " §8| §7+" + def.rewardAffinityXp + " " + def.rewardAffinityKey + " XP" : ""));
+        if (!def.prerequisites.isEmpty())
+            p.sendMessage("§7Requiere: §e" + String.join(", ", def.prerequisites));
+        if (def.timeoutSeconds > 0)
+            p.sendMessage("§7Tiempo límite: §e" + formatTimeout(def.timeoutSeconds));
 
         questManager.getQuestRowAsync(p.getUniqueId(), def.id, row -> {
             if (row.isPresent() && "ACTIVE".equals(row.get().status())) {
@@ -163,6 +169,12 @@ public class QuestCommand implements CommandExecutor, TabCompleter {
                 }
             }
         });
+    }
+
+    private static String formatTimeout(int seconds) {
+        if (seconds < 60)   return seconds + "s";
+        if (seconds < 3600) return (seconds / 60) + "m";
+        return (seconds / 3600) + "h " + ((seconds % 3600) / 60) + "m";
     }
 
     @Override

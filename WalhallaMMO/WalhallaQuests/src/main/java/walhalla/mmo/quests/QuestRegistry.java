@@ -71,6 +71,11 @@ public class QuestRegistry {
         String description  = sec.getString("description", "");
         boolean repeatable  = sec.getBoolean("repeatable", false);
         int minAffinityTier = sec.getInt("min-affinity-tier", 0);
+        int timeoutSeconds  = sec.getInt("timeout-seconds", 0);
+        List<String> prerequisites = new ArrayList<>();
+        for (String prereq : sec.getStringList("requires")) {
+            if (!prereq.isBlank()) prerequisites.add(prereq.toLowerCase());
+        }
 
         ConfigurationSection reward = sec.getConfigurationSection("reward");
         long rewardWcoin    = reward != null ? reward.getLong("wcoin", 0) : 0;
@@ -99,7 +104,8 @@ public class QuestRegistry {
         }
 
         return new QuestDefinition(id, displayName, description, objectives,
-            repeatable, minAffinityTier, rewardWcoin, rewardGloria, rewardAffinityKey, rewardAffinityXp);
+            repeatable, minAffinityTier, timeoutSeconds, prerequisites,
+            rewardWcoin, rewardGloria, rewardAffinityKey, rewardAffinityXp);
     }
 
     private void freeze() {

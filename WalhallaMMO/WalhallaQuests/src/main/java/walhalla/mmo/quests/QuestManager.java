@@ -31,7 +31,7 @@ public class QuestManager {
 
     // ── Start ─────────────────────────────────────────────────────────────────
 
-    public enum StartResult { OK, ALREADY_ACTIVE, ALREADY_CLAIMED, NOT_FOUND, TIER_TOO_LOW }
+    public enum StartResult { OK, ALREADY_ACTIVE, ALREADY_CLAIMED, NOT_FOUND, TIER_TOO_LOW, PREREQUISITE_NOT_MET }
 
     public StartResult startQuest(Player player, String questId) {
         QuestDefinition def = registry.get(questId).orElse(null);
@@ -48,6 +48,16 @@ public class QuestManager {
                     if (t > bestTier) bestTier = t;
                 }
                 if (bestTier < def.minAffinityTier) return StartResult.TIER_TOO_LOW;
+            }
+        }
+
+        // Check prerequisites — all must be CLAIMED
+        if (!def.prerequisites.isEmpty()) {
+            for (String prereqId : def.prerequisites) {
+                var prereqRow = db.getQuest(player.getUniqueId(), prereqId);
+                if (prereqRow.isEmpty() || !"CLAIMED".equals(prereqRow.get().status())) {
+                    return StartResult.PREREQUISITE_NOT_MET;
+                }
             }
         }
 
@@ -91,15 +101,28 @@ public class QuestManager {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             StartResult result = StartResult.OK;
             synchronized (dbLock) {
-                var existing = db.getQuest(player.getUniqueId(), questId);
-                if (existing.isPresent()) {
-                    String status = existing.get().status();
-                    if ("ACTIVE".equals(status)) {
-                        result = StartResult.ALREADY_ACTIVE;
-                    } else if ("CLAIMED".equals(status) && !def.repeatable) {
-                        result = StartResult.ALREADY_CLAIMED;
-                    } else if ("CLAIMED".equals(status)) {
-                        db.deleteQuest(player.getUniqueId(), questId);
+                // Check prerequisites
+                if (!def.prerequisites.isEmpty()) {
+                    for (String prereqId : def.prerequisites) {
+                        var prereqRow = db.getQuest(player.getUniqueId(), prereqId);
+                        if (prereqRow.isEmpty() || !"CLAIMED".equals(prereqRow.get().status())) {
+                            result = StartResult.PREREQUISITE_NOT_MET;
+                            break;
+                        }
+                    }
+                }
+
+                if (result == StartResult.OK) {
+                    var existing = db.getQuest(player.getUniqueId(), questId);
+                    if (existing.isPresent()) {
+                        String status = existing.get().status();
+                        if ("ACTIVE".equals(status)) {
+                            result = StartResult.ALREADY_ACTIVE;
+                        } else if ("CLAIMED".equals(status) && !def.repeatable) {
+                            result = StartResult.ALREADY_CLAIMED;
+                        } else if ("CLAIMED".equals(status)) {
+                            db.deleteQuest(player.getUniqueId(), questId);
+                        }
                     }
                 }
                 if (result == StartResult.OK) {
@@ -316,6 +339,28 @@ public class QuestManager {
     public Optional<QuestDatabase.QuestRow> getQuestRow(UUID uuid, String questId) {
         synchronized (dbLock) {
             return db.getQuest(uuid, questId);
+        }
+    }
+
+    // ── Timeout expiry ────────────────────────────────────────────────────────
+
+    /**
+     * Called periodically (async) to expire timed-out active quests.
+     * For each quest definition with a timeout, sets ACTIVE rows older than the
+     * timeout window to EXPIRED.
+     */
+    public void expireTimedOut() {
+        long nowEpoch = System.currentTimeMillis() / 1000L;
+        for (QuestDefinition def : registry.getAll()) {
+            if (def.timeoutSeconds <= 0) continue;
+            long cutoff = nowEpoch - def.timeoutSeconds;
+            synchronized (dbLock) {
+                int expired = db.expireTimedOut(def.id, cutoff);
+                if (expired > 0) {
+                    plugin.getLogger().info("[WalhallaQuests] Expired " + expired
+                        + " timed-out instance(s) of quest '" + def.id + "'.");
+                }
+            }
         }
     }
 }

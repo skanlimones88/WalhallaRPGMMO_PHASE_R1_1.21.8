@@ -104,6 +104,21 @@ public class QuestDatabase {
         } catch (SQLException e) { e.printStackTrace(); }
     }
 
+    /**
+     * Sets status to EXPIRED for all ACTIVE rows of {@code questId}
+     * whose {@code started_at} is older than {@code cutoffEpochSeconds}.
+     *
+     * @return number of rows updated
+     */
+    public int expireTimedOut(String questId, long cutoffEpochSeconds) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE player_quests SET status='EXPIRED' WHERE quest_id=? AND status='ACTIVE' AND started_at<?")) {
+            ps.setString(1, questId);
+            ps.setLong(2, cutoffEpochSeconds);
+            return ps.executeUpdate();
+        } catch (SQLException e) { e.printStackTrace(); return 0; }
+    }
+
     /** For repeatable quests: delete old row so the quest can be started again. */
     public void deleteQuest(UUID uuid, String questId) {
         try (PreparedStatement ps = conn.prepareStatement(

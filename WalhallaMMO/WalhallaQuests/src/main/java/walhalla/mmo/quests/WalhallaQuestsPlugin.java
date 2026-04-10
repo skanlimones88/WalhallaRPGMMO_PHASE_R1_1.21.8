@@ -39,6 +39,12 @@ public class WalhallaQuestsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new QuestListener(questManager), this);
         getServer().getPluginManager().registerEvents(new QuestMobKillListener(questManager), this);
 
+        // Expire timed-out quests every 60 seconds (async)
+        getServer().getScheduler().runTaskTimerAsynchronously(this,
+            questManager::expireTimedOut,
+            1200L,   // initial delay: 60s after enable
+            1200L);  // repeat every 60s
+
         var cmd = new QuestCommand(registry, questManager);
         getCommand("quest").setExecutor(cmd);
         getCommand("quest").setTabCompleter(cmd);
