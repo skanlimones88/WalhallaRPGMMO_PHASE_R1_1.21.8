@@ -37,19 +37,6 @@ public class DungeonSession {
         }
     }
 
-    /**
-     * Backward-compatible constructor for older manager callsites.
-     * Uses the first player as leader and no explicit session anchor.
-     */
-    public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers) {
-        this(
-            definition,
-            initialPlayers == null || initialPlayers.isEmpty() ? UUID.randomUUID() : initialPlayers.iterator().next(),
-            null,
-            initialPlayers == null ? List.of() : initialPlayers
-        );
-    }
-
     public UUID getSessionId()          { return sessionId; }
     public DungeonDefinition getDef()   { return definition; }
     public Set<UUID> getExpectedPlayers() { return Collections.unmodifiableSet(expectedPlayers); }
