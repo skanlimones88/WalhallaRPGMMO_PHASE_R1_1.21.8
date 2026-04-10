@@ -109,7 +109,7 @@ public final class BranchMarketGui {
         paintTheme(gui, 4, DyeColor.GRAY, DyeColor.BLACK);
 
         List<WeaponDefinition> weapons = service.getAllowedWeaponsFor(weaponKey, vendorProfile, marketProfile).stream()
-            .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
+            .sorted(Comparator.comparingInt(w -> w.quality.ordinal()))
             .toList();
 
         int totalPages = Math.max(1, (int) Math.ceil(weapons.size() / (double) CATEGORY_PAGE_SIZE));
@@ -202,7 +202,7 @@ public final class BranchMarketGui {
         List<String> lore = new ArrayList<>();
         lore.add("§7Catalogo disponible: §f" + defs.size() + " armas");
         lore.add("§8--------------------");
-        defs.stream().limit(5).forEach(def -> lore.add(def.tier.color + "- " + def.displayName));
+        defs.stream().limit(5).forEach(def -> lore.add(def.quality.color + "- " + def.displayName));
         if (defs.isEmpty()) lore.add("§7No hay armas configuradas.");
         lore.add("§8--------------------");
         lore.add("§aClick para abrir");

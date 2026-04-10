@@ -1,7 +1,7 @@
 package walhalla.mmo.weapons;
 
 import walhalla.mmo.weapons.model.WeaponDefinition;
-import walhalla.mmo.weapons.model.WeaponTier;
+import walhalla.mmo.weapons.model.WeaponQuality;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -44,18 +44,18 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
     private void cmdList(CommandSender s, String[] args) {
         List<WeaponDefinition> weapons;
         if (args.length >= 2) {
-            WeaponTier tier;
-            try { tier = WeaponTier.valueOf(args[1].toUpperCase()); }
-            catch (IllegalArgumentException e) { s.sendMessage("§cTier desconocido: §e" + args[1]); return; }
-            weapons = registry.getByTier(tier);
-            s.sendMessage("§6=== Armas " + tier.color + tier.displayName + " §6===");
+            WeaponQuality quality;
+            try { quality = WeaponQuality.valueOf(args[1].toUpperCase()); }
+            catch (IllegalArgumentException e) { s.sendMessage("§cQuality desconocida: §e" + args[1]); return; }
+            weapons = registry.getByQuality(quality);
+            s.sendMessage("§6=== Armas " + quality.color + quality.displayName + " §6===");
         } else {
             weapons = registry.getAll();
             s.sendMessage("§6=== Todas las armas (" + weapons.size() + ") ===");
         }
         for (WeaponDefinition w : weapons) {
-            s.sendMessage(w.tier.color + "[" + w.tier.displayName + "] §f" + w.displayName
-                + " §8(" + w.weaponKey + ") §8— §7" + w.id);
+            s.sendMessage(w.quality.color + "[T" + w.itemLevel + " · " + w.quality.displayName + "] §f" + w.displayName
+                + " §8(" + w.weaponKey + ") §8— §7" + w.id + " §8IP:" + w.itemPower());
         }
     }
 
@@ -64,11 +64,13 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
         WeaponDefinition w = registry.get(args[1]).orElse(null);
         if (w == null) { s.sendMessage("§cArma no encontrada: §e" + args[1]); return; }
 
-        s.sendMessage(w.tier.color + "══ " + w.displayName + " ══");
-        s.sendMessage("§7ID: §f"       + w.id);
-        s.sendMessage("§7Tipo: §f"     + w.weaponKey);
-        s.sendMessage("§7Tier: "       + w.tier.color + w.tier.displayName);
-        s.sendMessage("§7Daño base: §f"+ String.format("%.1f", w.baseDamage)
+        s.sendMessage(w.quality.color + "══ " + w.displayName + " ══");
+        s.sendMessage("§7ID: §f"        + w.id);
+        s.sendMessage("§7Tipo: §f"      + w.weaponKey);
+        s.sendMessage("§7Item Level: §fT" + w.itemLevel);
+        s.sendMessage("§7Quality: "     + w.quality.color + w.quality.displayName);
+        s.sendMessage("§7IP base: §f"   + w.itemPower());
+        s.sendMessage("§7Daño base: §f" + String.format("%.1f", w.baseDamage)
             + " §8→ efectivo: §f" + String.format("%.1f", w.effectiveDamage()));
         if (w.baseSpeed != 0) s.sendMessage("§7Vel offset: §f" + w.baseSpeed);
         s.sendMessage("§7XP/kill: §e+"  + w.affinityXpPerKill);
@@ -91,7 +93,7 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
             target = p;
         }
         target.getInventory().addItem(weaponItem.create(def));
-        target.sendMessage("§aRecibiste: " + def.tier.color + def.displayName);
+        target.sendMessage("§aRecibiste: " + def.quality.color + def.displayName);
         if (!target.equals(s)) s.sendMessage("§aArma entregada a §f" + target.getName() + "§a.");
     }
 
@@ -103,7 +105,8 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
         registry.get(wId.get()).ifPresentOrElse(
             w -> {
                 p.sendMessage("§6=== " + w.displayName + " ===");
-                p.sendMessage("§7ID: §f" + w.id + " §8| §7Tier: " + w.tier.color + w.tier.displayName);
+                p.sendMessage("§7ID: §f" + w.id + " §8| §7T" + w.itemLevel + " " + w.quality.color + w.quality.displayName
+                    + " §8| IP: §f" + WeaponItem.getItemPower(held));
                 p.sendMessage("§7Daño efectivo: §f" + String.format("%.1f", w.effectiveDamage()));
                 p.sendMessage("§7XP/kill: §e+" + w.affinityXpPerKill);
             },
@@ -126,7 +129,7 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2) {
             return switch (args[0].toLowerCase()) {
-                case "list" -> Arrays.stream(WeaponTier.values()).map(t -> t.name().toLowerCase())
+                case "list" -> Arrays.stream(WeaponQuality.values()).map(q -> q.name().toLowerCase())
                     .collect(Collectors.toList());
                 case "info", "give" -> registry.getAll().stream().map(w -> w.id)
                     .collect(Collectors.toList());

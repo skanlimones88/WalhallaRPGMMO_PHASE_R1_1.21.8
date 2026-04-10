@@ -47,11 +47,11 @@ public class WeaponListener implements Listener {
             registry.get(dropId).ifPresent(def -> {
                 ItemStack drop = weaponItem.create(def);
                 e.getDrops().add(drop);
-                // Announce if EPIC or LEGENDARY
-                if (def.tier.ordinal() >= walhalla.mmo.weapons.model.WeaponTier.EPIC.ordinal()) {
+                // Announce if EPIC or LEGENDARY quality (base quality on definition)
+                if (def.quality.ordinal() >= walhalla.mmo.weapons.model.WeaponQuality.EPIC.ordinal()) {
                     entity.getWorld().getNearbyPlayers(entity.getLocation(), 40)
                         .forEach(p -> p.sendMessage(
-                            def.tier.color + "§l[DROP RARO] §r" + def.tier.color
+                            def.quality.color + "§l[DROP RARO] §r" + def.quality.color
                             + def.displayName + " §7cayó de §e" + entity.getName() + "§7!"));
                 }
             });

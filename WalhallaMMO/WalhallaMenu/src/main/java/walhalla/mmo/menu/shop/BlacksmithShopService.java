@@ -121,8 +121,8 @@ public final class BlacksmithShopService {
         String resolvedProfile = config.resolveVendorProfile(vendorProfile);
         return weapons.getRegistry().getByWeaponKey(weaponKey).stream()
             .filter(w -> config.getBuyPrice(w.id) >= 0L)
-            .filter(w -> config.isTierAllowedForVendor(resolvedProfile, w.tier))
-            .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
+            .filter(w -> config.isTierAllowedForVendor(resolvedProfile, w.quality))
+            .sorted(Comparator.comparingInt(w -> w.quality.ordinal()))
             .toList();
     }
 
@@ -142,9 +142,9 @@ public final class BlacksmithShopService {
                                             String vendorProfile, String marketProfile) {
         String resolvedProfile = config.resolveVendorProfile(vendorProfile);
         String resolvedMarket = config.resolveMarketProfile(marketProfile);
-        if (definition != null && !config.isTierAllowedForVendor(resolvedProfile, definition.tier)) {
+        if (definition != null && !config.isTierAllowedForVendor(resolvedProfile, definition.quality)) {
             return new PurchaseResult(false,
-                "§cEste vendedor no ofrece equipo " + definition.tier.displayName + "§c.");
+                "§cEste vendedor no ofrece equipo " + definition.quality.displayName + "§c.");
         }
         if (definition == null) {
             return new PurchaseResult(false, "§cArma invalida.");
@@ -537,7 +537,7 @@ public final class BlacksmithShopService {
             if (weaponId.isPresent()) {
                 Optional<WeaponDefinition> definition = weapons.getRegistry().get(weaponId.get());
                 if (definition.isPresent()) {
-                    long customBase = config.getRepairCustomTierBase(definition.get().tier.name());
+                    long customBase = config.getRepairCustomTierBase(definition.get().quality.name());
                     if (customBase >= 0L) {
                         return customBase;
                     }

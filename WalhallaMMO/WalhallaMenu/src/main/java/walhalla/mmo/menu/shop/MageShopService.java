@@ -87,7 +87,7 @@ public final class MageShopService {
         return weapons.getRegistry().getByWeaponKey("STAFF").stream()
             .filter(w -> config.getBuyPrice(w.id) >= 0L)
             .filter(w -> profile.allows(tierOfWeapon(w)))
-            .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
+            .sorted(Comparator.comparingInt(w -> w.quality.ordinal()))
             .toList();
     }
 
@@ -411,7 +411,7 @@ public final class MageShopService {
     }
 
     private int tierOfWeapon(WeaponDefinition definition) {
-        return definition.tier.ordinal() + 1;
+        return definition.quality.ordinal() + 1;
     }
 
     private int tierOfSpell(SpellDefinition definition) {

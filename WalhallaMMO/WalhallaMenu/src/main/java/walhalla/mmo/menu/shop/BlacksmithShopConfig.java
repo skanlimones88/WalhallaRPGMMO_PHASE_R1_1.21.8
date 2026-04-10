@@ -5,7 +5,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.player.Branch;
-import walhalla.mmo.weapons.model.WeaponTier;
+import walhalla.mmo.weapons.model.WeaponQuality;
 
 import java.io.File;
 import java.io.IOException;
@@ -39,7 +39,7 @@ public final class BlacksmithShopConfig {
     private Map<String, Long> buyPrices;
     private Map<Material, Long> materialValues;
     private double customWeaponSellMultiplier;
-    private Map<String, Set<WeaponTier>> vendorTierProfiles;
+    private Map<String, Set<WeaponQuality>> vendorTierProfiles;
 
     private boolean repairsEnabled;
     private long repairMinimumCost;
@@ -326,19 +326,19 @@ public final class BlacksmithShopConfig {
         return Collections.unmodifiableSet(vendorTierProfiles.keySet());
     }
 
-    public boolean isTierAllowedForVendor(String profileId, WeaponTier tier) {
+    public boolean isTierAllowedForVendor(String profileId, WeaponQuality tier) {
         if (tier == null) return false;
         String resolved = resolveVendorProfile(profileId);
-        Set<WeaponTier> allowed = vendorTierProfiles.get(resolved);
+        Set<WeaponQuality> allowed = vendorTierProfiles.get(resolved);
         return allowed != null && allowed.contains(tier);
     }
 
     public String describeVendorTiers(String profileId) {
         String resolved = resolveVendorProfile(profileId);
-        Set<WeaponTier> tiers = vendorTierProfiles.getOrDefault(resolved, Set.of());
+        Set<WeaponQuality> tiers = vendorTierProfiles.getOrDefault(resolved, Set.of());
         if (tiers.isEmpty()) return "none";
         List<String> names = new ArrayList<>();
-        for (WeaponTier tier : WeaponTier.values()) {
+        for (WeaponQuality tier : WeaponQuality.values()) {
             if (tiers.contains(tier)) {
                 names.add(tier.displayName);
             }
@@ -440,21 +440,21 @@ public final class BlacksmithShopConfig {
                 String profileId = normalizeProfileId(rawId);
                 if (profileId == null) continue;
                 List<String> tierNames = profiles.getStringList(rawId + ".allowed-tiers");
-                Set<WeaponTier> allowed = parseTierSet(tierNames);
+                Set<WeaponQuality> allowed = parseTierSet(tierNames);
                 if (allowed.isEmpty()) {
-                    allowed = EnumSet.allOf(WeaponTier.class);
+                    allowed = EnumSet.allOf(WeaponQuality.class);
                 }
                 vendorTierProfiles.put(profileId, allowed);
             }
         }
 
         if (vendorTierProfiles.isEmpty()) {
-            vendorTierProfiles.put("default", EnumSet.allOf(WeaponTier.class));
+            vendorTierProfiles.put("default", EnumSet.allOf(WeaponQuality.class));
         }
 
         if (!vendorTierProfiles.containsKey(defaultVendorProfile)) {
             defaultVendorProfile = "default";
-            vendorTierProfiles.putIfAbsent(defaultVendorProfile, EnumSet.allOf(WeaponTier.class));
+            vendorTierProfiles.putIfAbsent(defaultVendorProfile, EnumSet.allOf(WeaponQuality.class));
         }
     }
 
@@ -482,13 +482,13 @@ public final class BlacksmithShopConfig {
         return out;
     }
 
-    private Set<WeaponTier> parseTierSet(List<String> tierNames) {
-        Set<WeaponTier> out = EnumSet.noneOf(WeaponTier.class);
+    private Set<WeaponQuality> parseTierSet(List<String> tierNames) {
+        Set<WeaponQuality> out = EnumSet.noneOf(WeaponQuality.class);
         if (tierNames == null) return out;
         for (String raw : tierNames) {
             if (raw == null || raw.isBlank()) continue;
             try {
-                out.add(WeaponTier.valueOf(raw.trim().toUpperCase(Locale.ROOT)));
+                out.add(WeaponQuality.valueOf(raw.trim().toUpperCase(Locale.ROOT)));
             } catch (IllegalArgumentException ignored) {
             }
         }

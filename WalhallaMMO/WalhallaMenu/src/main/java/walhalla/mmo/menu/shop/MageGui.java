@@ -87,7 +87,7 @@ public final class MageGui {
         paintTheme(gui, 4, DyeColor.PURPLE, DyeColor.BLACK);
 
         List<WeaponDefinition> staffs = service.getAllowedStaffs(player).stream()
-            .sorted(Comparator.comparingInt(w -> w.tier.ordinal()))
+            .sorted(Comparator.comparingInt(w -> w.quality.ordinal()))
             .toList();
         int[] slots = {10, 11, 12, 13, 14, 15, 16};
         for (int i = 0; i < staffs.size() && i < slots.length; i++) {
@@ -263,7 +263,7 @@ public final class MageGui {
         lore.add("§7Canales para toda la rama §dMago§7.");
         lore.add("§7Catálogo disponible: §f" + defs.size() + " bastones");
         lore.add("§8────────────────────");
-        defs.stream().limit(5).forEach(def -> lore.add(def.tier.color + "• " + def.displayName));
+        defs.stream().limit(5).forEach(def -> lore.add(def.quality.color + "• " + def.displayName));
         lore.add("§8────────────────────");
         lore.add("§aClick para abrir");
         return wrap(Material.BLAZE_ROD, "§5§lBastones", lore);
