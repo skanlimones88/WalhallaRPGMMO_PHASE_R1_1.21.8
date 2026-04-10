@@ -113,6 +113,7 @@ final class Type1LayoutManager {
         options.add(option);
     }
 
+
     PreparedLayout prepareLayout(World world, int centerX, int centerY, int centerZ) {
         if (world == null) {
             return null;
@@ -312,6 +313,7 @@ final class Type1LayoutManager {
             : Math.max(26.0, Math.min(90.0, Math.max(module.width, module.length) * 0.42));
         return new PreparedLayout(layoutId, displayName, entry, spawnRadius);
     }
+
 
     private ModuleClip loadModule(File file) {
         try {
@@ -865,6 +867,7 @@ final class Type1LayoutManager {
             && world.getBlockAt(x, y, z).isPassable()
             && world.getBlockAt(x, y + 1, z).isPassable();
     }
+
 
     private int roofDistance(Location candidate, int max) {
         if (candidate == null || candidate.getWorld() == null) {

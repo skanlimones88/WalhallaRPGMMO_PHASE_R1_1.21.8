@@ -335,6 +335,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+
     private void cmdStatus(Player player) {
         String status = dungeonManager.getSessionStatusLine(player);
         if (status == null) {

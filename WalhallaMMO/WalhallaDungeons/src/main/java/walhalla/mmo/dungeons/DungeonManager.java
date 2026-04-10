@@ -527,8 +527,8 @@ public class DungeonManager {
         for (UUID playerUuid : session.getPlayers()) {
             Player online = Bukkit.getPlayer(playerUuid);
             if (online != null) {
-                online.sendMessage("Â§aDungeon completed (\u00A77" + reason + "\u00A7a).");
-                online.sendMessage("Â§7Use the exit portal or \u00A7e/dungeon exit\u00A77 when you want to leave.");
+                online.sendMessage("\u00A7aDungeon completed (\u00A77" + reason + "\u00A7a).");
+                online.sendMessage("\u00A77Use the exit portal or \u00A7e/dungeon exit\u00A77 when you want to leave.");
             }
         }
     }
@@ -579,7 +579,7 @@ public class DungeonManager {
             for (UUID memberId : session.getPlayers()) {
                 Player online = Bukkit.getPlayer(memberId);
                 if (online != null) {
-                    online.sendMessage("§e" + player.getName() + " left the dungeon run.");
+                    online.sendMessage("\u00A7e" + player.getName() + " left the dungeon run.");
                 }
             }
         }
@@ -626,7 +626,7 @@ public class DungeonManager {
                 for (UUID playerUuid : session.getPlayers()) {
                     Player online = Bukkit.getPlayer(playerUuid);
                     if (online != null) {
-                        online.sendMessage("§aDungeon boss defeated!");
+                        online.sendMessage("\u00A7aDungeon boss defeated!");
                     }
                 }
                 if (session.isManualExitOnly()) {
@@ -673,7 +673,7 @@ public class DungeonManager {
         for (UUID playerUuid : session.getPlayers()) {
             Player online = Bukkit.getPlayer(playerUuid);
             if (online != null) {
-                    online.sendMessage("§aDungeon cleared!");
+                online.sendMessage("\u00A7aDungeon cleared!");
             }
         }
         if (session.isManualExitOnly()) {
@@ -1253,50 +1253,6 @@ public class DungeonManager {
             }
         }
         return true;
-        /*
-        if (session == null || session.getBossEntityId() != null) {
-            return false;
-        }
-        BossManager localBossManager = bossManager;
-        if (localBossManager == null) {
-            return false;
-        }
-
-        String bossId = session.getDef().getBossId();
-        if (bossId == null || bossId.isBlank()) {
-            return false;
-        }
-
-        World world = Bukkit.getWorld(session.getDef().getWorldName());
-        if (world == null) {
-            return false;
-        }
-
-        Location center = resolveEntryLocation(session.getDef(), world);
-        Location spawnLocation = findSafeStandingLocation(center.clone().add(0.0, 0.0, 4.0));
-        ActiveBoss activeBoss;
-        try {
-            activeBoss = localBossManager.spawnBoss(bossId, spawnLocation);
-        } catch (Throwable throwable) {
-            Bukkit.getLogger().warning("[WalhallaDungeons] Boss spawn failed for id '" + bossId + "': " + throwable.getMessage());
-            return false;
-        }
-        if (activeBoss == null || activeBoss.entity == null) {
-            return false;
-        }
-
-        activeBoss.entity.addScoreboardTag("walhalla_dungeon_boss");
-        session.setBossEntityId(activeBoss.entity.getUniqueId());
-        bossMobSession.put(activeBoss.entity.getUniqueId(), session.getSessionId());
-
-        for (UUID playerUuid : session.getPlayers()) {
-            Player online = Bukkit.getPlayer(playerUuid);
-            if (online != null) {
-                online.sendMessage("§cDungeon boss appeared: §e" + activeBoss.definition.displayName + "§c!");
-            }
-        }
-        return true;
-        */
     }
 
     private Location randomSpawnLocation(World world, Location center, DungeonSession session) {
@@ -1930,6 +1886,7 @@ public class DungeonManager {
             return next == null ? null : next.clone();
         }
     }
+
 
     private Location findSafeReturnLocation(Location source) {
         if (source == null || source.getWorld() == null) return source;

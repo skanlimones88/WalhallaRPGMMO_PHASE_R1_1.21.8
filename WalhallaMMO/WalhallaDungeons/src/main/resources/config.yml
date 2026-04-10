@@ -28,12 +28,6 @@ type1:
       weight: 1
       folder: "blueprints/type1/map5_modular"
 
-    - id: map6_ender_cave
-      display-name: "Ender Cave"
-      mode: schematic
-      weight: 1
-      schematic: "blueprints/type1/map6_ender_cave.schem"
-
 dungeons:
   dungeon_contested_1:
     display-name: "The Hollow Crypt"
