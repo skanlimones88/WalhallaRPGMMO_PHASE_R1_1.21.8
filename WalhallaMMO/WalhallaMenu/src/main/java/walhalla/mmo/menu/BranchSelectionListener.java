@@ -31,12 +31,9 @@ public class BranchSelectionListener implements Listener {
             player.sendMessage("§cPerfil no cargado aún. Intenta en un momento.");
             return false;
         }
-        if (!profile.hasBranchesSelected()
-            && !profile.isOnboardingComplete()
-            && !player.hasPermission("walhalla.admin")) {
-            player.sendMessage("§6[Walhalla] §fPrimero completa la misión inicial con §eWalhallaGuide§f.");
-            return false;
-        }
+        // The NPC quest sets isOnboardingComplete before opening this GUI as part of the narrative flow.
+        // Players who reach here without the quest (returning players, direct /branch) can still proceed
+        // — the quest is a guide, not a hard prerequisite.
         Set<Branch> selected = pendingSelections.computeIfAbsent(player.getUniqueId(), _k -> new HashSet<>());
         player.openInventory(BranchSelectionGui.build(player, selected));
         return true;

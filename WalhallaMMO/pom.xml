@@ -67,6 +67,26 @@
           <artifactId>maven-shade-plugin</artifactId>
           <version>${maven.shade.version}</version>
         </plugin>
+        <!-- SpotBugs: run with  mvn spotbugs:check  or  mvn spotbugs:gui  -->
+        <!-- Does NOT run during mvn package — only on explicit call or mvn verify -->
+        <plugin>
+          <groupId>com.github.spotbugs</groupId>
+          <artifactId>spotbugs-maven-plugin</artifactId>
+          <version>4.9.3.0</version>
+          <dependencies>
+            <dependency>
+              <groupId>com.github.spotbugs</groupId>
+              <artifactId>spotbugs</artifactId>
+              <version>4.9.3</version>
+            </dependency>
+          </dependencies>
+          <configuration>
+            <effort>Max</effort>
+            <threshold>Medium</threshold>
+            <failOnError>true</failOnError>
+            <excludeFilterFile>${project.basedir}/../spotbugs-exclude.xml</excludeFilterFile>
+          </configuration>
+        </plugin>
       </plugins>
     </pluginManagement>
   </build>

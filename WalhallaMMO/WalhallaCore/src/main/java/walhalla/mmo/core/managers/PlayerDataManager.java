@@ -105,6 +105,15 @@ public class PlayerDataManager {
                             if (p.isOnline()) walhalla.mmo.core.WelcomeBook.openFor(p);
                         }, 20L);
                     });
+                } else if (!profile.hasBranchesSelected() && !profile.isOnboardingComplete()) {
+                    // Returning player who never finished onboarding (e.g. joined before system was ready).
+                    // Re-fire PlayerFirstJoinEvent so the onboarding flow triggers again.
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        Player p = plugin.getServer().getPlayer(uuid);
+                        if (p == null || !p.isOnline()) return;
+                        plugin.getServer().getPluginManager().callEvent(
+                            new walhalla.mmo.core.api.events.PlayerFirstJoinEvent(p));
+                    });
                 }
             } catch (SQLException e) {
                 log.severe("[WalhallaCore] Failed to load profile for " + player.getName() + ": " + e.getMessage());

@@ -41,7 +41,7 @@ jobs:
           cache: maven
 
       - name: Build Multi-Module Maven Project
-        run: mvn clean package -q
+        run: mvn clean package -T 4 -q
 
       - name: Validate plugin drift (critical modules)
         shell: pwsh

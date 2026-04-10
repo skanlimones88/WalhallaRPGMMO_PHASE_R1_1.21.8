@@ -1,0 +1,17 @@
+{
+  "test_server_root":    "C:/WalhallaFreshTest/server",
+  "test_server_plugins": "C:/WalhallaFreshTest/server/plugins",
+  "latest_log":          "C:/WalhallaFreshTest/server/logs/latest.log",
+  "maven_project":       "C:/WalhallaFreshTest/WalhallaMMO",
+  "github_repo":         "C:/Users/alejandro/walhalla-mmo/walhalla-mmo-github/WalhallaMMO",
+  "server_port":         25566,
+  "online_mode":         false,
+  "java_home":           "C:/Program Files/Eclipse Adoptium/jdk-21.0.9.10-hotspot",
+  "paper_jar":           "paper-1.21.11-69.jar",
+  "remote_debug_port":   5005,
+  "notes": {
+    "deploy":    "Run scripts/rebuild.sh from WalhallaFreshTest — builds + copies all JARs",
+    "log_tail":  "PowerShell: Get-Content -Wait logs\\latest.log | Select-String 'ERROR|Walhalla'",
+    "hot_debug": "Add -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 to start.bat for IntelliJ remote debug"
+  }
+}

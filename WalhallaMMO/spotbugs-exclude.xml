@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs exclusion filter for WalhallaMMO.
+  Add patterns here when SpotBugs flags known false positives.
+  Docs: https://spotbugs.readthedocs.io/en/stable/filter.html
+-->
+<FindBugsFilter>
+
+  <!-- ConcurrentHashMap.values() iteration is safe — not a CME risk -->
+  <Match>
+    <Bug pattern="WMI_WRONG_MAP_ITERATOR"/>
+  </Match>
+
+  <!-- Paper/Bukkit API classes not available at analysis time — suppress NP from API returns -->
+  <Match>
+    <Package name="~org\.bukkit.*"/>
+  </Match>
+
+  <!-- Suppress verbose style warnings in generated/boilerplate code -->
+  <Match>
+    <Bug pattern="URF_UNREAD_FIELD"/>
+    <Class name="~.*\.libs\..*"/>
+  </Match>
+
+</FindBugsFilter>
