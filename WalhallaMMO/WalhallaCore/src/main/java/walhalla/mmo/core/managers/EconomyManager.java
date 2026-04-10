@@ -10,19 +10,25 @@ import walhalla.mmo.core.persistence.DatabaseManager;
 import java.sql.SQLException;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class EconomyManager {
 
     private final PlayerDataManager dataManager;
     private final JavaPlugin plugin;
     private final DatabaseManager db;
+    private final Map<UUID, Long> lastAwardByPlayer = new ConcurrentHashMap<>();
+    private final long awardCooldownMs;
 
     public EconomyManager(PlayerDataManager dataManager, JavaPlugin plugin, DatabaseManager db) {
         this.dataManager = dataManager;
         this.plugin = plugin;
         this.db = db;
+        this.awardCooldownMs = Math.max(0L, plugin.getConfig().getLong("economy.award.min-interval-ms", 50L));
     }
 
     // ── WCOIN ─────────────────────────────────────────────────────────────────
@@ -61,6 +67,12 @@ public class EconomyManager {
         PlayerProfile p = dataManager.get(player);
         if (p == null) return;
 
+        if (!allowAward(player.getUniqueId())) {
+            plugin.getLogger().warning("[WalhallaCore] Blocked WCOIN award by rate-limit for "
+                + player.getName() + " (" + amount + ", source=" + source + ")");
+            return;
+        }
+
         p.depositWcoin(amount);
         logWcoinTransactionAsync(player, amount, "award:" + sourceOrDefault(source));
         fireEarnWcoinProgress(player, amount, source);
@@ -98,6 +110,20 @@ public class EconomyManager {
 
     public boolean hasWcraft(Player player, long amount) {
         return getWcraft(player) >= amount;
+    }
+
+    private boolean allowAward(UUID uuid) {
+        if (awardCooldownMs <= 0L) return true;
+        long now = System.currentTimeMillis();
+        AtomicBoolean allowed = new AtomicBoolean(false);
+        lastAwardByPlayer.compute(uuid, (key, previous) -> {
+            if (previous == null || now - previous >= awardCooldownMs) {
+                allowed.set(true);
+                return now;
+            }
+            return previous;
+        });
+        return allowed.get();
     }
 
     private void fireEarnWcoinProgress(Player player, long amount, String source) {

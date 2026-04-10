@@ -31,6 +31,12 @@ integration:
   debug:
     mob-kill: false
 
+economy:
+  award:
+    # Minimal interval between reward-style WCOIN grants per player.
+    # Guards against accidental reward loops from event spam.
+    min-interval-ms: 50
+
 integrations:
   placeholders:
     enabled: true
