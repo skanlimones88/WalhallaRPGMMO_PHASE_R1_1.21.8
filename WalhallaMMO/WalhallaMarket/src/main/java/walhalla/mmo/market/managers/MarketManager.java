@@ -358,7 +358,11 @@ public class MarketManager {
         if (guildsPlugin == null) {
             return saleTaxPercent;
         }
-        int reductionBps = guildsPlugin.getTerritoryManager().getMarketTaxReductionBps(sellerUuid);
+        var territoryManager = guildsPlugin.getTerritoryManager();
+        if (territoryManager == null) {
+            return saleTaxPercent;
+        }
+        int reductionBps = territoryManager.getMarketTaxReductionBps(sellerUuid);
         double reduced = saleTaxPercent - (reductionBps / 100.0D);
         return Math.max(0.0D, reduced);
     }

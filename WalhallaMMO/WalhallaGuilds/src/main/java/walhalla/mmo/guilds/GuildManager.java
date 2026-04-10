@@ -50,7 +50,7 @@ public class GuildManager {
 
     // ── Mutation ──────────────────────────────────────────────────────────────
 
-    public enum CreateResult { OK, ALREADY_IN_GUILD, NAME_TAKEN, NAME_INVALID }
+    public enum CreateResult { OK, ALREADY_IN_GUILD, NAME_TAKEN, NAME_INVALID, DB_ERROR }
 
     public CreateResult createGuild(UUID leaderUuid, String name) {
         if (isInGuild(leaderUuid)) return CreateResult.ALREADY_IN_GUILD;
@@ -60,7 +60,7 @@ public class GuildManager {
         if (getGuildByName(name) != null) return CreateResult.NAME_TAKEN;
 
         int id = db.insertGuild(name, leaderUuid);
-        if (id < 0) return CreateResult.NAME_INVALID; // db error
+        if (id < 0) return CreateResult.DB_ERROR;
         Guild g = new Guild(id, name, leaderUuid);
         guilds.put(id, g);
         playerGuildIndex.put(leaderUuid, id);

@@ -20,9 +20,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles:
@@ -39,17 +37,18 @@ public class SpellListener implements Listener {
     private final SpellScrollItem   scrollItem;
     private final PassiveAuraManager passives;
     private final Plugin            plugin;
+    private final SpellCooldownManager cooldownManager;
     private final walhalla.mmo.combat.service.CombatService combatService;
 
-    /** Per-player scroll cooldowns: spellId → expiry ms. */
-    private final Map<UUID, Map<String, Long>> scrollCooldowns = new ConcurrentHashMap<>();
 
     public SpellListener(ManaManager mana, SpellRegistry registry,
-                         SpellScrollItem scrollItem, PassiveAuraManager passives, Plugin plugin) {
+                         SpellScrollItem scrollItem, PassiveAuraManager passives,
+                         SpellCooldownManager cooldownManager, Plugin plugin) {
         this.manaManager = mana;
         this.registry    = registry;
         this.scrollItem  = scrollItem;
         this.passives    = passives;
+        this.cooldownManager = cooldownManager;
         this.plugin      = plugin;
         var combatPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaCombat");
         this.combatService = combatPlugin instanceof walhalla.mmo.combat.WalhallaCombatPlugin cp
@@ -97,7 +96,7 @@ public class SpellListener implements Listener {
         Player p = e.getPlayer();
         manaManager.remove(p);
         passives.remove(p.getUniqueId());
-        scrollCooldowns.remove(p.getUniqueId());
+        cooldownManager.clear(p.getUniqueId());
     }
 
     // ── Scroll usage ──────────────────────────────────────────────────────────
@@ -472,21 +471,14 @@ public class SpellListener implements Listener {
     // ── Scroll cooldown helpers ───────────────────────────────────────────────
 
     private boolean isScrollOnCooldown(UUID uuid, String spellId) {
-        Map<String, Long> cds = scrollCooldowns.get(uuid);
-        if (cds == null) return false;
-        Long exp = cds.get(spellId);
-        return exp != null && exp > System.currentTimeMillis();
+        return cooldownManager.isOnCooldown(uuid, spellId);
     }
 
     private long scrollCooldownRemaining(UUID uuid, String spellId) {
-        Map<String, Long> cds = scrollCooldowns.get(uuid);
-        if (cds == null) return 0;
-        Long exp = cds.get(spellId);
-        return exp == null ? 0 : Math.max(0, exp - System.currentTimeMillis());
+        return cooldownManager.remainingMs(uuid, spellId);
     }
 
     private void setScrollCooldown(UUID uuid, String spellId, int ticks) {
-        scrollCooldowns.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
-            .put(spellId, System.currentTimeMillis() + ticks * 50L);
+        cooldownManager.setCooldown(uuid, spellId, ticks);
     }
 }

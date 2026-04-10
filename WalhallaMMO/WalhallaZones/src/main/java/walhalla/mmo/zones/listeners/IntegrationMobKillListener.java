@@ -18,17 +18,10 @@ import walhalla.mmo.zones.managers.ZoneManager;
 public class IntegrationMobKillListener implements Listener {
 
     private final ZoneManager zoneManager;
-    private final double contestedMultiplier;
-    private final double dangerousMultiplier;
-    private final double blackMultiplier;
     private final WalhallaGuildsPlugin guildsPlugin;
 
     public IntegrationMobKillListener(ZoneManager zoneManager, JavaPlugin plugin) {
         this.zoneManager = zoneManager;
-        var cfg = plugin.getConfig();
-        this.contestedMultiplier = cfg.getDouble("integration.mob-kill.contested-zone-reward-multiplier", 1.2D);
-        this.dangerousMultiplier = cfg.getDouble("integration.mob-kill.dangerous-zone-reward-multiplier", 1.5D);
-        this.blackMultiplier     = cfg.getDouble("integration.mob-kill.black-zone-reward-multiplier",     2.0D);
         Plugin guildPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaGuilds");
         this.guildsPlugin = guildPlugin instanceof WalhallaGuildsPlugin g && g.isEnabled() ? g : null;
     }
@@ -39,16 +32,14 @@ public class IntegrationMobKillListener implements Listener {
         ZoneType zoneType = zone.getType();
         event.setZoneContext(zone.getId(), zone.getName(), zoneType.name());
 
-        double mult = switch (zoneType) {
-            case CONTESTED -> contestedMultiplier;
-            case DANGEROUS -> dangerousMultiplier;
-            case BLACK     -> blackMultiplier;
-            default        -> 1.0D;
-        };
+        double fameMultiplier = zoneType.getFameMultiplier();
+        double lootMultiplier = zoneType.getLootMultiplier();
 
-        if (mult > 1.0D) {
-            event.setBranchXpReward(Math.round(event.getBranchXpReward() * mult));
-            event.setWcoinReward(Math.round(event.getWcoinReward() * mult));
+        if (fameMultiplier > 0.0D) {
+            event.setBranchXpReward(Math.round(event.getBranchXpReward() * fameMultiplier));
+        }
+        if (lootMultiplier > 0.0D) {
+            event.setWcoinReward(Math.round(event.getWcoinReward() * lootMultiplier));
         }
 
         if (guildsPlugin != null) {

@@ -9,6 +9,7 @@ public class WalhallaSpellsPlugin extends JavaPlugin {
     private SpellRegistry      spellRegistry;
     private ManaManager        manaManager;
     private PassiveAuraManager passiveAuraManager;
+    private SpellCooldownManager cooldownManager;
     private SpellScrollItem    scrollItem;
     private GrimoireItem       grimoireItem;
     private SpellListener      spellListener;
@@ -20,13 +21,15 @@ public class WalhallaSpellsPlugin extends JavaPlugin {
         spellRegistry      = new SpellRegistry();
         manaManager        = new ManaManager(this);
         passiveAuraManager = new PassiveAuraManager();
+        cooldownManager    = new SpellCooldownManager();
         scrollItem         = new SpellScrollItem(this);
         grimoireItem       = new GrimoireItem(this);
-        spellListener      = new SpellListener(manaManager, spellRegistry, scrollItem, passiveAuraManager, this);
+        spellListener      = new SpellListener(
+            manaManager, spellRegistry, scrollItem, passiveAuraManager, cooldownManager, this);
 
         getServer().getPluginManager().registerEvents(spellListener, this);
         getServer().getPluginManager().registerEvents(
-            new GrimoireListener(grimoireItem, spellRegistry, manaManager, spellListener), this);
+            new GrimoireListener(grimoireItem, spellRegistry, manaManager, spellListener, cooldownManager), this);
 
         var spellCmd = new SpellCommand(spellRegistry, manaManager, scrollItem, grimoireItem);
         getCommand("spell").setExecutor(spellCmd);

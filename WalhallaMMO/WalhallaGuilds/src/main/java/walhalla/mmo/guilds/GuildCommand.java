@@ -74,6 +74,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
                     case ALREADY_IN_GUILD -> p.sendMessage("§cYou are already in a guild.");
                     case NAME_TAKEN       -> p.sendMessage("§cThat name is already taken.");
                     case NAME_INVALID     -> p.sendMessage("§cInvalid name (3-20 chars, A-Z 0-9 _).");
+                    case DB_ERROR         -> p.sendMessage("§cGuild creation failed due to a database error.");
                 }
             });
         });

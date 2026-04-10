@@ -7,12 +7,16 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.core.integration.IntegrationBus;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonKey;
@@ -21,9 +25,12 @@ import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
 import walhalla.mmo.dungeons.world.VoidDungeonChunkGenerator;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +52,7 @@ public class DungeonManager {
     private final Map<UUID, UUID> playerSession = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> encounterMobSession = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> bossMobSession = new ConcurrentHashMap<>();
+    private final Map<UUID, EncounterPlan> encounterPlans = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> sessionSlot = new ConcurrentHashMap<>();
     private final Map<Integer, UUID> slotSession = new ConcurrentHashMap<>();
 
@@ -70,6 +78,13 @@ public class DungeonManager {
     private static final int INSTANCE_SLOT_RADIUS = 18;
     private static final int INSTANCE_SLOT_WALL_HEIGHT = 8;
     private static final int INSTANCE_SLOT_HALF_SPACING = (INSTANCE_GRID_SPACING / 2) - 4;
+    private static final int MIN_TARGET_ENCOUNTER_MOBS = 10;
+    private static final int MAX_TARGET_ENCOUNTER_MOBS = 100;
+    private static final int ENCOUNTER_NODE_SAMPLE_ATTEMPTS = 220;
+    private static final int ENCOUNTER_NODE_TARGET_MIN = 8;
+    private static final int ENCOUNTER_NODE_TARGET_MAX = 22;
+    private static final double ENCOUNTER_NODE_MIN_SPACING = 9.0;
+    private static final double ENCOUNTER_PLAYER_SAFE_RADIUS = 11.0;
 
     private record DefaultEntry(double x, double y, double z, float yaw, float pitch) {}
 
@@ -429,7 +444,7 @@ public class DungeonManager {
             .filter(p -> p != null && p.isOnline())
             .toList();
         spawnEncounter(session, world, onlinePlayers);
-        if (session.getRemainingEncounterMobs() == 0) {
+        if (remainingEncounterObjectives(session) == 0) {
             session.markEncounterCleared();
             if (!spawnBossForSession(session)) {
                 if (session.isManualExitOnly()) {
@@ -475,7 +490,7 @@ public class DungeonManager {
         teleportPartyToDungeon(session, instanceWorld, party);
         session.markEncounterStarted();
         spawnEncounter(session, instanceWorld, party);
-        if (session.getRemainingEncounterMobs() == 0) {
+        if (remainingEncounterObjectives(session) == 0) {
             session.markEncounterCleared();
             if (!spawnBossForSession(session)) {
                 completeSession(session.getSessionId());
@@ -577,7 +592,7 @@ public class DungeonManager {
         if (session == null) return null;
 
         long elapsedSec = Math.max(0L, (System.currentTimeMillis() - session.getStartedAt()) / 1000L);
-        int remaining = session.getRemainingEncounterMobs();
+        int remaining = remainingEncounterObjectives(session);
         String phase;
         if (session.isFailed()) {
             phase = "FAILED";
@@ -630,9 +645,22 @@ public class DungeonManager {
         if (session == null || session.isCompleted() || session.isFailed()) return;
         session.removeEncounterMob(entity.getUniqueId());
 
-        int remaining = session.getRemainingEncounterMobs();
-        if (remaining > 0) {
-            notifySessionProgress(session, remaining);
+        EncounterPlan plan = encounterPlans.get(sessionId);
+        World world = Bukkit.getWorld(session.getDef().getWorldName());
+        List<Player> onlinePlayers = session.getPlayers().stream()
+            .map(Bukkit::getPlayer)
+            .filter(p -> p != null && p.isOnline())
+            .toList();
+
+        if (plan != null && plan.hasPendingMobs() && world != null) {
+            spawnEncounterBatch(session, world, onlinePlayers, plan, false);
+        }
+
+        int activeRemaining = session.getRemainingEncounterMobs();
+        int pendingRemaining = plan != null ? plan.pendingCount() : 0;
+        int totalRemaining = activeRemaining + pendingRemaining;
+        if (totalRemaining > 0) {
+            notifySessionProgress(session, totalRemaining);
             return;
         }
 
@@ -640,6 +668,7 @@ public class DungeonManager {
         if (spawnBossForSession(session)) {
             return;
         }
+        encounterPlans.remove(session.getSessionId());
 
         for (UUID playerUuid : session.getPlayers()) {
             Player online = Bukkit.getPlayer(playerUuid);
@@ -658,6 +687,7 @@ public class DungeonManager {
         DungeonSession session = activeSessions.remove(sessionId);
         if (session == null) return;
 
+        encounterPlans.remove(sessionId);
         cleanupEncounterMobs(session);
         cleanupBossMob(session);
         session.getPlayers().forEach(playerSession::remove);
@@ -740,31 +770,489 @@ public class DungeonManager {
             return;
         }
 
-        for (DungeonMobSpawn spawn : encounter) {
-            for (int i = 0; i < spawn.count(); i++) {
-                Location spawnLocation = randomSpawnLocation(world, center, session);
-                LivingEntity mob;
-                try {
-                    mob = (LivingEntity) world.spawnEntity(spawnLocation, spawn.type());
-                } catch (Exception ignored) {
-                    continue;
-                }
-                mob.setCustomName("\u00A7c[Dungeon] \u00A7f" + toDisplayName(spawn.type()));
-                mob.setRemoveWhenFarAway(false);
-                mob.addScoreboardTag("walhalla_dungeon_mob");
-                session.addEncounterMob(mob.getUniqueId());
-                encounterMobSession.put(mob.getUniqueId(), session.getSessionId());
-            }
-        }
+        EncounterPlan plan = buildEncounterPlan(
+            session,
+            world,
+            center,
+            encounter,
+            party == null ? 1 : Math.max(1, party.size())
+        );
+        encounterPlans.put(session.getSessionId(), plan);
+        spawnEncounterBatch(session, world, party, plan, true);
 
-        int total = session.getRemainingEncounterMobs();
+        int total = plan.totalTargetMobs;
         for (Player player : party) {
             player.sendMessage("\u00A76Dungeon Objective: \u00A7fDefeat all enemies \u00A77(" + total + " total)");
+            player.sendMessage("\u00A77Enemies are spread through the dungeon. Explore deeper to find the boss room.");
         }
     }
 
-    private boolean spawnBossForSession(DungeonSession session) {
+    public int getEncounterObjectiveTarget(DungeonSession session) {
+        if (session == null) {
+            return 0;
+        }
+        EncounterPlan plan = encounterPlans.get(session.getSessionId());
+        if (plan != null) {
+            return plan.totalTargetMobs;
+        }
+        int partySize = Math.max(1, session.getExpectedPlayers().isEmpty()
+            ? session.getPlayers().size()
+            : session.getExpectedPlayers().size());
+        return estimateEncounterTarget(session, partySize);
+    }
+
+    private int remainingEncounterObjectives(DungeonSession session) {
+        if (session == null) {
+            return 0;
+        }
+        int activeRemaining = session.getRemainingEncounterMobs();
+        EncounterPlan plan = encounterPlans.get(session.getSessionId());
+        int pendingRemaining = plan != null ? plan.pendingCount() : 0;
+        return activeRemaining + pendingRemaining;
+    }
+
+    private EncounterPlan buildEncounterPlan(
+        DungeonSession session,
+        World world,
+        Location center,
+        List<DungeonMobSpawn> encounter,
+        int partySize
+    ) {
+        DungeonType type = session.getDef().getType();
+        int totalTargetMobs = estimateEncounterTarget(session, partySize);
+        int activeCap = activeCapForType(type);
+        int batchSize = batchSizeForType(type);
+
+        List<EntityType> weightedPool = new ArrayList<>();
+        for (DungeonMobSpawn row : encounter) {
+            if (row == null || row.count() <= 0 || row.type() == null) {
+                continue;
+            }
+            for (int i = 0; i < row.count(); i++) {
+                weightedPool.add(row.type());
+            }
+        }
+        if (weightedPool.isEmpty()) {
+            for (DungeonMobSpawn fallback : defaultEncounter(type)) {
+                for (int i = 0; i < fallback.count(); i++) {
+                    weightedPool.add(fallback.type());
+                }
+            }
+        }
+        if (weightedPool.isEmpty()) {
+            weightedPool.add(EntityType.ZOMBIE);
+        }
+
+        List<EntityType> pendingTypes = new ArrayList<>(totalTargetMobs);
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int i = 0; i < totalTargetMobs; i++) {
+            pendingTypes.add(weightedPool.get(random.nextInt(weightedPool.size())));
+        }
+
+        List<Location> sampledNodes = collectEncounterNodes(session, world, center);
+        if (sampledNodes.isEmpty()) {
+            sampledNodes.add(findSafeStandingLocationInInstance(center.clone(), 10));
+        }
+
+        Location bossRoom = sampledNodes.stream()
+            .max(Comparator.comparingDouble(loc -> loc.distanceSquared(center)))
+            .map(Location::clone)
+            .orElse(center.clone());
+
+        List<Location> mobNodes = new ArrayList<>(sampledNodes);
+        if (mobNodes.size() > 1) {
+            mobNodes.removeIf(loc -> loc.distanceSquared(bossRoom) <= 0.25D);
+        }
+        if (mobNodes.isEmpty()) {
+            mobNodes.add(center.clone());
+        }
+
+        return new EncounterPlan(
+            center.clone(),
+            bossRoom,
+            mobNodes,
+            pendingTypes,
+            totalTargetMobs,
+            activeCap,
+            batchSize
+        );
+    }
+
+    private List<Location> collectEncounterNodes(DungeonSession session, World world, Location center) {
+        List<Location> nodes = new ArrayList<>();
+        if (world == null || center == null) {
+            return nodes;
+        }
+
+        Location anchor = isInstanceWorld(world)
+            ? findSafeStandingLocationInInstance(center.clone(), 12)
+            : findSafeStandingLocation(center.clone());
+        if (anchor != null) {
+            nodes.add(anchor);
+        }
+
+        double maxRadius = Math.max(22.0, Math.min(session.getSpawnRadius(), INSTANCE_SLOT_HALF_SPACING - 8.0));
+        double minRadius = Math.max(8.0, Math.min(18.0, maxRadius * 0.33));
+        double minSpacingSq = ENCOUNTER_NODE_MIN_SPACING * ENCOUNTER_NODE_MIN_SPACING;
+
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int attempt = 0; attempt < ENCOUNTER_NODE_SAMPLE_ATTEMPTS && nodes.size() < ENCOUNTER_NODE_TARGET_MAX; attempt++) {
+            double angle = random.nextDouble(0.0, Math.PI * 2.0);
+            double radius = random.nextDouble(minRadius, maxRadius);
+            Location probe = center.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+
+            Location candidate = isInstanceWorld(world)
+                ? findSafeStandingLocationInInstance(probe, 10)
+                : findSafeStandingLocation(probe);
+            if (candidate == null) {
+                continue;
+            }
+            if (isInstanceWorld(world) && !isInteriorStandingLocation(candidate)) {
+                continue;
+            }
+            if (candidate.distanceSquared(center) < 49.0) {
+                continue;
+            }
+
+            boolean tooClose = false;
+            for (Location existing : nodes) {
+                if (existing.getWorld() == candidate.getWorld() && existing.distanceSquared(candidate) < minSpacingSq) {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (tooClose) {
+                continue;
+            }
+            nodes.add(candidate);
+        }
+
+        int targetMin = Math.max(ENCOUNTER_NODE_TARGET_MIN, Math.min(ENCOUNTER_NODE_TARGET_MAX, (int) Math.round(maxRadius / 5.5)));
+        if (nodes.size() < targetMin) {
+            int ringPoints = 14;
+            for (int i = 0; i < ringPoints && nodes.size() < targetMin; i++) {
+                double angle = (Math.PI * 2.0 * i) / ringPoints;
+                double radius = Math.max(minRadius, maxRadius * 0.78);
+                Location probe = center.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+                Location candidate = isInstanceWorld(world)
+                    ? findSafeStandingLocationInInstance(probe, 8)
+                    : findSafeStandingLocation(probe);
+                if (candidate == null) {
+                    continue;
+                }
+                if (isInstanceWorld(world) && !isInteriorStandingLocation(candidate)) {
+                    continue;
+                }
+                boolean tooClose = false;
+                for (Location existing : nodes) {
+                    if (existing.getWorld() == candidate.getWorld() && existing.distanceSquared(candidate) < minSpacingSq) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (!tooClose) {
+                    nodes.add(candidate);
+                }
+            }
+        }
+
+        if (nodes.size() > 1) {
+            nodes.sort(Comparator.comparingDouble(loc -> loc.distanceSquared(center)));
+        }
+        return nodes;
+    }
+
+    private void spawnEncounterBatch(
+        DungeonSession session,
+        World world,
+        List<Player> onlinePlayers,
+        EncounterPlan plan,
+        boolean initial
+    ) {
+        if (session == null || world == null || plan == null || session.isCompleted() || session.isFailed()) {
+            return;
+        }
+
+        int activeNow = session.getRemainingEncounterMobs();
+        int availableSlots = Math.max(0, plan.activeCap - activeNow);
+        if (availableSlots <= 0 || !plan.hasPendingMobs()) {
+            return;
+        }
+
+        int desired = initial
+            ? Math.min(plan.activeCap, Math.max(plan.batchSize + 1, plan.batchSize * 2))
+            : plan.batchSize;
+        desired = Math.min(desired, availableSlots);
+        desired = Math.min(desired, plan.pendingCount());
+        if (desired <= 0) {
+            return;
+        }
+
+        int spawned = 0;
+        int attempts = desired * 3;
+        for (int attempt = 0; attempt < attempts && spawned < desired && plan.hasPendingMobs(); attempt++) {
+            EntityType mobType = plan.pollPendingMob();
+            if (mobType == null) {
+                break;
+            }
+
+            Location spawnLocation = pickEncounterSpawnLocation(world, session, plan, onlinePlayers);
+            if (spawnLocation == null) {
+                plan.requeueMob(mobType);
+                continue;
+            }
+
+            LivingEntity mob;
+            try {
+                mob = (LivingEntity) world.spawnEntity(spawnLocation, mobType);
+            } catch (Throwable throwable) {
+                plan.requeueMob(mobType);
+                continue;
+            }
+            if (mob == null || mob.isDead()) {
+                plan.requeueMob(mobType);
+                continue;
+            }
+
+            applyMobScaling(
+                mob,
+                baseMobHealthMultiplier(session.getDef().getType()),
+                baseMobDamageMultiplier(session.getDef().getType())
+            );
+            mob.setCustomName("\u00A77[Dungeon] \u00A7f" + toDisplayName(mobType));
+            mob.setCustomNameVisible(true);
+            mob.setRemoveWhenFarAway(false);
+            mob.addScoreboardTag("walhalla_dungeon_mob");
+
+            session.addEncounterMob(mob.getUniqueId());
+            encounterMobSession.put(mob.getUniqueId(), session.getSessionId());
+            spawned++;
+        }
+    }
+
+    private Location pickEncounterSpawnLocation(
+        World world,
+        DungeonSession session,
+        EncounterPlan plan,
+        List<Player> onlinePlayers
+    ) {
+        int nodeAttempts = Math.max(10, plan.mobNodes.size() * 2);
+        for (int i = 0; i < nodeAttempts; i++) {
+            Location node = plan.nextMobNode();
+            if (node == null) {
+                break;
+            }
+            Location candidate = isInstanceWorld(world)
+                ? findSafeStandingLocationInInstance(node.clone(), 6)
+                : findSafeStandingLocation(node.clone());
+            if (candidate == null) {
+                continue;
+            }
+            if (isInstanceWorld(world) && !isInteriorStandingLocation(candidate)) {
+                continue;
+            }
+            if (isTooCloseToPlayers(candidate, onlinePlayers, ENCOUNTER_PLAYER_SAFE_RADIUS)) {
+                continue;
+            }
+            return candidate;
+        }
+
+        Location fallback = randomSpawnLocation(world, plan.entryCenter, session);
+        if (fallback != null && !isTooCloseToPlayers(fallback, onlinePlayers, ENCOUNTER_PLAYER_SAFE_RADIUS * 0.7)) {
+            return fallback;
+        }
+        return fallback;
+    }
+
+    private boolean isTooCloseToPlayers(Location location, List<Player> players, double minDistance) {
+        if (location == null || players == null || players.isEmpty()) {
+            return false;
+        }
+        double minDistanceSq = minDistance * minDistance;
+        for (Player player : players) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            Location playerLoc = player.getLocation();
+            if (playerLoc.getWorld() != location.getWorld()) {
+                continue;
+            }
+            if (playerLoc.distanceSquared(location) < minDistanceSq) {
+                return true;
+            }
+        }
         return false;
+    }
+
+    private int estimateEncounterTarget(DungeonSession session, int partySize) {
+        int baseCount = Math.max(12, session.getDef().getEncounterMobCount());
+        double mapFactor = Math.max(0.9, Math.min(2.6, session.getSpawnRadius() / 34.0));
+        double tierFactor = switch (session.getDef().getType()) {
+            case CONTESTED -> 1.00;
+            case DANGEROUS -> 1.75;
+            case BLACK -> 2.55;
+            case CORRUPTED -> 3.15;
+        };
+        double partyFactor = Math.max(1.0, Math.min(2.0, 1.0 + (Math.max(1, partySize) - 1) * 0.14));
+
+        int target = (int) Math.round(baseCount * mapFactor * tierFactor * partyFactor);
+        return Math.max(MIN_TARGET_ENCOUNTER_MOBS, Math.min(MAX_TARGET_ENCOUNTER_MOBS, target));
+    }
+
+    private int activeCapForType(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 8;
+            case DANGEROUS -> 12;
+            case BLACK -> 16;
+            case CORRUPTED -> 20;
+        };
+    }
+
+    private int batchSizeForType(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 3;
+            case DANGEROUS -> 4;
+            case BLACK -> 5;
+            case CORRUPTED -> 6;
+        };
+    }
+
+    private double baseMobHealthMultiplier(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 1.00;
+            case DANGEROUS -> 1.35;
+            case BLACK -> 1.75;
+            case CORRUPTED -> 2.20;
+        };
+    }
+
+    private double baseMobDamageMultiplier(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 1.00;
+            case DANGEROUS -> 1.20;
+            case BLACK -> 1.45;
+            case CORRUPTED -> 1.80;
+        };
+    }
+
+    private double bossHealthMultiplier(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 3.20;
+            case DANGEROUS -> 4.10;
+            case BLACK -> 5.20;
+            case CORRUPTED -> 6.30;
+        };
+    }
+
+    private double bossDamageMultiplier(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> 1.45;
+            case DANGEROUS -> 1.80;
+            case BLACK -> 2.20;
+            case CORRUPTED -> 2.70;
+        };
+    }
+
+    private void applyMobScaling(LivingEntity mob, double healthMultiplier, double damageMultiplier) {
+        if (mob == null) {
+            return;
+        }
+        AttributeInstance maxHealth = mob.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth != null) {
+            double scaledMaxHealth = Math.max(2.0, maxHealth.getBaseValue() * Math.max(0.2, healthMultiplier));
+            maxHealth.setBaseValue(scaledMaxHealth);
+            mob.setHealth(Math.min(scaledMaxHealth, mob.getHealth()));
+            mob.setHealth(scaledMaxHealth);
+        }
+        AttributeInstance attackDamage = mob.getAttribute(Attribute.ATTACK_DAMAGE);
+        if (attackDamage != null) {
+            double scaledAttackDamage = Math.max(1.0, attackDamage.getBaseValue() * Math.max(0.2, damageMultiplier));
+            attackDamage.setBaseValue(scaledAttackDamage);
+        }
+    }
+
+    private EntityType fallbackBossType(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> EntityType.VINDICATOR;
+            case DANGEROUS -> EntityType.WITHER_SKELETON;
+            case BLACK -> EntityType.PIGLIN_BRUTE;
+            case CORRUPTED -> EntityType.EVOKER;
+        };
+    }
+
+    private String buildBossDisplayName(DungeonSession session) {
+        String bossId = session.getDef().getBossId();
+        if (bossId == null || bossId.isBlank()) {
+            return session.getDef().getDisplayName();
+        }
+        String[] parts = bossId.toLowerCase(Locale.ROOT).replace('_', ' ').split(" ");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (part.isBlank()) {
+                continue;
+            }
+            if (!out.isEmpty()) {
+                out.append(' ');
+            }
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.toString();
+    }
+
+    private boolean spawnBossForSession(DungeonSession session) {
+        if (session == null || session.getBossEntityId() != null) {
+            return false;
+        }
+
+        World world = Bukkit.getWorld(session.getDef().getWorldName());
+        if (world == null) {
+            return false;
+        }
+
+        EncounterPlan plan = encounterPlans.get(session.getSessionId());
+        Location spawnLocation = null;
+        if (plan != null && plan.bossRoom != null) {
+            spawnLocation = findSafeStandingLocationInInstance(plan.bossRoom.clone(), 8);
+        }
+        if (spawnLocation == null) {
+            Location center = resolveEntryLocation(session.getDef(), world);
+            spawnLocation = findSafeStandingLocationInInstance(center.clone().add(0.0, 0.0, 6.0), 10);
+        }
+
+        EntityType bossType = fallbackBossType(session.getDef().getType());
+        LivingEntity boss;
+        try {
+            boss = (LivingEntity) world.spawnEntity(spawnLocation, bossType);
+        } catch (Throwable throwable) {
+            Bukkit.getLogger().warning("[WalhallaDungeons] Boss spawn failed: " + throwable.getMessage());
+            return false;
+        }
+        if (boss == null || boss.isDead()) {
+            return false;
+        }
+
+        applyMobScaling(
+            boss,
+            bossHealthMultiplier(session.getDef().getType()),
+            bossDamageMultiplier(session.getDef().getType())
+        );
+        boss.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
+        boss.setCustomName("\u00A75[Boss] \u00A7d" + buildBossDisplayName(session));
+        boss.setCustomNameVisible(true);
+        boss.setRemoveWhenFarAway(false);
+        boss.addScoreboardTag("walhalla_dungeon_boss");
+
+        session.setBossEntityId(boss.getUniqueId());
+        bossMobSession.put(boss.getUniqueId(), session.getSessionId());
+        encounterPlans.remove(session.getSessionId());
+
+        for (UUID playerUuid : session.getPlayers()) {
+            Player online = Bukkit.getPlayer(playerUuid);
+            if (online != null) {
+                online.sendMessage("\u00A7cDungeon boss appeared in the deepest chamber!");
+            }
+        }
+        return true;
         /*
         if (session == null || session.getBossEntityId() != null) {
             return false;
@@ -1065,7 +1553,7 @@ public class DungeonManager {
                     continue;
                 }
 
-                if (!session.isEncounterCleared() && session.getRemainingEncounterMobs() > 0) {
+                if (!session.isEncounterCleared() && remainingEncounterObjectives(session) > 0) {
                     long idleSec = Math.max(0L, (now - session.getLastProgressAt()) / 1000L);
                     if (idleSec > encounterStallTimeoutSeconds) {
                         forceAdvanceEncounter(session, "encounter timeout safeguard");
@@ -1089,6 +1577,7 @@ public class DungeonManager {
         if (session == null || session.isCompleted() || session.isFailed()) return;
 
         cleanupEncounterMobs(session);
+        encounterPlans.remove(session.getSessionId());
         session.markEncounterCleared();
 
         for (UUID playerUuid : session.getPlayers()) {
@@ -1379,6 +1868,68 @@ public class DungeonManager {
     }
 
     private record PreparedSlot(Location entry, double spawnRadius, String layoutDisplayName) {}
+
+    private static final class EncounterPlan {
+        private final Location entryCenter;
+        private final Location bossRoom;
+        private final List<Location> mobNodes;
+        private final Deque<EntityType> pendingMobTypes;
+        private final int totalTargetMobs;
+        private final int activeCap;
+        private final int batchSize;
+        private int nodeCursor = 0;
+
+        private EncounterPlan(
+            Location entryCenter,
+            Location bossRoom,
+            List<Location> mobNodes,
+            List<EntityType> pendingMobTypes,
+            int totalTargetMobs,
+            int activeCap,
+            int batchSize
+        ) {
+            this.entryCenter = entryCenter == null ? null : entryCenter.clone();
+            this.bossRoom = bossRoom == null ? null : bossRoom.clone();
+            this.mobNodes = mobNodes == null ? new ArrayList<>() : mobNodes.stream()
+                .filter(loc -> loc != null && loc.getWorld() != null)
+                .map(Location::clone)
+                .toList();
+            this.pendingMobTypes = new ArrayDeque<>(pendingMobTypes == null ? List.of() : pendingMobTypes);
+            this.totalTargetMobs = Math.max(0, totalTargetMobs);
+            this.activeCap = Math.max(1, activeCap);
+            this.batchSize = Math.max(1, batchSize);
+        }
+
+        private boolean hasPendingMobs() {
+            return !pendingMobTypes.isEmpty();
+        }
+
+        private int pendingCount() {
+            return pendingMobTypes.size();
+        }
+
+        private EntityType pollPendingMob() {
+            return pendingMobTypes.pollFirst();
+        }
+
+        private void requeueMob(EntityType type) {
+            if (type != null) {
+                pendingMobTypes.addLast(type);
+            }
+        }
+
+        private Location nextMobNode() {
+            if (mobNodes.isEmpty()) {
+                return entryCenter == null ? null : entryCenter.clone();
+            }
+            if (nodeCursor >= mobNodes.size()) {
+                nodeCursor = 0;
+            }
+            Location next = mobNodes.get(nodeCursor);
+            nodeCursor++;
+            return next == null ? null : next.clone();
+        }
+    }
 
     private Location findSafeReturnLocation(Location source) {
         if (source == null || source.getWorld() == null) return source;

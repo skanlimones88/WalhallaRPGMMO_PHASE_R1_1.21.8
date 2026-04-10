@@ -41,6 +41,7 @@ public class MarketGuiListener implements Listener {
     private static final String TITLE_MINE = "§0⚖ Mercado — Mis anuncios";
     private static final String TITLE_BUY_CONFIRM = "§0⚖ Mercado — Confirmar compra";
     private static final String TITLE_CANCEL_CONFIRM = "§0⚖ Mercado — Confirmar retirada";
+    private static final String TITLE_MINE_DETAIL = "§0* Mercado - Detalle anuncio";
     private static final int[] LISTING_SLOTS = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34};
     private static final long MIN_PRICE = 1L;
 
@@ -281,6 +282,36 @@ public class MarketGuiListener implements Listener {
         );
     }
 
+    private void openListingDetail(Player player, int listingId) {
+        market.getListing(listingId).thenAccept(listing ->
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                if (listing == null) {
+                    player.sendMessage("§c[Market] Ese anuncio ya no existe.");
+                    openMyListings(player, myPages.getOrDefault(player.getUniqueId(), 0));
+                    return;
+                }
+                Inventory inv = Bukkit.createInventory(null, 27, TITLE_MINE_DETAIL);
+                fillFrame(inv);
+                inv.setItem(11, listingIcon(listing, true));
+                inv.setItem(13, simple(Material.WRITABLE_BOOK, "§6§lDetalle de anuncio",
+                    "§7ID: §f#" + listing.getId(),
+                    "§7Precio: §e" + listing.getPriceWcoin() + " WCOIN",
+                    "§7Vendedor: §f" + listing.getSellerName(),
+                    "§7Expira en: §f" + formatRemaining(listing.getExpiresAt())));
+                inv.setItem(15, actionWithListing(
+                    simple(Material.ORANGE_CONCRETE, "§6§lRetirar anuncio"),
+                    "detail-open-cancel",
+                    listing.getId()
+                ));
+                inv.setItem(18, action(simple(Material.ARROW, "§7Volver"), "detail-back"));
+                inv.setItem(26, action(simple(Material.BARRIER, "§cCerrar"), "close"));
+                player.openInventory(inv);
+                playOpen(player);
+            })
+        );
+    }
+
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
@@ -317,6 +348,11 @@ public class MarketGuiListener implements Listener {
 
         if (TITLE_MINE.equals(title)) {
             handleMineClick(player, clicked, action, event.getClick());
+            return;
+        }
+
+        if (TITLE_MINE_DETAIL.equals(title)) {
+            handleMineDetailClick(player, clicked, action);
             return;
         }
 
@@ -440,7 +476,21 @@ public class MarketGuiListener implements Listener {
         if (clickType.isShiftClick()) {
             openCancelConfirm(player, listingId);
         } else {
-            openCancelConfirm(player, listingId);
+            openListingDetail(player, listingId);
+        }
+    }
+
+    private void handleMineDetailClick(Player player, ItemStack clicked, String action) {
+        if (action == null) return;
+        switch (action) {
+            case "detail-open-cancel" -> {
+                Integer listingId = listingIdOf(clicked);
+                if (listingId != null) {
+                    openCancelConfirm(player, listingId);
+                }
+            }
+            case "detail-back" -> openMyListings(player, myPages.getOrDefault(player.getUniqueId(), 0));
+            case "close" -> player.closeInventory();
         }
     }
 
@@ -640,6 +690,14 @@ public class MarketGuiListener implements Listener {
         return item;
     }
 
+    private ItemStack actionWithListing(ItemStack item, String action, int listingId) {
+        ItemMeta meta = item.getItemMeta();
+        setAction(meta.getPersistentDataContainer(), action);
+        meta.getPersistentDataContainer().set(listingIdKey, PersistentDataType.INTEGER, listingId);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     private void setAction(PersistentDataContainer pdc, String action) {
         pdc.set(actionKey, PersistentDataType.STRING, action);
     }
@@ -668,6 +726,7 @@ public class MarketGuiListener implements Listener {
             || TITLE_BROWSE.equals(title)
             || TITLE_SELL.equals(title)
             || TITLE_MINE.equals(title)
+            || TITLE_MINE_DETAIL.equals(title)
             || TITLE_BUY_CONFIRM.equals(title)
             || TITLE_CANCEL_CONFIRM.equals(title);
     }

@@ -25,12 +25,17 @@ public class ModEffectListener implements Listener {
 
     private final ModManager modManager;
     private final CombatService combatService;
+    private final walhalla.mmo.spells.WalhallaSpellsPlugin spellsPlugin;
     private final Random rng = new Random();
 
     public ModEffectListener(ModManager modManager, Plugin plugin) {
         this.modManager = modManager;
         var combatPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaCombat");
         this.combatService = combatPlugin instanceof WalhallaCombatPlugin cp ? cp.getCombatService() : null;
+        var foundSpellsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSpells");
+        this.spellsPlugin = foundSpellsPlugin instanceof walhalla.mmo.spells.WalhallaSpellsPlugin spells
+            ? spells
+            : null;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -97,11 +102,8 @@ public class ModEffectListener implements Listener {
                             PotionEffectType.WEAKNESS, (int)mod.effectValue, 0));
                 }
                 case "MANA_DRAIN" -> {
-                    if (mod.shouldProc(rng.nextDouble())) {
-                        // Restore mana if WalhallaSpells present
-                        var sp = attacker.getServer().getPluginManager().getPlugin("WalhallaSpells");
-                        if (sp instanceof walhalla.mmo.spells.WalhallaSpellsPlugin spells)
-                            spells.getManaManager().restore(attacker.getUniqueId(), (int)mod.effectValue);
+                    if (mod.shouldProc(rng.nextDouble()) && spellsPlugin != null) {
+                        spellsPlugin.getManaManager().restore(attacker.getUniqueId(), (int) mod.effectValue);
                     }
                 }
             }

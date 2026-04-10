@@ -62,9 +62,9 @@ public final class BlacksmithShopService {
     }
 
     public String getBranchRestrictionMessage(String marketProfile) {
-        return "Â§cEste vendedor atiende solo a ramas: Â§6"
+        return "§cEste vendedor atiende solo a ramas: §6"
             + config.describeRequiredBranches(marketProfile)
-            + "Â§c.";
+            + "§c.";
     }
 
     public boolean canBuyWarriorGear(Player player) {
@@ -144,44 +144,44 @@ public final class BlacksmithShopService {
         String resolvedMarket = config.resolveMarketProfile(marketProfile);
         if (definition != null && !config.isTierAllowedForVendor(resolvedProfile, definition.tier)) {
             return new PurchaseResult(false,
-                "Ã‚Â§cEste vendedor no ofrece equipo " + definition.tier.displayName + "Ã‚Â§c.");
+                "§cEste vendedor no ofrece equipo " + definition.tier.displayName + "§c.");
         }
         if (definition == null) {
-            return new PurchaseResult(false, "Â§cArma invÃ¡lida.");
+            return new PurchaseResult(false, "§cArma invalida.");
         }
         if (!config.isWeaponKeyAllowedForMarket(resolvedMarket, definition.weaponKey)) {
             return new PurchaseResult(false,
-                "Â§cEsa arma no pertenece al catálogo de " + config.getMarketDisplayName(resolvedMarket) + "Â§c.");
+                "§cEsa arma no pertenece al catalogo de " + config.getMarketDisplayName(resolvedMarket) + "§c.");
         }
         if (!canAccessMarket(player, resolvedMarket)) {
             return new PurchaseResult(false, getBranchRestrictionMessage(resolvedMarket));
         }
         WalhallaWeaponsPlugin weapons = WalhallaWeaponsPlugin.getInstance();
         if (weapons == null) {
-            return new PurchaseResult(false, "Â§cWalhallaWeapons no estÃ¡ disponible.");
+            return new PurchaseResult(false, "§cWalhallaWeapons no esta disponible.");
         }
         long price = config.getBuyPrice(definition.id);
         if (price < 0L) {
-            return new PurchaseResult(false, "Â§cEsta arma no estÃ¡ a la venta en este mercado.");
+            return new PurchaseResult(false, "§cEsta arma no esta a la venta en este mercado.");
         }
         if (!WalhallaAPI.get().getEconomy().hasWcoin(player, price)) {
             return new PurchaseResult(false,
-                "Â§cNo tienes WCOIN suficientes. Coste: Â§6" + price + " WCOINÂ§c.");
+                "§cNo tienes WCOIN suficientes. Coste: §6" + price + " WCOIN§c.");
         }
         if (firstFreeSlot(player.getInventory()) == -1) {
-            return new PurchaseResult(false, "Â§cTu inventario estÃ¡ lleno.");
+            return new PurchaseResult(false, "§cTu inventario esta lleno.");
         }
         if (!WalhallaAPI.get().getEconomy().withdrawWcoin(player, price)) {
-            return new PurchaseResult(false, "Â§cNo se pudo descontar el WCOIN. IntÃ©ntalo de nuevo.");
+            return new PurchaseResult(false, "§cNo se pudo descontar el WCOIN. Intentalo de nuevo.");
         }
         ItemStack created = weapons.getWeaponItem().create(definition);
         Map<Integer, ItemStack> leftovers = player.getInventory().addItem(created);
         if (!leftovers.isEmpty()) {
             WalhallaAPI.get().getEconomy().depositWcoin(player, price);
-            return new PurchaseResult(false, "Â§cNo habÃ­a espacio suficiente en tu inventario.");
+            return new PurchaseResult(false, "§cNo habia espacio suficiente en tu inventario.");
         }
         return new PurchaseResult(true,
-            "Â§aCompraste Â§f" + definition.displayName + " Â§apor Â§6" + price + " WCOINÂ§a.");
+            "§aCompraste §f" + definition.displayName + " §apor §6" + price + " WCOIN§a.");
     }
 
     public String resolveVendorProfile(String requestedProfile) {
@@ -211,7 +211,7 @@ public final class BlacksmithShopService {
 
     public BlacksmithSaleQuote quoteSelected(Player player, Set<Integer> selectedSlots) {
         if (selectedSlots == null || selectedSlots.isEmpty()) {
-            return BlacksmithSaleQuote.notSellable("Â§7No has marcado ningÃºn objeto para vender.");
+            return BlacksmithSaleQuote.notSellable("§7No has marcado ningun objeto para vender.");
         }
         PlayerInventory inv = player.getInventory();
         long total = 0L;
@@ -236,11 +236,11 @@ public final class BlacksmithShopService {
             if (example == null) example = item.clone();
         }
         if (stacks == 0) {
-            return BlacksmithSaleQuote.notSellable("Â§7La selecciÃ³n no contiene objetos que el herrero quiera comprar.");
+            return BlacksmithSaleQuote.notSellable("§7La seleccion no contiene objetos que el herrero quiera comprar.");
         }
-        String description = "Â§7Cesta marcada: Â§f" + stacks + " stacks Â§8/ Â§f" + items + " objetos";
+        String description = "§7Cesta marcada: §f" + stacks + " stacks §8/ §f" + items + " objetos";
         if (ignored > 0) {
-            description += " Â§8(Â§7" + ignored + " ignoradosÂ§8)";
+            description += " §8(§7" + ignored + " ignorados§8)";
         }
         return new BlacksmithSaleQuote(true, "", total, items, stacks, example, description);
     }
@@ -255,13 +255,13 @@ public final class BlacksmithShopService {
         inv.setItemInMainHand(null);
         WalhallaAPI.get().getEconomy().depositWcoin(player, quote.totalWcoin());
         return new SaleResult(true,
-            "Â§aVendiste Â§f" + quote.totalItems() + "Â§a objeto(s) por Â§6" + quote.totalWcoin() + " WCOINÂ§a.",
+            "§aVendiste §f" + quote.totalItems() + "§a objeto(s) por §6" + quote.totalWcoin() + " WCOIN§a.",
             quote.totalWcoin(), quote.totalItems());
     }
 
     public SaleResult sellSelected(Player player, Set<Integer> selectedSlots) {
         if (selectedSlots == null || selectedSlots.isEmpty()) {
-            return new SaleResult(false, "Â§7No has marcado ningÃºn objeto en la cesta.", 0L, 0);
+            return new SaleResult(false, "§7No has marcado ningun objeto en la cesta.", 0L, 0);
         }
         PlayerInventory inv = player.getInventory();
         long total = 0L;
@@ -280,17 +280,17 @@ public final class BlacksmithShopService {
             soldStacks += 1;
         }
         if (soldStacks == 0) {
-            return new SaleResult(false, "Â§7La cesta ya no contiene objetos vendibles.", 0L, 0);
+            return new SaleResult(false, "§7La cesta ya no contiene objetos vendibles.", 0L, 0);
         }
         WalhallaAPI.get().getEconomy().depositWcoin(player, total);
         return new SaleResult(true,
-            "Â§aVendiste tu cesta del herrero: Â§f" + soldStacks + " stacksÂ§a por Â§6" + total + " WCOINÂ§a.",
+            "§aVendiste tu cesta del herrero: §f" + soldStacks + " stacks§a por §6" + total + " WCOIN§a.",
             total, items);
     }
 
     public BlacksmithSaleQuote quoteItem(ItemStack item) {
         if (item == null || item.getType().isAir()) {
-            return BlacksmithSaleQuote.notSellable("Â§7No llevas ningÃºn objeto vendible en la mano.");
+            return BlacksmithSaleQuote.notSellable("§7No llevas ningun objeto vendible en la mano.");
         }
 
         WalhallaWeaponsPlugin weapons = WalhallaWeaponsPlugin.getInstance();
@@ -299,7 +299,7 @@ public final class BlacksmithShopService {
             if (weaponId.isPresent()) {
                 long buyPrice = config.getBuyPrice(weaponId.get());
                 if (buyPrice < 0L) {
-                    return BlacksmithSaleQuote.notSellable("Â§7El herrero no acepta esa arma personalizada.");
+                    return BlacksmithSaleQuote.notSellable("§7El herrero no acepta esa arma personalizada.");
                 }
                 long unitValue = Math.max(1L, Math.round(buyPrice * config.getCustomWeaponSellMultiplier()));
                 long total = unitValue * item.getAmount();
@@ -312,13 +312,13 @@ public final class BlacksmithShopService {
                     item.getAmount(),
                     1,
                     item.clone(),
-                    "Â§7" + label + " Â§8x" + item.getAmount());
+                    "§7" + label + " §8x" + item.getAmount());
             }
         }
 
         long unitValue = config.getMaterialSellValue(item.getType());
         if (unitValue < 0L) {
-            return BlacksmithSaleQuote.notSellable("Â§7Ese objeto no tiene valor de recompra en esta forja.");
+            return BlacksmithSaleQuote.notSellable("§7Ese objeto no tiene valor de recompra en esta forja.");
         }
 
         long total = unitValue * item.getAmount();
@@ -328,7 +328,7 @@ public final class BlacksmithShopService {
             item.getAmount(),
             1,
             item.clone(),
-            prettyMaterial(item.getType()) + " Â§8x" + item.getAmount());
+            prettyMaterial(item.getType()) + " §8x" + item.getAmount());
     }
 
     public boolean repairsEnabled() {
@@ -337,7 +337,7 @@ public final class BlacksmithShopService {
 
     public RepairQuote quoteRepairEquipped(Player player) {
         if (!repairsEnabled()) {
-            return RepairQuote.notRepairable("Â§7El servicio de reparaciÃ³n estÃ¡ desactivado.");
+            return RepairQuote.notRepairable("§7El servicio de reparacion esta desactivado.");
         }
         List<RepairEntry> entries = getRepairEntries(player, EnumSet.of(
             RepairSource.MAIN_HAND,
@@ -348,12 +348,12 @@ public final class BlacksmithShopService {
             RepairSource.BOOTS
         ));
         if (entries.isEmpty()) {
-            return RepairQuote.notRepairable("Â§7No llevas equipo daÃ±ado para reparar.");
+            return RepairQuote.notRepairable("§7No llevas equipo danado para reparar.");
         }
         long total = entries.stream().mapToLong(RepairEntry::cost).sum();
         ItemStack example = entries.getFirst().preview().clone();
         return new RepairQuote(true, "", total, entries.size(), example,
-            "Â§7Equipo equipado reparable: Â§f" + entries.size() + " pieza(s)");
+            "§7Equipo equipado reparable: §f" + entries.size() + " pieza(s)");
     }
 
     public List<RepairEntry> getRepairableEntries(Player player) {
@@ -375,7 +375,7 @@ public final class BlacksmithShopService {
         }
         if (!WalhallaAPI.get().getEconomy().hasWcoin(player, quote.totalWcoin())) {
             return new RepairResult(false,
-                "Â§cNo tienes WCOIN suficientes para reparar tu equipo. Coste: Â§6" + quote.totalWcoin() + " WCOINÂ§c.",
+                "§cNo tienes WCOIN suficientes para reparar tu equipo. Coste: §6" + quote.totalWcoin() + " WCOIN§c.",
                 0L, 0);
         }
 
@@ -388,14 +388,14 @@ public final class BlacksmithShopService {
             RepairSource.BOOTS
         ));
         if (entries.isEmpty()) {
-            return new RepairResult(false, "Â§7Ya no llevas equipo daÃ±ado para reparar.", 0L, 0);
+            return new RepairResult(false, "§7Ya no llevas equipo danado para reparar.", 0L, 0);
         }
         long currentTotal = entries.stream().mapToLong(RepairEntry::cost).sum();
         if (currentTotal <= 0L) {
-            return new RepairResult(false, "Â§7No hay coste de reparaciÃ³n vÃ¡lido en este momento.", 0L, 0);
+            return new RepairResult(false, "§7No hay coste de reparacion valido en este momento.", 0L, 0);
         }
         if (!WalhallaAPI.get().getEconomy().withdrawWcoin(player, currentTotal)) {
-            return new RepairResult(false, "Â§cNo se pudo descontar el WCOIN de la reparaciÃ³n.", 0L, 0);
+            return new RepairResult(false, "§cNo se pudo descontar el WCOIN de la reparacion.", 0L, 0);
         }
         int repaired = 0;
         for (RepairEntry entry : entries) {
@@ -404,17 +404,17 @@ public final class BlacksmithShopService {
             }
         }
         return new RepairResult(true,
-            "Â§aReparaste tu equipo equipado por Â§6" + currentTotal + " WCOINÂ§a. Piezas reparadas: Â§f" + repaired + "Â§a.",
+            "§aReparaste tu equipo equipado por §6" + currentTotal + " WCOIN§a. Piezas reparadas: §f" + repaired + "§a.",
             currentTotal, repaired);
     }
 
     public RepairQuote quoteRepairEntry(Player player, RepairSource source, int slot) {
         if (!repairsEnabled()) {
-            return RepairQuote.notRepairable("Â§7El servicio de reparaciÃ³n estÃ¡ desactivado.");
+            return RepairQuote.notRepairable("§7El servicio de reparacion esta desactivado.");
         }
         RepairEntry entry = buildRepairEntry(player, source, slot);
         if (entry == null) {
-            return RepairQuote.notRepairable("Â§7Ese objeto ya no necesita reparaciÃ³n o no es vÃ¡lido.");
+            return RepairQuote.notRepairable("§7Ese objeto ya no necesita reparacion o no es valido.");
         }
         return new RepairQuote(true, "", entry.cost(), 1, entry.preview().clone(), entry.description());
     }
@@ -426,23 +426,23 @@ public final class BlacksmithShopService {
         }
         if (!WalhallaAPI.get().getEconomy().hasWcoin(player, quote.totalWcoin())) {
             return new RepairResult(false,
-                "Â§cNo tienes WCOIN suficientes. Coste: Â§6" + quote.totalWcoin() + " WCOINÂ§c.",
+                "§cNo tienes WCOIN suficientes. Coste: §6" + quote.totalWcoin() + " WCOIN§c.",
                 0L, 0);
         }
         if (!WalhallaAPI.get().getEconomy().withdrawWcoin(player, quote.totalWcoin())) {
-            return new RepairResult(false, "Â§cNo se pudo descontar el WCOIN de la reparaciÃ³n.", 0L, 0);
+            return new RepairResult(false, "§cNo se pudo descontar el WCOIN de la reparacion.", 0L, 0);
         }
         RepairEntry entry = buildRepairEntry(player, source, slot);
         if (entry == null) {
             WalhallaAPI.get().getEconomy().depositWcoin(player, quote.totalWcoin());
-            return new RepairResult(false, "Â§7Ese objeto ya no estaba disponible para reparar.", 0L, 0);
+            return new RepairResult(false, "§7Ese objeto ya no estaba disponible para reparar.", 0L, 0);
         }
         if (!repairEntryNow(player, entry)) {
             WalhallaAPI.get().getEconomy().depositWcoin(player, quote.totalWcoin());
-            return new RepairResult(false, "Â§cNo se pudo aplicar la reparaciÃ³n.", 0L, 0);
+            return new RepairResult(false, "§cNo se pudo aplicar la reparacion.", 0L, 0);
         }
         return new RepairResult(true,
-            "Â§aReparaste Â§f" + resolveDisplayName(entry.preview()) + " Â§apor Â§6" + quote.totalWcoin() + " WCOINÂ§a.",
+            "§aReparaste §f" + resolveDisplayName(entry.preview()) + " §apor §6" + quote.totalWcoin() + " WCOIN§a.",
             quote.totalWcoin(), 1);
     }
 
@@ -513,7 +513,7 @@ public final class BlacksmithShopService {
 
         String label = resolveDisplayName(item);
         int percent = (int) Math.round((currentDamage * 100.0d) / maxDurability);
-        String description = "Â§7" + label + " Â§8â€¢ Â§7desgaste: Â§f" + percent + "% Â§8â€¢ Â§7coste: Â§6" + cost + " WCOIN";
+        String description = "§7" + label + " §8- §7desgaste: §f" + percent + "% §8- §7coste: §6" + cost + " WCOIN";
         return new RepairEntry(source, slot, item.clone(), cost, currentDamage, maxDurability, description);
     }
 
@@ -627,7 +627,7 @@ public final class BlacksmithShopService {
             if (!out.isEmpty()) out.append(' ');
             out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
         }
-        return "Â§f" + out;
+        return "§f" + out;
     }
 
     public static String resolveDisplayName(ItemStack item) {
@@ -648,3 +648,4 @@ public final class BlacksmithShopService {
         return out.toString();
     }
 }
+

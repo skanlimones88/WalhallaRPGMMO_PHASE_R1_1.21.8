@@ -722,7 +722,7 @@ public class DungeonPortalManager {
             return;
         }
         DungeonDefinition definition = session.getDef();
-        int mobs = definition.getEncounterMobCount();
+        int mobs = Math.max(1, dungeonManager.getEncounterObjectiveTarget(session));
         String title = "\u00A7d" + definition.getDisplayName();
         String subtitle = "\u00A77Start in \u00A7f" + secondsRemaining + "s \u00A78| \u00A77Objective \u00A7f" + mobs + " mobs + boss";
         String rewardLine = "\u00A7eReward: \u00A7f" + definition.getType().baseWcoin

@@ -16,9 +16,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles Grimoire right-click: casts the bound non-scrollable spell.
@@ -31,16 +29,16 @@ public class GrimoireListener implements Listener {
     private final SpellRegistry   registry;
     private final ManaManager     manaManager;
     private final SpellListener   spellListener;
-
-    /** Per-player grimoire cooldowns: spellId → expiry ms. */
-    private final Map<UUID, Map<String, Long>> cooldowns = new ConcurrentHashMap<>();
+    private final SpellCooldownManager cooldownManager;
 
     public GrimoireListener(GrimoireItem grimoireItem, SpellRegistry registry,
-                            ManaManager manaManager, SpellListener spellListener) {
+                            ManaManager manaManager, SpellListener spellListener,
+                            SpellCooldownManager cooldownManager) {
         this.grimoireItem  = grimoireItem;
         this.registry      = registry;
         this.manaManager   = manaManager;
         this.spellListener = spellListener;
+        this.cooldownManager = cooldownManager;
     }
 
     // ── Right-click: cast bound spell ─────────────────────────────────────────
@@ -114,27 +112,20 @@ public class GrimoireListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
-        cooldowns.remove(e.getPlayer().getUniqueId());
+        cooldownManager.clear(e.getPlayer().getUniqueId());
     }
 
     // ── Cooldown helpers ──────────────────────────────────────────────────────
 
     private boolean isOnCooldown(UUID uuid, String spellId) {
-        Map<String, Long> cds = cooldowns.get(uuid);
-        if (cds == null) return false;
-        Long exp = cds.get(spellId);
-        return exp != null && exp > System.currentTimeMillis();
+        return cooldownManager.isOnCooldown(uuid, spellId);
     }
 
     private long cooldownRemaining(UUID uuid, String spellId) {
-        Map<String, Long> cds = cooldowns.get(uuid);
-        if (cds == null) return 0;
-        Long exp = cds.get(spellId);
-        return exp == null ? 0 : Math.max(0, exp - System.currentTimeMillis());
+        return cooldownManager.remainingMs(uuid, spellId);
     }
 
     private void setCooldown(UUID uuid, String spellId, int ticks) {
-        cooldowns.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
-                 .put(spellId, System.currentTimeMillis() + ticks * 50L);
+        cooldownManager.setCooldown(uuid, spellId, ticks);
     }
 }

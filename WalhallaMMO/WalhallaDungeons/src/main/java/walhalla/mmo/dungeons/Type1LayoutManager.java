@@ -41,13 +41,16 @@ final class Type1LayoutManager {
     private static final int CEILING_HEIGHT = 8;
     private static final int MODULAR_MAX_MODULE_DIM_FOR_CHAIN = 88;
     private static final int MIN_MODULAR_MODULE_COUNT = 3;
-    private static final int MIN_FULL_LAYOUT_DIM = 56;
-    private static final int MIN_FULL_LAYOUT_AREA = 4200;
+    private static final int MIN_FULL_LAYOUT_DIM = 20;
+    private static final int MIN_FULL_LAYOUT_AREA = 800;
     private static final int MAX_FULL_LAYOUT_DIM = (SLOT_RADIUS * 2) - 8;
+    private static final int MIN_PRIMARY_SPAWN_SCORE = 52;
+    private static final int MIN_FALLBACK_SPAWN_SCORE = 36;
+    private static final int MIN_INTERIOR_OPEN_CELLS = 18;
+    private static final int MAX_INTERIOR_OPEN_CELLS = 56;
 
     private final JavaPlugin plugin;
     private final List<LayoutOption> options = new ArrayList<>();
-    private static final String DISABLED_LAYOUT_ID = "map6_ender_cave";
 
     Type1LayoutManager(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -68,26 +71,46 @@ final class Type1LayoutManager {
             String schematic = value(row.get("schematic"), "").trim();
             String folder = value(row.get("folder"), "").trim();
 
-            if (DISABLED_LAYOUT_ID.equalsIgnoreCase(id)
-                || schematic.toLowerCase(Locale.ROOT).contains("map6_ender_cave")) {
-                plugin.getLogger().warning("[WalhallaDungeons] Type1 layout disabled and skipped: " + id);
-                continue;
-            }
-
             LayoutMode mode = "modular".equals(modeRaw) ? LayoutMode.MODULAR : LayoutMode.SCHEMATIC;
-            options.add(new LayoutOption(id, displayName, mode, Math.max(1, weight), schematic, folder));
+            addOptionIfAvailable(new LayoutOption(id, displayName, mode, Math.max(1, weight), schematic, folder));
         }
 
         if (options.isEmpty()) {
-            options.add(new LayoutOption(
+            addOptionIfAvailable(new LayoutOption(
                 "map2_dungeon_cave", "Dungeon Cave", LayoutMode.SCHEMATIC, 1,
                 "blueprints/type1/map2_dungeon_cave.schem", ""
             ));
-            options.add(new LayoutOption(
+            addOptionIfAvailable(new LayoutOption(
                 "map5_modular_catacomb", "Modular Catacomb Labyrinth", LayoutMode.MODULAR, 1,
                 "", "blueprints/type1/map5_modular"
             ));
+            addOptionIfAvailable(new LayoutOption(
+                "map6_ender_cave", "Ender Cave", LayoutMode.SCHEMATIC, 1,
+                "blueprints/type1/map6_ender_cave.schem", ""
+            ));
         }
+    }
+
+    private void addOptionIfAvailable(LayoutOption option) {
+        if (option == null) {
+            return;
+        }
+        if (option.mode == LayoutMode.SCHEMATIC) {
+            File schem = resolveFile(option.schematicPath);
+            if (schem == null || !schem.isFile()) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type1 schematic option skipped (file missing): "
+                    + option.id + " -> " + option.schematicPath);
+                return;
+            }
+        } else {
+            File folder = resolveFile(option.modularFolder);
+            if (folder == null || !folder.isDirectory()) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type1 modular option skipped (folder missing): "
+                    + option.id + " -> " + option.modularFolder);
+                return;
+            }
+        }
+        options.add(option);
     }
 
     PreparedLayout prepareLayout(World world, int centerX, int centerY, int centerZ) {
@@ -125,28 +148,7 @@ final class Type1LayoutManager {
         if (module == null) {
             return null;
         }
-        if (!isUsableFullLayout(module, option.id)) {
-            return null;
-        }
-
-        clearForModule(world, centerX, centerY, centerZ, module, 18, 26);
-        if (!pasteCentered(world, module.clipboard, centerX, centerY, centerZ)) {
-            return null;
-        }
-
-        SpawnChoice spawnChoice = findBestInteriorSpawn(world, centerX, centerY, centerZ, SLOT_RADIUS - 8);
-        Location entry = spawnChoice != null ? spawnChoice.location : null;
-        if (entry == null) {
-            entry = findFallbackInteriorSpawn(world, centerX, centerY, centerZ, 42);
-        }
-        if (entry == null) {
-            plugin.getLogger().warning("[WalhallaDungeons] Could not resolve a playable interior entry for " + option.id);
-            return null;
-        }
-        double spawnRadius = spawnChoice != null
-            ? spawnChoice.recommendedSpawnRadius
-            : Math.max(26.0, Math.min(90.0, Math.max(module.width, module.length) * 0.42));
-        return new PreparedLayout(option.id, option.displayName, entry, spawnRadius);
+        return buildFromModuleClip(world, centerX, centerY, centerZ, option.id, option.displayName, module);
     }
 
     private PreparedLayout buildModularFromFolder(World world, int centerX, int centerY, int centerZ, LayoutOption option) {
@@ -180,12 +182,33 @@ final class Type1LayoutManager {
         int maxDim = modules.stream().mapToInt(m -> Math.max(m.width, m.length)).max().orElse(32);
 
         // A "modular" set with too few modules or oversized chunks becomes repetitive/flat.
-        // In that case we switch to procedural cave generation for this run.
+        // In that case we still try to use one of the modules as full layout
+        // before falling back to procedural generation.
         if (modules.size() < MIN_MODULAR_MODULE_COUNT || maxDim > MODULAR_MAX_MODULE_DIM_FOR_CHAIN) {
             plugin.getLogger().warning("[WalhallaDungeons] Modular layout '" + option.id
-                + "' has insufficient module variety (" + modules.size()
+                + "' has low modular variety (" + modules.size()
                 + " module(s), maxDim=" + maxDim
-                + "). Using procedural labyrinth fallback.");
+                + "). Trying single-module full layout mode.");
+
+            List<ModuleClip> shuffled = new ArrayList<>(modules);
+            Collections.shuffle(shuffled);
+            for (ModuleClip module : shuffled) {
+                PreparedLayout asFullLayout = buildFromModuleClip(
+                    world,
+                    centerX,
+                    centerY,
+                    centerZ,
+                    option.id + "_single",
+                    option.displayName,
+                    module
+                );
+                if (asFullLayout != null) {
+                    return asFullLayout;
+                }
+            }
+
+            plugin.getLogger().warning("[WalhallaDungeons] Single-module mode failed for '" + option.id
+                + "'. Using procedural labyrinth fallback.");
             return generateProceduralLabyrinth(
                 world,
                 centerX,
@@ -240,8 +263,11 @@ final class Type1LayoutManager {
             );
         }
 
-        SpawnChoice spawnChoice = findBestInteriorSpawn(world, centerX, centerY, centerZ, SLOT_RADIUS - 8);
-        Location entry = spawnChoice != null ? spawnChoice.location : findFallbackInteriorSpawn(world, centerX, centerY, centerZ, 46);
+        int minOpenCells = minInteriorOpenCells(maxDim, maxDim);
+        SpawnChoice spawnChoice = findBestInteriorSpawn(world, centerX, centerY, centerZ, SLOT_RADIUS - 8, minOpenCells);
+        Location entry = spawnChoice != null
+            ? spawnChoice.location
+            : findFallbackInteriorSpawn(world, centerX, centerY, centerZ, 46, minOpenCells);
         if (entry == null) {
             plugin.getLogger().warning("[WalhallaDungeons] Could not resolve a playable interior entry for " + option.id);
             return null;
@@ -250,6 +276,41 @@ final class Type1LayoutManager {
             ? spawnChoice.recommendedSpawnRadius
             : Math.max(30.0, Math.min(92.0, (halfCells + 1) * step * 0.55));
         return new PreparedLayout(option.id, option.displayName, entry, spawnRadius);
+    }
+
+    private PreparedLayout buildFromModuleClip(
+        World world,
+        int centerX,
+        int centerY,
+        int centerZ,
+        String layoutId,
+        String displayName,
+        ModuleClip module
+    ) {
+        if (!isUsableFullLayout(module, layoutId)) {
+            return null;
+        }
+
+        clearForModule(world, centerX, centerY, centerZ, module, 18, 26);
+        if (!pasteCentered(world, module.clipboard, centerX, centerY, centerZ)) {
+            return null;
+        }
+
+        int minOpenCells = minInteriorOpenCells(module.width, module.length);
+        SpawnChoice spawnChoice = findBestInteriorSpawn(world, centerX, centerY, centerZ, SLOT_RADIUS - 8, minOpenCells);
+        Location entry = spawnChoice != null ? spawnChoice.location : null;
+        if (entry == null) {
+            entry = findFallbackInteriorSpawn(world, centerX, centerY, centerZ, 42, minOpenCells);
+        }
+        if (entry == null) {
+            plugin.getLogger().warning("[WalhallaDungeons] Could not resolve a playable interior entry for " + layoutId);
+            return null;
+        }
+
+        double spawnRadius = spawnChoice != null
+            ? spawnChoice.recommendedSpawnRadius
+            : Math.max(26.0, Math.min(90.0, Math.max(module.width, module.length) * 0.42));
+        return new PreparedLayout(layoutId, displayName, entry, spawnRadius);
     }
 
     private ModuleClip loadModule(File file) {
@@ -607,7 +668,20 @@ final class Type1LayoutManager {
         return true;
     }
 
-    private Location findFallbackInteriorSpawn(World world, int centerX, int centerY, int centerZ, int maxRadius) {
+    private int minInteriorOpenCells(int width, int length) {
+        int minDim = Math.max(8, Math.min(width, length));
+        int target = minDim + 6;
+        return Math.max(MIN_INTERIOR_OPEN_CELLS, Math.min(MAX_INTERIOR_OPEN_CELLS, target));
+    }
+
+    private Location findFallbackInteriorSpawn(
+        World world,
+        int centerX,
+        int centerY,
+        int centerZ,
+        int maxRadius,
+        int minOpenCells
+    ) {
         int baseY = centerY + FLOOR_Y_OFFSET + 1;
         Location best = null;
         int bestScore = Integer.MIN_VALUE;
@@ -621,7 +695,7 @@ final class Type1LayoutManager {
                     int z = centerZ + dz;
                     for (int y = baseY - 6; y <= baseY + 18; y++) {
                         Location candidate = new Location(world, x + 0.5, y, z + 0.5, 180f, 0f);
-                        int score = scoreInteriorCandidate(candidate, centerX, centerZ);
+                        int score = scoreInteriorCandidate(candidate, centerX, centerZ, minOpenCells);
                         if (score > bestScore) {
                             best = candidate;
                             bestScore = score;
@@ -630,7 +704,7 @@ final class Type1LayoutManager {
                 }
             }
         }
-        return bestScore >= 8 ? best : null;
+        return bestScore >= MIN_FALLBACK_SPAWN_SCORE ? best : null;
     }
 
     private Location findSafeStanding(World world, int centerX, int centerY, int centerZ, int maxRadius) {
@@ -653,7 +727,14 @@ final class Type1LayoutManager {
         return null;
     }
 
-    private SpawnChoice findBestInteriorSpawn(World world, int centerX, int centerY, int centerZ, int maxRadius) {
+    private SpawnChoice findBestInteriorSpawn(
+        World world,
+        int centerX,
+        int centerY,
+        int centerZ,
+        int maxRadius,
+        int minOpenCells
+    ) {
         Location best = null;
         int bestScore = Integer.MIN_VALUE;
         double bestDistSq = 0.0;
@@ -669,7 +750,7 @@ final class Type1LayoutManager {
                     int z = centerZ + dz;
                     for (int y = baseY - 6; y <= baseY + 18; y++) {
                         Location candidate = new Location(world, x + 0.5, y, z + 0.5, 180f, 0f);
-                        int score = scoreInteriorCandidate(candidate, centerX, centerZ);
+                        int score = scoreInteriorCandidate(candidate, centerX, centerZ, minOpenCells);
                         if (score > bestScore) {
                             best = candidate;
                             bestScore = score;
@@ -680,7 +761,7 @@ final class Type1LayoutManager {
             }
         }
 
-        if (best == null || bestScore < 42) {
+        if (best == null || bestScore < MIN_PRIMARY_SPAWN_SCORE) {
             return null;
         }
 
@@ -688,34 +769,44 @@ final class Type1LayoutManager {
         return new SpawnChoice(best, recRadius);
     }
 
-    private int scoreInteriorCandidate(Location candidate, int centerX, int centerZ) {
+    private int scoreInteriorCandidate(Location candidate, int centerX, int centerZ, int minOpenCells) {
         if (!isSafe(candidate)) {
             return Integer.MIN_VALUE;
         }
         int roof = roofDistance(candidate, 14);
-        if (roof < 3 || roof > 10) {
+        if (roof < 3 || roof > 14) {
             return Integer.MIN_VALUE;
         }
 
         int sideCover = sideCoverScore(candidate);
-        if (sideCover < 2 || sideCover > 6) {
+        if (sideCover < 1 || sideCover > 6) {
             return Integer.MIN_VALUE;
         }
 
         int openAdj = adjacentWalkableCount(candidate);
-        if (openAdj < 3) {
+        if (openAdj < 4) {
             return Integer.MIN_VALUE;
         }
         int openDirs = openDirections(candidate, 2);
         if (openDirs < 2) {
             return Integer.MIN_VALUE;
         }
-        int reach = corridorReach(candidate, 4);
+        int nearbyOpen = walkableAreaScore(candidate, 5);
+        if (nearbyOpen < minOpenCells) {
+            return Integer.MIN_VALUE;
+        }
+        int nearbyTight = walkableAreaScore(candidate, 3);
+        if (nearbyTight < 10) {
+            return Integer.MIN_VALUE;
+        }
+        int reach = corridorReach(candidate, 5);
 
         int score = 0;
         score += openAdj * 6;
         score += openDirs * 10;
         score += reach * 2;
+        score += nearbyOpen * 2;
+        score += nearbyTight * 3;
         score += (10 - Math.abs(roof - 6)) * 3;
         score += (6 - Math.abs(sideCover - 4)) * 3;
 
@@ -723,6 +814,56 @@ final class Type1LayoutManager {
         int dz = candidate.getBlockZ() - centerZ;
         score -= (int) (Math.sqrt((dx * dx) + (dz * dz)) / 3.5);
         return score;
+    }
+
+    private int walkableAreaScore(Location candidate, int radius) {
+        World world = candidate.getWorld();
+        if (world == null) {
+            return 0;
+        }
+        int x = candidate.getBlockX();
+        int y = candidate.getBlockY();
+        int z = candidate.getBlockZ();
+        int open = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if ((dx * dx) + (dz * dz) > radius * radius) {
+                    continue;
+                }
+                if (isSafeAtNearbyHeight(world, x + dx, y, z + dz, 1)) {
+                    open++;
+                }
+            }
+        }
+        return open;
+    }
+
+    private boolean isSafeAtNearbyHeight(World world, int x, int y, int z, int verticalRange) {
+        for (int dy = 0; dy <= verticalRange; dy++) {
+            int up = y + dy;
+            if (isSafeBlock(world, x, up, z)) {
+                return true;
+            }
+            if (dy > 0) {
+                int down = y - dy;
+                if (isSafeBlock(world, x, down, z)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isSafeBlock(World world, int x, int y, int z) {
+        if (world == null) {
+            return false;
+        }
+        if (y <= world.getMinHeight() || y >= world.getMaxHeight() - 1) {
+            return false;
+        }
+        return world.getBlockAt(x, y - 1, z).getType().isSolid()
+            && world.getBlockAt(x, y, z).isPassable()
+            && world.getBlockAt(x, y + 1, z).isPassable();
     }
 
     private int roofDistance(Location candidate, int max) {
@@ -840,10 +981,12 @@ final class Type1LayoutManager {
         if (location == null || location.getWorld() == null) {
             return false;
         }
-        var feet = location.getBlock();
-        var head = location.clone().add(0, 1, 0).getBlock();
-        var below = location.clone().add(0, -1, 0).getBlock();
-        return below.getType().isSolid() && feet.isPassable() && head.isPassable();
+        return isSafeBlock(
+            location.getWorld(),
+            location.getBlockX(),
+            location.getBlockY(),
+            location.getBlockZ()
+        );
     }
 
     private File resolveFile(String relativePath) {

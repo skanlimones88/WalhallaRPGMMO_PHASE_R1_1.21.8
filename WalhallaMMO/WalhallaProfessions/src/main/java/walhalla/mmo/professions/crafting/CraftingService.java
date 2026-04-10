@@ -140,18 +140,31 @@ public final class CraftingService {
             return new CraftResult(false, "Not enough materials.", 0);
         }
         int possibleByWcraft = maxCraftsByWcraft(profile, recipe);
-        int craftable = Math.min(count, Math.min(possibleByInputs, possibleByWcraft));
+        int possibleByOutput = maxCraftsByOutputSpace(player, recipe);
+        int craftable = Math.min(count, Math.min(possibleByInputs, Math.min(possibleByWcraft, possibleByOutput)));
         if (craftable <= 0) {
+            if (possibleByOutput <= 0) {
+                return new CraftResult(false, "Not enough inventory space for crafted output.", 0);
+            }
             return new CraftResult(false, "Not enough WCRAFT.", 0);
         }
 
+        ItemStack[] storageSnapshot = cloneStorage(player.getInventory().getStorageContents());
+        long wcraftBefore = profile.getWcraft();
         consumeInputs(player, recipe, craftable);
         long totalCost = recipe.getWcraftCost() * craftable;
         if (totalCost > 0L) {
-            profile.withdrawWcraft(totalCost);
+            if (!profile.withdrawWcraft(totalCost)) {
+                player.getInventory().setStorageContents(storageSnapshot);
+                return new CraftResult(false, "Not enough WCRAFT.", 0);
+            }
         }
 
-        giveOutput(player, recipe, craftable);
+        if (!giveOutput(player, recipe, craftable)) {
+            player.getInventory().setStorageContents(storageSnapshot);
+            profile.setWcraft(wcraftBefore);
+            return new CraftResult(false, "Craft cancelled: no inventory space for output.", 0);
+        }
 
         int totalXp = recipe.getBranchXpReward() * craftable;
         long totalReward = recipe.getWcraftReward() * craftable;
@@ -183,6 +196,26 @@ public final class CraftingService {
             max = Math.min(max, can);
         }
         return max == Integer.MAX_VALUE ? 0 : max;
+    }
+
+    public int maxCraftsByOutputSpace(Player player, CraftingRecipe recipe) {
+        if (player == null || recipe == null) return 0;
+        Material output = recipe.getOutputMaterial();
+        int perCraft = Math.max(1, recipe.getOutputAmount());
+        int maxStack = output.getMaxStackSize();
+        if (maxStack <= 0) return 0;
+
+        int capacity = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.getType().isAir()) {
+                capacity += maxStack;
+                continue;
+            }
+            if (stack.getType() == output) {
+                capacity += Math.max(0, maxStack - stack.getAmount());
+            }
+        }
+        return Math.max(0, capacity / perCraft);
     }
 
     private Map<Material, Integer> countInventory(Player player) {
@@ -221,24 +254,29 @@ public final class CraftingService {
         player.getInventory().setStorageContents(storage);
     }
 
-    private void giveOutput(Player player, CraftingRecipe recipe, int crafts) {
+    private boolean giveOutput(Player player, CraftingRecipe recipe, int crafts) {
         int total = recipe.getOutputAmount() * crafts;
         Material output = recipe.getOutputMaterial();
-        List<ItemStack> drops = new ArrayList<>();
 
         while (total > 0) {
             int stackSize = Math.min(total, output.getMaxStackSize());
             ItemStack out = new ItemStack(output, stackSize);
             Map<Integer, ItemStack> leftovers = player.getInventory().addItem(out);
             if (!leftovers.isEmpty()) {
-                drops.addAll(leftovers.values());
+                return false;
             }
             total -= stackSize;
         }
+        return true;
+    }
 
-        for (ItemStack drop : drops) {
-            player.getWorld().dropItemNaturally(player.getLocation(), drop);
+    private ItemStack[] cloneStorage(ItemStack[] storage) {
+        ItemStack[] cloned = new ItemStack[storage.length];
+        for (int i = 0; i < storage.length; i++) {
+            ItemStack stack = storage[i];
+            cloned[i] = stack == null ? null : stack.clone();
         }
+        return cloned;
     }
 
     public String prettyMaterial(Material material) {
