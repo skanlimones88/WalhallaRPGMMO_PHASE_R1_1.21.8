@@ -59,13 +59,16 @@ public class WalhallaCombatPlugin extends JavaPlugin {
         double mageSupportAllyRatio = getConfig().getDouble("role-balance.mage.support-heal.ally-ratio", 0.04D);
         double mageSupportRadius = getConfig().getDouble("role-balance.mage.support-heal.radius", 6.0D);
         int mageSupportMaxAllies = getConfig().getInt("role-balance.mage.support-heal.max-allies", 3);
+        boolean hitImmunityEnabled = getConfig().getBoolean("combat.hit-immunity.enabled", true);
+        long hitImmunityWindowMs = getConfig().getLong("combat.hit-immunity.window-ms", 250L);
 
         // Listeners
         getServer().getPluginManager().registerEvents(
             new DamageListener(calculator, weaponProfile, statusEffectManager,
                 comboTracker, floatingNumbers, hitstop, combatService, contributionTracker,
                 baseMobKillXpReward, baseMobKillWcoinReward,
-                tankTauntEnabled, mageSupportSelfRatio, mageSupportAllyRatio, mageSupportRadius, mageSupportMaxAllies),
+                tankTauntEnabled, mageSupportSelfRatio, mageSupportAllyRatio, mageSupportRadius, mageSupportMaxAllies,
+                hitImmunityEnabled, hitImmunityWindowMs),
             this
         );
 

@@ -39,7 +39,11 @@ import walhalla.mmo.core.integration.IntegrationBus;
 import java.util.Locale;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.bukkit.Bukkit;
 
@@ -70,6 +74,9 @@ public class DamageListener implements Listener {
     private final double mageSupportAllyHealRatio;
     private final double mageSupportRadius;
     private final int mageSupportMaxAllies;
+    private final boolean hitImmunityEnabled;
+    private final long hitImmunityWindowMs;
+    private final Map<UUID, Long> lastHitByVictim = new ConcurrentHashMap<>();
 
     public DamageListener(DamageCalculator calculator, WeaponDamageProfile weaponProfile,
                           StatusEffectManager statusManager,
@@ -82,7 +89,9 @@ public class DamageListener implements Listener {
                           double mageSupportSelfHealRatio,
                           double mageSupportAllyHealRatio,
                           double mageSupportRadius,
-                          int mageSupportMaxAllies) {
+                          int mageSupportMaxAllies,
+                          boolean hitImmunityEnabled,
+                          long hitImmunityWindowMs) {
         this.calculator          = calculator;
         this.weaponProfile       = weaponProfile;
         this.statusManager       = statusManager;
@@ -98,6 +107,8 @@ public class DamageListener implements Listener {
         this.mageSupportAllyHealRatio = Math.max(0.0D, mageSupportAllyHealRatio);
         this.mageSupportRadius = Math.max(1.0D, mageSupportRadius);
         this.mageSupportMaxAllies = Math.max(0, mageSupportMaxAllies);
+        this.hitImmunityEnabled = hitImmunityEnabled;
+        this.hitImmunityWindowMs = Math.max(0L, hitImmunityWindowMs);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -123,6 +134,11 @@ public class DamageListener implements Listener {
                     "§cTu rama no puede usar §e" + weaponKey + "§c.", 60);
                 return;
             }
+        }
+
+        if (hitImmunityEnabled && victim instanceof LivingEntity living && isWithinHitImmunity(living.getUniqueId())) {
+            event.setCancelled(true);
+            return;
         }
 
         Set<Element> elements = weaponProfile.getElements(weapon);
@@ -351,6 +367,7 @@ public class DamageListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onKill(EntityDeathEvent event) {
         LivingEntity dead = event.getEntity();
+        lastHitByVictim.remove(dead.getUniqueId());
         Player killer = dead.getKiller();
 
         // Death burst particles at mob location (visible to everyone)
@@ -444,6 +461,20 @@ public class DamageListener implements Listener {
             case "STAFF" -> Branch.MAGO;
             default      -> null;
         };
+    }
+
+    private boolean isWithinHitImmunity(UUID victimUuid) {
+        if (hitImmunityWindowMs <= 0L) return false;
+        long now = System.currentTimeMillis();
+        AtomicBoolean blocked = new AtomicBoolean(false);
+        lastHitByVictim.compute(victimUuid, (key, previous) -> {
+            if (previous != null && now - previous < hitImmunityWindowMs) {
+                blocked.set(true);
+                return previous;
+            }
+            return now;
+        });
+        return blocked.get();
     }
 
     private void applyMageSupportHealing(Player caster, double dealtDamage) {

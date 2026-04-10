@@ -7,6 +7,11 @@ combat:
     # BLOCK_DAMAGE         (strict, unknown weapons cannot deal combat/skill damage)
     mode: LEGACY_SWORD_FALLBACK
     notify-on-block: true
+  hit-immunity:
+    enabled: true
+    # Minimal time between accepted hits on the same victim.
+    # Helps prevent ultra-fast multi-hit/status stacking exploits.
+    window-ms: 250
   rewards:
     mob-kill:
       base-branch-xp: 25
