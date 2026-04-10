@@ -13,10 +13,11 @@ import java.util.stream.Collectors;
  */
 public class SpellRegistry {
 
-    private final Map<String, SpellDefinition> byId = new LinkedHashMap<>();
+    private Map<String, SpellDefinition> byId = new LinkedHashMap<>();
 
     public SpellRegistry() {
         registerAll();
+        freeze();
     }
 
     // ── Query ─────────────────────────────────────────────────────────────────
@@ -94,5 +95,9 @@ public class SpellRegistry {
             SpellSchool.ARCANO, 30, 400, 2, false));
         reg(new SpellDefinition("arcano_tiempo",   "Distorsión Temporal","Ralentiza el tiempo local — Slow II + Haste II al caster 5s",
             SpellSchool.ARCANO, 50, 600, 3, false));
+    }
+
+    private void freeze() {
+        byId = Collections.unmodifiableMap(new LinkedHashMap<>(byId));
     }
 }

@@ -17,12 +17,13 @@ import java.util.stream.Collectors;
  */
 public class QuestRegistry {
 
-    private final Map<String, QuestDefinition> byId = new LinkedHashMap<>();
+    private Map<String, QuestDefinition> byId = new LinkedHashMap<>();
     private final Logger log;
 
     public QuestRegistry(File questsFile, Logger log) {
         this.log = log;
         load(questsFile);
+        freeze();
     }
 
     // ── Queries ───────────────────────────────────────────────────────────────
@@ -99,5 +100,9 @@ public class QuestRegistry {
 
         return new QuestDefinition(id, displayName, description, objectives,
             repeatable, minAffinityTier, rewardWcoin, rewardGloria, rewardAffinityKey, rewardAffinityXp);
+    }
+
+    private void freeze() {
+        byId = Collections.unmodifiableMap(new LinkedHashMap<>(byId));
     }
 }

@@ -8,10 +8,11 @@ import java.util.stream.Collectors;
 
 public class ModRegistry {
 
-    private final Map<String, WeaponMod> byId = new LinkedHashMap<>();
+    private Map<String, WeaponMod> byId = new LinkedHashMap<>();
 
     public ModRegistry() {
         registerAll();
+        freeze();
     }
 
     // ── Query ─────────────────────────────────────────────────────────────────
@@ -74,5 +75,9 @@ public class ModRegistry {
         reg(m("vampiric",   "Vampiric",      "Heal 5% of ALL damage dealt",   ModType.SPECIAL,"LIFESTEAL_PCT",0.05,0, null));
         reg(m("arcane_amp", "Arcane Amp",    "+20% spell damage while held",  ModType.SPECIAL,"SPELL_AMP",  0.20, 0,  "STAFF"));
         reg(m("storm_call", "Storm Call",    "On kill: strike lightning AoE", ModType.SPECIAL,"KILL_LIGHTNING",0,0.0, null));
+    }
+
+    private void freeze() {
+        byId = Collections.unmodifiableMap(new LinkedHashMap<>(byId));
     }
 }

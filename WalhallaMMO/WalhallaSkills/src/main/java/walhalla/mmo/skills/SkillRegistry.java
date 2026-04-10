@@ -30,10 +30,11 @@ import java.util.*;
 public class SkillRegistry {
 
     /** weaponKey → List of all registered skills for that path */
-    private final Map<String, List<SkillDefinition>> skills = new HashMap<>();
+    private Map<String, List<SkillDefinition>> skills = new LinkedHashMap<>();
 
     public SkillRegistry() {
         registerAll();
+        freeze();
     }
 
     // ── Registration ──────────────────────────────────────────────────────────
@@ -48,6 +49,14 @@ public class SkillRegistry {
         registerHammer();
         registerBow();
         registerStaff();
+    }
+
+    private void freeze() {
+        Map<String, List<SkillDefinition>> frozen = new LinkedHashMap<>();
+        for (Map.Entry<String, List<SkillDefinition>> entry : skills.entrySet()) {
+            frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        skills = Collections.unmodifiableMap(frozen);
     }
 
     // ── SWORD (GUERRERO) ──────────────────────────────────────────────────────

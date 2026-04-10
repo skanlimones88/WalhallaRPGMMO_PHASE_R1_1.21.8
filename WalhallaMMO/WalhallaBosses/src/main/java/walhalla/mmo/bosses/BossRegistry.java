@@ -9,10 +9,11 @@ import java.util.*;
 
 public class BossRegistry {
 
-    private final Map<String, BossDefinition> byId = new LinkedHashMap<>();
+    private Map<String, BossDefinition> byId = new LinkedHashMap<>();
 
     public BossRegistry() {
         registerAll();
+        freeze();
     }
 
     public Optional<BossDefinition> get(String id) {
@@ -85,5 +86,9 @@ public class BossRegistry {
             "campeon_corrupto",
             4000L, 200, "STAFF"
         ));
+    }
+
+    private void freeze() {
+        byId = Collections.unmodifiableMap(new LinkedHashMap<>(byId));
     }
 }

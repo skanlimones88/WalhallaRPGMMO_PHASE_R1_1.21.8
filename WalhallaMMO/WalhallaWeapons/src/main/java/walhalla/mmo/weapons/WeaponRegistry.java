@@ -14,11 +14,12 @@ import java.util.stream.Collectors;
  */
 public class WeaponRegistry {
 
-    private final Map<String, WeaponDefinition> byId      = new LinkedHashMap<>();
-    private final Map<String, List<String>>     byWeapon  = new HashMap<>(); // weaponKey → list of ids
+    private Map<String, WeaponDefinition> byId      = new LinkedHashMap<>();
+    private Map<String, List<String>>     byWeapon  = new LinkedHashMap<>(); // weaponKey → list of ids
 
     public WeaponRegistry() {
         registerAll();
+        freeze();
     }
 
     // ── Query ─────────────────────────────────────────────────────────────────
@@ -118,5 +119,15 @@ public class WeaponRegistry {
         reg(w("staff_of_ymir",     "Staff of Ymir",     "STAFF", Material.BLAZE_ROD,
             WeaponTier.LEGENDARY,12,  0.1, 20, "§6All spell damage +25%.",
             "§6Legendary frost giant's conduit"));
+    }
+
+    private void freeze() {
+        Map<String, WeaponDefinition> frozenById = new LinkedHashMap<>(byId);
+        Map<String, List<String>> frozenByWeapon = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : byWeapon.entrySet()) {
+            frozenByWeapon.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        byId = Collections.unmodifiableMap(frozenById);
+        byWeapon = Collections.unmodifiableMap(frozenByWeapon);
     }
 }
