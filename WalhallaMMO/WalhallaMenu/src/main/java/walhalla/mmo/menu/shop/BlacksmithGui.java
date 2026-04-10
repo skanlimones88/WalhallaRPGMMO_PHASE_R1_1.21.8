@@ -51,6 +51,8 @@ public final class BlacksmithGui {
     private final BlacksmithShopService service;
     private final Map<UUID, BlacksmithSellSelection> selections = new ConcurrentHashMap<>();
     private final Map<UUID, String> vendorProfilesByPlayer = new ConcurrentHashMap<>();
+    /** Remembers the last repair-piece-list page per player between openings. */
+    private final Map<UUID, Integer> repairPageState = new ConcurrentHashMap<>();
 
     public BlacksmithGui(JavaPlugin plugin, BlacksmithShopService service) {
         this.plugin = plugin;
@@ -115,7 +117,10 @@ public final class BlacksmithGui {
 
         gui.setItem(31, new GuiItem(
             buildRepairPieceEntry(player),
-            event -> openRepairPieceList((Player) event.getWhoClicked(), 0)
+            event -> {
+                Player p = (Player) event.getWhoClicked();
+                openRepairPieceList(p, repairPageState.getOrDefault(p.getUniqueId(), 0));
+            }
         ));
 
         gui.setItem(40, new GuiItem(
@@ -311,6 +316,7 @@ public final class BlacksmithGui {
         int pageSize = PIECE_LIST_SLOTS.length;
         int totalPages = Math.max(1, (int) Math.ceil(entries.size() / (double) pageSize));
         int safePage = Math.max(0, Math.min(page, totalPages - 1));
+        repairPageState.put(player.getUniqueId(), safePage);
         int from = safePage * pageSize;
         int to = Math.min(entries.size(), from + pageSize);
 
@@ -570,6 +576,7 @@ public final class BlacksmithGui {
         if (player != null) {
             selections.remove(player.getUniqueId());
             vendorProfilesByPlayer.remove(player.getUniqueId());
+            repairPageState.remove(player.getUniqueId());
         }
     }
 
