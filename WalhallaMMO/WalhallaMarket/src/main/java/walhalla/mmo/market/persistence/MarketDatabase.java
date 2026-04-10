@@ -24,6 +24,11 @@ public class MarketDatabase {
     private final File dbFile;
     private final Logger log;
 
+    @FunctionalInterface
+    private interface TransactionWork<T> {
+        T execute(Connection connection) throws SQLException;
+    }
+
     public MarketDatabase(File dataFolder, Logger log) {
         this.dbFile = new File(dataFolder, "market.db");
         this.log = log;
@@ -76,6 +81,27 @@ public class MarketDatabase {
             throw new SQLException("Market database pool is not initialized.");
         }
         return dataSource.getConnection();
+    }
+
+    private <T> T runInTransaction(TransactionWork<T> work) throws SQLException {
+        try (Connection connection = getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                T result = work.execute(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        }
     }
 
     private void createTable(Connection connection) throws SQLException {
@@ -149,6 +175,43 @@ public class MarketDatabase {
             ps.setLong(5, System.currentTimeMillis());
             return ps.executeUpdate() == 1;
         }
+    }
+
+    /**
+     * Atomically claims a listing and stores seller payout as pending.
+     */
+    public boolean claimListingForPurchaseAndQueuePayout(
+        int id,
+        UUID sellerUuid,
+        long createdAt,
+        long expiresAt,
+        long payoutAmount,
+        String payoutReason,
+        long payoutTimestamp
+    ) throws SQLException {
+        return runInTransaction(connection -> {
+            try (PreparedStatement deleteListing = connection.prepareStatement(
+                "DELETE FROM market_listings " +
+                    "WHERE id=? AND seller_uuid=? AND created_at=? AND expires_at=? AND expires_at > ?")) {
+                deleteListing.setInt(1, id);
+                deleteListing.setString(2, sellerUuid.toString());
+                deleteListing.setLong(3, createdAt);
+                deleteListing.setLong(4, expiresAt);
+                deleteListing.setLong(5, System.currentTimeMillis());
+                if (deleteListing.executeUpdate() != 1) {
+                    return false;
+                }
+            }
+            try (PreparedStatement insertPayout = connection.prepareStatement(
+                "INSERT INTO pending_payouts (uuid, amount, reason, timestamp) VALUES (?, ?, ?, ?)")) {
+                insertPayout.setString(1, sellerUuid.toString());
+                insertPayout.setLong(2, payoutAmount);
+                insertPayout.setString(3, payoutReason);
+                insertPayout.setLong(4, payoutTimestamp);
+                insertPayout.executeUpdate();
+            }
+            return true;
+        });
     }
 
     /**
@@ -260,24 +323,31 @@ public class MarketDatabase {
         return result;
     }
 
-    public long sumPendingPayouts(UUID uuid) throws SQLException {
-        try (Connection connection = getConnection();
-             PreparedStatement ps = connection.prepareStatement(
-                 "SELECT COALESCE(SUM(amount), 0) AS total FROM pending_payouts WHERE uuid=?")) {
-            ps.setString(1, uuid.toString());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong("total") : 0L;
+    /**
+     * Atomically consumes all pending payouts for a player and returns total.
+     */
+    public long claimPendingPayouts(UUID uuid) throws SQLException {
+        return runInTransaction(connection -> {
+            long total = 0L;
+            try (PreparedStatement sum = connection.prepareStatement(
+                "SELECT COALESCE(SUM(amount), 0) AS total FROM pending_payouts WHERE uuid=?")) {
+                sum.setString(1, uuid.toString());
+                try (ResultSet rs = sum.executeQuery()) {
+                    if (rs.next()) {
+                        total = rs.getLong("total");
+                    }
+                }
             }
-        }
-    }
-
-    public void deletePendingPayouts(UUID uuid) throws SQLException {
-        try (Connection connection = getConnection();
-             PreparedStatement ps = connection.prepareStatement(
-                 "DELETE FROM pending_payouts WHERE uuid=?")) {
-            ps.setString(1, uuid.toString());
-            ps.executeUpdate();
-        }
+            if (total <= 0L) {
+                return 0L;
+            }
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM pending_payouts WHERE uuid=?")) {
+                delete.setString(1, uuid.toString());
+                delete.executeUpdate();
+            }
+            return total;
+        });
     }
 
     private MarketListing fromRow(ResultSet rs) throws SQLException {

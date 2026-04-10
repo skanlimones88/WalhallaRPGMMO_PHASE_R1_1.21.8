@@ -140,17 +140,32 @@ public class MarketManager {
 
                 double effectiveSaleTax = resolveSellerSaleTaxPercent(listing.getSellerUuid());
                 long payout = Math.round(listing.getPriceWcoin() * (1.0 - effectiveSaleTax / 100.0));
+                Player onlineSeller = buyer.getServer().getPlayer(listing.getSellerUuid());
+                PlayerProfile onlineSellerProfile = onlineSeller == null ? null : WalhallaAPI.get().getPlayerData().get(onlineSeller);
+                boolean queuePendingPayout = onlineSellerProfile == null;
 
                 plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
                     boolean claimed;
                     try {
                         synchronized (dbLock) {
-                            claimed = db.claimListingForPurchase(
-                                listing.getId(),
-                                listing.getSellerUuid(),
-                                listing.getCreatedAt(),
-                                listing.getExpiresAt()
-                            );
+                            if (queuePendingPayout) {
+                                claimed = db.claimListingForPurchaseAndQueuePayout(
+                                    listing.getId(),
+                                    listing.getSellerUuid(),
+                                    listing.getCreatedAt(),
+                                    listing.getExpiresAt(),
+                                    payout,
+                                    "Market sale #" + listing.getId() + ": " + listing.getItemDescription(),
+                                    System.currentTimeMillis()
+                                );
+                            } else {
+                                claimed = db.claimListingForPurchase(
+                                    listing.getId(),
+                                    listing.getSellerUuid(),
+                                    listing.getCreatedAt(),
+                                    listing.getExpiresAt()
+                                );
+                            }
                         }
                     } catch (SQLException e) {
                         log.severe("[WalhallaMarket] buy claim error: " + e.getMessage());
@@ -171,52 +186,31 @@ public class MarketManager {
 
                     plugin.getServer().getScheduler().runTask(plugin, () -> {
                         buyer.getInventory().addItem(item);
+                        Player seller = onlineSeller;
+                        boolean storePending = queuePendingPayout;
 
-                        Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
-                        boolean storePending = true;
-                        if (seller != null) {
-                            PlayerProfile sellerProfile = WalhallaAPI.get().getPlayerData().get(seller);
-                            if (sellerProfile != null) {
-                                sellerProfile.depositWcoin(payout);
+                        if (!queuePendingPayout && onlineSeller != null && onlineSellerProfile != null) {
+                            {
+                                onlineSellerProfile.depositWcoin(payout);
                                 seller.sendMessage("§a[Market] §fYour listing §e" + listing.getItemDescription()
                                     + " §fsold for §e" + payout + " WCOIN.");
                                 storePending = false;
                             }
                         }
 
-                        final boolean pendingPayout = storePending;
-                        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                            try {
-                                synchronized (dbLock) {
-                                    if (pendingPayout) {
-                                        db.insertPendingPayout(
-                                            listing.getSellerUuid(),
-                                            payout,
-                                            "Market sale #" + listing.getId() + ": " + listing.getItemDescription(),
-                                            System.currentTimeMillis()
-                                        );
-                                    }
-                                }
-                                plugin.getServer().getScheduler().runTask(plugin, () -> {
-                                    int earned = (int) Math.min(Integer.MAX_VALUE, payout);
-                                    IntegrationBus.fireQuestProgress(
-                                        listing.getSellerUuid(),
-                                        "EARN_WCOIN",
-                                        "any",
-                                        earned
-                                    );
-                                    IntegrationBus.fireDailyObjectiveIncrement(
-                                        listing.getSellerUuid(),
-                                        "SELL_MARKET",
-                                        1
-                                    );
-                                    future.complete(BuyResult.SUCCESS);
-                                });
-                            } catch (SQLException e) {
-                                log.severe("[WalhallaMarket] buy finalize error: " + e.getMessage());
-                                future.complete(BuyResult.DB_ERROR);
-                            }
-                        });
+                        int earned = (int) Math.min(Integer.MAX_VALUE, payout);
+                        IntegrationBus.fireQuestProgress(
+                            listing.getSellerUuid(),
+                            "EARN_WCOIN",
+                            "any",
+                            earned
+                        );
+                        IntegrationBus.fireDailyObjectiveIncrement(
+                            listing.getSellerUuid(),
+                            "SELL_MARKET",
+                            1
+                        );
+                        future.complete(BuyResult.SUCCESS);
                     });
                 });
             });
@@ -360,10 +354,7 @@ public class MarketManager {
     public long claimPendingPayouts(UUID uuid) {
         try {
             synchronized (dbLock) {
-                long total = db.sumPendingPayouts(uuid);
-                if (total <= 0) return 0L;
-                db.deletePendingPayouts(uuid);
-                return total;
+                return db.claimPendingPayouts(uuid);
             }
         } catch (SQLException e) {
             String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
