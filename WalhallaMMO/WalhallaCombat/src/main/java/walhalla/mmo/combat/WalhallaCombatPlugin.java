@@ -51,23 +51,13 @@ public class WalhallaCombatPlugin extends JavaPlugin {
 
         // Contribution tracker: 30-second TTL so state doesn't leak for long fights
         MobContributionTracker contributionTracker = new MobContributionTracker(30_000L);
-        long baseMobKillXpReward = getConfig().getLong("rewards.mob-kill.base-branch-xp", 25L);
-        long baseMobKillWcoinReward = getConfig().getLong("rewards.mob-kill.base-wcoin", 12L);
-        boolean tankTauntEnabled = getConfig().getBoolean("role-balance.tank.taunt-on-hit", true);
-        double mageSupportSelfRatio = getConfig().getDouble("role-balance.mage.support-heal.self-ratio", 0.08D);
-        double mageSupportAllyRatio = getConfig().getDouble("role-balance.mage.support-heal.ally-ratio", 0.04D);
-        double mageSupportRadius = getConfig().getDouble("role-balance.mage.support-heal.radius", 6.0D);
-        int mageSupportMaxAllies = getConfig().getInt("role-balance.mage.support-heal.max-allies", 3);
-        boolean hitImmunityEnabled = getConfig().getBoolean("combat.hit-immunity.enabled", true);
-        long hitImmunityWindowMs = getConfig().getLong("combat.hit-immunity.window-ms", 250L);
+        DamageListenerConfig damageConfig = DamageListenerConfig.fromConfig(getConfig());
 
         // Listeners
         getServer().getPluginManager().registerEvents(
             new DamageListener(calculator, weaponProfile, statusEffectManager,
                 comboTracker, floatingNumbers, hitstop, combatService, contributionTracker,
-                baseMobKillXpReward, baseMobKillWcoinReward,
-                tankTauntEnabled, mageSupportSelfRatio, mageSupportAllyRatio, mageSupportRadius, mageSupportMaxAllies,
-                hitImmunityEnabled, hitImmunityWindowMs),
+                damageConfig),
             this
         );
 

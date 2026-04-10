@@ -43,7 +43,7 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
 
     @Override
     public String getVersion() {
-        return "1.5.0";
+        return "1.6.0";
     }
 
     @Override
@@ -63,7 +63,12 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
         if (key.equals("wcraft")) return String.valueOf(profile.getWcraft());
         if (key.equals("branches_count")) return String.valueOf(profile.getBranches().size());
         if (key.equals("branches")) return branchesCsv(profile.getBranches());
-        if (key.equals("branch_primary")) return primaryBranch(profile.getBranches());
+        // %walhalla_branch% — primary branch name (short alias for scoreboards)
+        if (key.equals("branch") || key.equals("branch_primary")) return primaryBranch(profile.getBranches());
+        // %walhalla_total_xp% — sum of XP across all branches
+        if (key.equals("total_xp")) return String.valueOf(WalhallaAPI.get().getXP().calculateGlobalXP(profile));
+        // %walhalla_prestige% — prestige level (0 = no prestige yet)
+        if (key.equals("prestige")) return String.valueOf(profile.getPrestigeLevel());
         if (key.equals("zone_name")) return reflectZone(player, "name", "Unknown");
         if (key.equals("zone_type")) return reflectZone(player, "type", "SAFE");
         if (key.equals("party_size")) return String.valueOf(reflectPartySize(player));
@@ -77,6 +82,25 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
             } catch (IllegalArgumentException ignored) {
                 return "0";
             }
+        }
+        // %walhalla_branch_level_<BRANCH>% — level (1-50) in a specific branch
+        if (key.startsWith("branch_level_")) {
+            String branchName = key.substring("branch_level_".length()).toUpperCase(Locale.ROOT);
+            try {
+                Branch b = Branch.valueOf(branchName);
+                return String.valueOf(WalhallaAPI.get().getXP().getBranchLevel(profile, b));
+            } catch (IllegalArgumentException ignored) {
+                return "0";
+            }
+        }
+        // %walhalla_branch_level% — highest branch level across all active branches
+        if (key.equals("branch_level")) {
+            int best = 0;
+            for (Branch b : profile.getBranches()) {
+                int lvl = WalhallaAPI.get().getXP().getBranchLevel(profile, b);
+                if (lvl > best) best = lvl;
+            }
+            return String.valueOf(best);
         }
         if (key.startsWith("affinity_")) {
             String weaponKey = key.substring("affinity_".length()).toUpperCase(Locale.ROOT);

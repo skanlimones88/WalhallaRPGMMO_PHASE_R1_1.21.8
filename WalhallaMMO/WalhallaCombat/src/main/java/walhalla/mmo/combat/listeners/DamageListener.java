@@ -18,6 +18,7 @@ import walhalla.mmo.core.api.player.Branch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.combat.ComboTracker;
+import walhalla.mmo.combat.DamageListenerConfig;
 import walhalla.mmo.combat.tracking.MobContributionTracker;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
@@ -83,15 +84,7 @@ public class DamageListener implements Listener {
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
                           HitstopManager hitstop, CombatService combatService,
                           MobContributionTracker contributionTracker,
-                          long baseMobKillXpReward,
-                          long baseMobKillWcoinReward,
-                          boolean tankTauntEnabled,
-                          double mageSupportSelfHealRatio,
-                          double mageSupportAllyHealRatio,
-                          double mageSupportRadius,
-                          int mageSupportMaxAllies,
-                          boolean hitImmunityEnabled,
-                          long hitImmunityWindowMs) {
+                          DamageListenerConfig config) {
         this.calculator          = calculator;
         this.weaponProfile       = weaponProfile;
         this.statusManager       = statusManager;
@@ -100,15 +93,15 @@ public class DamageListener implements Listener {
         this.hitstop             = hitstop;
         this.combatService       = combatService;
         this.contributionTracker = contributionTracker;
-        this.baseMobKillXpReward = Math.max(1L, baseMobKillXpReward);
-        this.baseMobKillWcoinReward = Math.max(0L, baseMobKillWcoinReward);
-        this.tankTauntEnabled = tankTauntEnabled;
-        this.mageSupportSelfHealRatio = Math.max(0.0D, mageSupportSelfHealRatio);
-        this.mageSupportAllyHealRatio = Math.max(0.0D, mageSupportAllyHealRatio);
-        this.mageSupportRadius = Math.max(1.0D, mageSupportRadius);
-        this.mageSupportMaxAllies = Math.max(0, mageSupportMaxAllies);
-        this.hitImmunityEnabled = hitImmunityEnabled;
-        this.hitImmunityWindowMs = Math.max(0L, hitImmunityWindowMs);
+        this.baseMobKillXpReward    = Math.max(1L, config.baseMobKillXpReward());
+        this.baseMobKillWcoinReward = Math.max(0L, config.baseMobKillWcoinReward());
+        this.tankTauntEnabled       = config.tankTauntEnabled();
+        this.mageSupportSelfHealRatio = Math.max(0.0D, config.mageSupportSelfHealRatio());
+        this.mageSupportAllyHealRatio = Math.max(0.0D, config.mageSupportAllyHealRatio());
+        this.mageSupportRadius      = Math.max(1.0D, config.mageSupportRadius());
+        this.mageSupportMaxAllies   = Math.max(0, config.mageSupportMaxAllies());
+        this.hitImmunityEnabled     = config.hitImmunityEnabled();
+        this.hitImmunityWindowMs    = Math.max(0L, config.hitImmunityWindowMs());
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
