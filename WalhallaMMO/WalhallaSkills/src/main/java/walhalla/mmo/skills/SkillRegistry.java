@@ -597,10 +597,10 @@ public class SkillRegistry {
                 }
             }));
 
-        // SLOT_4 for STAFF subramas
+        // SLOT_4 for STAFF subramas — Mana Abilities (cost 50 MP)
         register("STAFF", new SkillDefinition("staff_meteorito", "Meteorito",
             "Call a meteor from the sky — massive explosion + burning.",
-            SkillSlot.SLOT_4, 1600, "FUEGO",
+            SkillSlot.SLOT_4, 1600, 0, 50, "FUEGO",
             (p, eng) -> eng.getTargetEntity(p, 12).ifPresent(t -> {
                 Location loc = t.getLocation();
                 p.getWorld().createExplosion(loc, 3.0f, true, false, p);
@@ -615,7 +615,7 @@ public class SkillRegistry {
 
         register("STAFF", new SkillDefinition("staff_glaciar", "Glaciar",
             "Encase all nearby enemies in ice — full freeze 8 blocks.",
-            SkillSlot.SLOT_4, 1600, "HIELO",
+            SkillSlot.SLOT_4, 1600, 0, 50, "HIELO",
             (p, eng) -> {
                 int lvl = eng.getSkillLevel(p, "staff_glaciar");
                 double dmg = 4.0 + 0.4 * (lvl - 1);
@@ -632,7 +632,7 @@ public class SkillRegistry {
 
         register("STAFF", new SkillDefinition("staff_supernova_electrica", "Supernova Eléctrica",
             "Lightning strikes all nearby enemies simultaneously.",
-            SkillSlot.SLOT_4, 1600, "RAYO",
+            SkillSlot.SLOT_4, 1600, 0, 50, "RAYO",
             (p, eng) -> {
                 int lvl = eng.getSkillLevel(p, "staff_supernova_electrica");
                 double dmg = 12.0 + 1.2 * (lvl - 1);

@@ -365,12 +365,13 @@ public class SkillEngine implements SkillContext {
         return switch (tier) { case 1 -> 200; case 2 -> 750; case 3 -> 2000; case 4 -> 5000; default -> 0; };
     }
 
-    private int getSkillManaCost(SkillDefinition skill) {
-        return switch (skill.slot) {
-            case SLOT_1 -> 10;
-            case SLOT_2 -> 16;
-            case SLOT_3 -> 22;
-            case SLOT_4 -> 30;
-        };
+    /**
+     * Returns the mana cost for a skill.
+     * Regular skills (SLOT_1-3) default to 0 — they are not mana-gated.
+     * Mana Abilities (SLOT_4, primarily STAFF ultimates) declare their own cost
+     * via {@link SkillDefinition#manaCost}.
+     */
+    private static int getSkillManaCost(SkillDefinition skill) {
+        return skill.manaCost;
     }
 }
