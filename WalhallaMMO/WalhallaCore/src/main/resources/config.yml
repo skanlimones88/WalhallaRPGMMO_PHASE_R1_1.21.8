@@ -2,6 +2,15 @@
 # Phase 2: progression / XP curves are configurable (canon does not define numeric balance).
 autosaveTicks: 1200
 
+# Database backend. Set type to "mysql" for production, "sqlite" for local dev.
+database:
+  type: sqlite      # "sqlite" | "mysql"
+  host: 127.0.0.1
+  port: 3306
+  name: walhalla
+  user: root
+  password: ""
+
 combat:
   weapon-path:
     # Transitional toggle:

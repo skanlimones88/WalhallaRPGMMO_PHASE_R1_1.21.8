@@ -53,7 +53,17 @@ public class ValhallaCorePlugin extends JavaPlugin {
         // Database
         databaseManager = new DatabaseManager(getDataFolder(), getLogger());
         try {
-            databaseManager.connect();
+            String dbType = getConfig().getString("database.type", "sqlite").trim().toLowerCase();
+            if (dbType.equals("mysql")) {
+                String host     = getConfig().getString("database.host", "127.0.0.1");
+                int    port     = getConfig().getInt("database.port", 3306);
+                String dbName   = getConfig().getString("database.name", "walhalla");
+                String user     = getConfig().getString("database.user", "root");
+                String password = getConfig().getString("database.password", "");
+                databaseManager.connectMySQL(host, port, dbName, user, password);
+            } else {
+                databaseManager.connect();
+            }
         } catch (SQLException e) {
             getLogger().severe("Failed to connect to database: " + e.getMessage());
             getServer().getPluginManager().disablePlugin(this);
