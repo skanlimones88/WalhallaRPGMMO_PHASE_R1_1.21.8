@@ -17,24 +17,37 @@ import java.util.List;
 
 /**
  * Main 54-slot hub menu with a stronger visual hierarchy.
+ *
+ * Layout is driven by slot arrays per section. To add a feature item, add it
+ * to the relevant section builder list and expand its SLOTS_* array — no
+ * existing constants need renaming.
+ *
+ * Sections:
+ *   SLOT_BANNER   - single header item (slot 4)
+ *   SLOTS_TOP     - top feature row  {10, 12, 14, 16}
+ *   SLOTS_MID     - mid feature row  {28, 30, 32, 34}
+ *   SLOTS_QUICK   - quick-action row {46, 49, 52}
  */
 public class MainMenuGui {
 
     private static final Component TITLE =
         LegacyComponentSerializer.legacySection().deserialize("§0✦ §b§lWALHALLA §8┃ §fNexus");
 
-    static final int SLOT_BANNER  = 4;
-    static final int SLOT_PROFILE = 10;
-    static final int SLOT_SKILLS  = 12;
-    static final int SLOT_SPELLS  = 14;
-    static final int SLOT_GUILD   = 16;
-    static final int SLOT_PARTY   = 28;
-    static final int SLOT_GLORIA  = 30;
-    static final int SLOT_DAILY   = 32;
-    static final int SLOT_ECON    = 34;
-    static final int SLOT_BRANCH  = 46;
-    static final int SLOT_CLOSE   = 49;
-    static final int SLOT_GUIDE   = 52;
+    // --- Section slot definitions -----------------------------------------------
+
+    /** Single header banner. */
+    static final int SLOT_BANNER = 4;
+
+    /** Top feature row: Profile, Skills, Spells, Guild. */
+    static final int[] SLOTS_TOP = {10, 12, 14, 16};
+
+    /** Mid feature row: Party, Gloria, Daily, Economy. */
+    static final int[] SLOTS_MID = {28, 30, 32, 34};
+
+    /** Quick-action row: Branch (left), Close (center), Guide (right). */
+    static final int[] SLOTS_QUICK = {46, 49, 52};
+
+    // ----------------------------------------------------------------------------
 
     public static Gui build(Player player) {
         Gui gui = Gui.gui()
@@ -49,23 +62,35 @@ public class MainMenuGui {
 
         gui.setItem(SLOT_BANNER, new GuiItem(buildBanner(player, profile)));
 
-        // Top feature row
-        gui.setItem(SLOT_PROFILE, new GuiItem(
+        placeItems(gui, SLOTS_TOP,   buildTopSection(player, profile));
+        placeItems(gui, SLOTS_MID,   buildMidSection(player));
+        placeItems(gui, SLOTS_QUICK, buildQuickSection(player));
+
+        return gui;
+    }
+
+    // --- Section builders -------------------------------------------------------
+
+    /** SLOTS_TOP: Profile, Skills, Spells, Guild */
+    private static List<GuiItem> buildTopSection(Player player, PlayerProfile profile) {
+        List<GuiItem> items = new ArrayList<>();
+
+        items.add(new GuiItem(
             buildProfile(player, profile),
             event -> CharacterSheetGui.build(player).open((Player) event.getWhoClicked())
         ));
-        gui.setItem(SLOT_SKILLS, new GuiItem(
+        items.add(new GuiItem(
             buildSkills(player, profile),
             event -> CharacterSheetGui.build(player).open((Player) event.getWhoClicked())
         ));
-        gui.setItem(SLOT_SPELLS, new GuiItem(
+        items.add(new GuiItem(
             buildSpells(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
                 SpellBookGui.build(p).open(p);
             }
         ));
-        gui.setItem(SLOT_GUILD, new GuiItem(
+        items.add(new GuiItem(
             buildGuild(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
@@ -73,29 +98,35 @@ public class MainMenuGui {
             }
         ));
 
-        // Bottom feature row
-        gui.setItem(SLOT_PARTY, new GuiItem(
+        return items;
+    }
+
+    /** SLOTS_MID: Party, Gloria, Daily, Economy */
+    private static List<GuiItem> buildMidSection(Player player) {
+        List<GuiItem> items = new ArrayList<>();
+
+        items.add(new GuiItem(
             buildParty(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
                 PartyGui.build(p).open(p);
             }
         ));
-        gui.setItem(SLOT_GLORIA, new GuiItem(
+        items.add(new GuiItem(
             buildGloria(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
                 GloriaGui.build(p).open(p);
             }
         ));
-        gui.setItem(SLOT_DAILY, new GuiItem(
+        items.add(new GuiItem(
             buildDaily(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
                 DailyGui.build(p).open(p);
             }
         ));
-        gui.setItem(SLOT_ECON, new GuiItem(
+        items.add(new GuiItem(
             buildEconomy(player),
             event -> {
                 Player p = (Player) event.getWhoClicked();
@@ -103,8 +134,14 @@ public class MainMenuGui {
             }
         ));
 
-        // Quick actions
-        gui.setItem(SLOT_BRANCH, new GuiItem(
+        return items;
+    }
+
+    /** SLOTS_QUICK: Branch (left), Close (center), Guide (right) */
+    private static List<GuiItem> buildQuickSection(Player player) {
+        List<GuiItem> items = new ArrayList<>();
+
+        items.add(new GuiItem(
             MenuUtil.item(Material.SMITHING_TABLE, MenuUtil.UI_BRANCH,
                 "§e§lRamas y Ruta",
                 MenuUtil.divider(),
@@ -118,8 +155,13 @@ public class MainMenuGui {
                 p.performCommand("branch");
             }
         ));
-
-        gui.setItem(SLOT_GUIDE, new GuiItem(
+        items.add(new GuiItem(
+            MenuUtil.item(Material.BARRIER, MenuUtil.UI_CLOSE,
+                "§c§lCerrar Nexus",
+                "§8Vuelve cuando quieras."),
+            event -> event.getWhoClicked().closeInventory()
+        ));
+        items.add(new GuiItem(
             MenuUtil.item(Material.WRITTEN_BOOK, MenuUtil.UI_GUIDE,
                 "§b§lGuía Rápida",
                 MenuUtil.divider(),
@@ -134,15 +176,20 @@ public class MainMenuGui {
             }
         ));
 
-        gui.setItem(SLOT_CLOSE, new GuiItem(
-            MenuUtil.item(Material.BARRIER, MenuUtil.UI_CLOSE,
-                "§c§lCerrar Nexus",
-                "§8Vuelve cuando quieras."),
-            event -> event.getWhoClicked().closeInventory()
-        ));
-
-        return gui;
+        return items;
     }
+
+    // --- Helpers ----------------------------------------------------------------
+
+    /** Places items[i] at slots[i], stopping when either list is exhausted. */
+    private static void placeItems(Gui gui, int[] slots, List<GuiItem> items) {
+        int limit = Math.min(slots.length, items.size());
+        for (int i = 0; i < limit; i++) {
+            gui.setItem(slots[i], items.get(i));
+        }
+    }
+
+    // --- Theme ------------------------------------------------------------------
 
     private static void paintTheme(Gui gui) {
         GuiItem black = new GuiItem(MenuUtil.glass(DyeColor.BLACK, "§0 "));
@@ -170,6 +217,8 @@ public class MainMenuGui {
             gui.setItem(i, new GuiItem(MenuUtil.glass(i % 2 == 0 ? DyeColor.BLUE : DyeColor.BLACK, "§0 ")));
         }
     }
+
+    // --- Item builders ----------------------------------------------------------
 
     private static ItemStack buildBanner(Player player, PlayerProfile profile) {
         List<String> lore = new ArrayList<>();
