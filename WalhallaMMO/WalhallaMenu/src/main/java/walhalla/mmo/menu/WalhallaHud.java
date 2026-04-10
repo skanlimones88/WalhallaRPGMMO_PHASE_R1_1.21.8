@@ -1,6 +1,8 @@
 package walhalla.mmo.menu;
 
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
 
 import net.kyori.adventure.text.Component;
 
@@ -56,6 +58,10 @@ public class WalhallaHud {
     private void update(Player player) {
         long wcoin = WalhallaAPI.get().getEconomy().getWcoin(player);
 
+        // ── Branches ─────────────────────────────────────────────────────────
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player.getUniqueId());
+        String branchLine = buildBranchLine(profile);
+
         // ── Gloria + Daily (cached snapshot, async refresh every few seconds) ─
         EventSnapshot snapshot = eventSnapshots.computeIfAbsent(player.getUniqueId(), _k -> new EventSnapshot());
         scheduleEventSnapshotRefresh(player.getUniqueId(), snapshot);
@@ -72,16 +78,17 @@ public class WalhallaHud {
 
         // ── Build lines (index 0 = top; higher score = higher on sidebar) ─────
         String[] lines = {
-            "§f" + player.getName(),    // 11 — top
-            "§8─────────────",          // 10
-            "§6WCOIN §f" + wcoin,       // 9
-            gloriaLine,                  // 8
-            zoneLine,                    // 7
-            "§8─────────────",          // 6
-            "§eDiario:",                // 5
-            dailyLine,                   // 4
-            "§8─────────────",          // 3
-            "§8walhalla.net",           // 2
+            "§f" + player.getName(),    // 10 — top
+            branchLine,                  // 9
+            "§8─────────────",          // 8
+            "§6WCOIN §f" + wcoin,       // 7
+            gloriaLine,                  // 6
+            zoneLine,                    // 5
+            "§8─────────────",          // 4
+            "§eDiario:",                // 3
+            dailyLine,                   // 2
+            "§8─────────────",          // 1
+            "§8walhalla.net",           // 0
         };
 
         // ── Get or create board ───────────────────────────────────────────────
@@ -114,6 +121,18 @@ public class WalhallaHud {
             }
             team.setPrefix(lines[i]);
         }
+    }
+
+    private static String buildBranchLine(PlayerProfile profile) {
+        if (profile == null) return "§8Sin rama";
+        StringBuilder sb = new StringBuilder();
+        for (Branch b : Branch.values()) {
+            if (!profile.hasBranch(b)) continue;
+            if (sb.length() > 0) sb.append("§8·");
+            String abbr = b.name().length() > 4 ? b.name().substring(0, 4) : b.name();
+            sb.append("§e").append(abbr);
+        }
+        return sb.length() == 0 ? "§8Sin rama" : sb.toString();
     }
 
     private void scheduleEventSnapshotRefresh(UUID uuid, EventSnapshot snapshot) {
