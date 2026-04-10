@@ -1,8 +1,11 @@
 package walhalla.mmo.combat.damage;
 
+import org.bukkit.Bukkit;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.Statistic;
+import org.bukkit.plugin.Plugin;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -14,7 +17,12 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.managers.XPManager;
 import walhalla.mmo.core.managers.WeaponPathManager;
 
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Hypixel-inspired damage formula:
@@ -37,6 +45,19 @@ public class DamageCalculator {
     // Element damage bonus (on top of affinity + stat bonus)
     private static final double ELEMENT_DMG_BONUS  = 0.15;
     private static final double COMBINED_DMG_BONUS = 0.30;
+    private static final Map<String, Double> DEFAULT_SUBRAMA_MULTIPLIERS = Map.ofEntries(
+        Map.entry("DUELO", 1.15D),
+        Map.entry("BERSERKER", 1.25D),
+        Map.entry("DEVASTADOR", 1.20D),
+        Map.entry("IRACUNDO", 1.18D),
+        Map.entry("GUARDIAN", 0.90D),
+        Map.entry("ROMPEMUROS", 1.22D),
+        Map.entry("FRANCOTIRADOR", 1.20D),
+        Map.entry("TRAMPA", 1.05D),
+        Map.entry("FUEGO", 1.10D),
+        Map.entry("HIELO", 1.05D),
+        Map.entry("RAYO", 1.08D)
+    );
 
     private final WeaponPathManager   weaponPathManager;
     private final StatusEffectManager statusManager;
@@ -51,6 +72,15 @@ public class DamageCalculator {
     private final boolean newbieProtectionEnabled;
     private final long newbieProtectionHours;
     private final double newbieIncomingDamageMultiplier;
+    private final boolean subramaMultipliersEnabled;
+    private final Map<String, Double> subramaMultipliers;
+
+    private static final long SUBRAMA_REFLECTION_RETRY_MS = 10_000L;
+    private volatile long subramaReflectionLastAttemptAt;
+    private volatile boolean subramaReflectionReady;
+    private volatile Method walhallaSkillsGetSkillEngine;
+    private volatile Method skillEngineGetSubramaManager;
+    private volatile Method subramaManagerGetSubrama;
 
     public DamageCalculator(WeaponPathManager weaponPathManager,
                             StatusEffectManager statusManager,
@@ -74,6 +104,8 @@ public class DamageCalculator {
             0.05D,
             1.0D
         );
+        this.subramaMultipliersEnabled = config.getBoolean("subrama.enabled", true);
+        this.subramaMultipliers = loadSubramaMultipliers(config.getConfigurationSection("subrama"));
     }
 
     /**
@@ -115,6 +147,12 @@ public class DamageCalculator {
         damage *= outgoingMultiplier(role);
         if (role == Branch.MAGO && isMagicHit) {
             damage *= (1.0 + mageMagicDamageBonus);
+        }
+        if (subramaMultipliersEnabled && weaponKey != null) {
+            String subrama = resolveSubrama(attacker, weaponKey);
+            if (subrama != null) {
+                damage *= subramaMultipliers.getOrDefault(subrama.toUpperCase(Locale.ROOT), 1.0D);
+            }
         }
 
         // 3. Element bonuses
@@ -204,5 +242,74 @@ public class DamageCalculator {
 
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    private Map<String, Double> loadSubramaMultipliers(ConfigurationSection subramaSection) {
+        Map<String, Double> loaded = new HashMap<>(DEFAULT_SUBRAMA_MULTIPLIERS);
+        if (subramaSection == null) return Map.copyOf(loaded);
+
+        ConfigurationSection multipliersSection = subramaSection.getConfigurationSection("multipliers");
+        if (multipliersSection == null) return Map.copyOf(loaded);
+
+        for (String key : multipliersSection.getKeys(false)) {
+            double baseline = loaded.getOrDefault(key.toUpperCase(Locale.ROOT), 1.0D);
+            double configured = multipliersSection.getDouble(key, baseline);
+            loaded.put(key.toUpperCase(Locale.ROOT), clamp(configured, 0.25D, 3.0D));
+        }
+        return Map.copyOf(loaded);
+    }
+
+    private String resolveSubrama(Player attacker, String weaponKey) {
+        if (attacker == null || weaponKey == null || weaponKey.isBlank()) return null;
+        if (!ensureSubramaReflection()) return null;
+
+        Plugin skillsPlugin = Bukkit.getPluginManager().getPlugin("WalhallaSkills");
+        if (skillsPlugin == null || !skillsPlugin.isEnabled()) return null;
+
+        try {
+            Object skillEngine = walhallaSkillsGetSkillEngine.invoke(skillsPlugin);
+            if (skillEngine == null) return null;
+            Object subramaManager = skillEngineGetSubramaManager.invoke(skillEngine);
+            if (subramaManager == null) return null;
+            Object raw = subramaManagerGetSubrama.invoke(subramaManager, attacker.getUniqueId(), weaponKey);
+            return raw instanceof String value && !value.isBlank() ? value : null;
+        } catch (ReflectiveOperationException ignored) {
+            subramaReflectionReady = false;
+            return null;
+        }
+    }
+
+    private boolean ensureSubramaReflection() {
+        if (subramaReflectionReady) return true;
+
+        long now = System.currentTimeMillis();
+        if ((now - subramaReflectionLastAttemptAt) < SUBRAMA_REFLECTION_RETRY_MS) {
+            return false;
+        }
+        subramaReflectionLastAttemptAt = now;
+
+        Plugin skillsPlugin = Bukkit.getPluginManager().getPlugin("WalhallaSkills");
+        if (skillsPlugin == null || !skillsPlugin.isEnabled()) return false;
+
+        try {
+            Method getSkillEngineMethod = skillsPlugin.getClass().getMethod("getSkillEngine");
+            Object skillEngine = getSkillEngineMethod.invoke(skillsPlugin);
+            if (skillEngine == null) return false;
+
+            Method getSubramaManagerMethod = skillEngine.getClass().getMethod("getSubramaManager");
+            Object subramaManager = getSubramaManagerMethod.invoke(skillEngine);
+            if (subramaManager == null) return false;
+
+            Method getSubramaMethod = subramaManager.getClass().getMethod("getSubrama", UUID.class, String.class);
+
+            walhallaSkillsGetSkillEngine = getSkillEngineMethod;
+            skillEngineGetSubramaManager = getSubramaManagerMethod;
+            subramaManagerGetSubrama = getSubramaMethod;
+            subramaReflectionReady = true;
+            return true;
+        } catch (ReflectiveOperationException ignored) {
+            subramaReflectionReady = false;
+            return false;
+        }
     }
 }

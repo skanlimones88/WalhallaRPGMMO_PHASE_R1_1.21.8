@@ -43,6 +43,23 @@ role-balance:
       radius: 6.0
       max-allies: 3
 
+subrama:
+  enabled: true
+  # Multipliers applied after role baseline in DamageCalculator.
+  # Values can be tuned without recompiling.
+  multipliers:
+    DUELO: 1.15
+    BERSERKER: 1.25
+    DEVASTADOR: 1.20
+    IRACUNDO: 1.18
+    GUARDIAN: 0.90
+    ROMPEMUROS: 1.22
+    FRANCOTIRADOR: 1.20
+    TRAMPA: 1.05
+    FUEGO: 1.10
+    HIELO: 1.05
+    RAYO: 1.08
+
 pvp-balance:
   level-gap-protection:
     threshold-levels: 15
