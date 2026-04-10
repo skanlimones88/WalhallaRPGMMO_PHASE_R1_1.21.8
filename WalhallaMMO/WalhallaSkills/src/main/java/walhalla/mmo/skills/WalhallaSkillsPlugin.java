@@ -3,6 +3,8 @@ package walhalla.mmo.skills;
 import dev.triumphteam.gui.TriumphGui;
 
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.core.api.CooldownProvider;
+import walhalla.mmo.core.api.WalhallaAPI;
 
 import java.sql.SQLException;
 
@@ -28,6 +30,24 @@ public class WalhallaSkillsPlugin extends JavaPlugin {
         SkillXPManager skillXPMgr   = new SkillXPManager();
         skillEngine                 = new SkillEngine(registry, cds, subramaManager, skillXPMgr, this);
 
+        WalhallaAPI.get().registerCooldownProvider(new CooldownProvider() {
+            @Override
+            public boolean isOnCooldown(java.util.UUID playerUuid, String skillId) {
+                return cds.isOnCooldown(playerUuid, skillId);
+            }
+
+            @Override
+            public long getRemainingCooldown(java.util.UUID playerUuid, String skillId) {
+                return cds.remainingTicks(playerUuid, skillId) * 50L;
+            }
+
+            @Override
+            public void setCooldown(java.util.UUID playerUuid, String skillId, long durationMs) {
+                int ticks = durationMs <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, (durationMs + 49L) / 50L);
+                cds.setCooldown(playerUuid, skillId, ticks);
+            }
+        });
+
         SkillCommand cmd = new SkillCommand(skillEngine, this);
         getCommand("skills").setExecutor(cmd);
         getCommand("skills").setTabCompleter(cmd);
@@ -40,6 +60,11 @@ public class WalhallaSkillsPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (subramaManager != null) subramaManager.close();
+        try {
+            WalhallaAPI.get().registerCooldownProvider(null);
+        } catch (IllegalStateException ignored) {
+            // Core already shut down.
+        }
         getLogger().info("WalhallaSkills disabled.");
     }
 

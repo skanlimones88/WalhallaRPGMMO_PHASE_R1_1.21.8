@@ -23,6 +23,8 @@ public final class WalhallaAPI {
 
     /** Registered by WalhallaSpells on enable. Null if Spells not loaded. */
     private ManaProvider manaProvider;
+    /** Registered by WalhallaSkills on enable. Null if Skills not loaded. */
+    private CooldownProvider cooldownProvider;
     /** Registered by WalhallaMarket on enable. Null if Market not loaded. */
     private PendingPayoutProvider pendingPayoutProvider;
     /** Registered by ValhallaCorePlugin on enable. */
@@ -67,6 +69,8 @@ public final class WalhallaAPI {
 
     public void registerManaProvider(ManaProvider provider) { this.manaProvider = provider; }
     public ManaProvider getManaProvider() { return manaProvider; }
+    public void registerCooldownProvider(CooldownProvider provider) { this.cooldownProvider = provider; }
+    public CooldownProvider getCooldownProvider() { return cooldownProvider; }
     public void registerPendingPayoutProvider(PendingPayoutProvider provider) {
         this.pendingPayoutProvider = provider;
     }
