@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 
 public final class CraftingService {
@@ -194,6 +195,9 @@ public final class CraftingService {
             profile.depositWcraft(totalReward);
         }
 
+        // Material return roll (#108)
+        rollMaterialReturn(player, recipe, craftable, mastery);
+
         // Increment mastery after a successful craft
         int newMastery = masteryManager != null
             ? masteryManager.incrementMastery(player.getUniqueId(), recipe.getId()) : 0;
@@ -301,6 +305,61 @@ public final class CraftingService {
             total -= stackSize;
         }
         return true;
+    }
+
+    // ── Material Return Rate (#108) ────────────────────────────────────────────
+
+    private static final double BASE_RETURN_CHANCE = 0.05; // 5 % base
+    private static final double MAX_RETURN_CHANCE  = 0.35; // 35 % cap
+    private static final Random RETURN_RNG = new Random();
+
+    /**
+     * Rolls material returns after a successful craft.
+     *
+     * <p>Return chance = 5% base + mastery bonus (up to 15% at mastery 100) +
+     * zone bonus (0% safe, 5% neutral, 10% dangerous).</p>
+     *
+     * <p>For each unit of each input consumed, independently rolls the return chance.
+     * Returned materials are added to inventory (silently skipped if full).</p>
+     *
+     * @param player     the crafter
+     * @param recipe     the recipe that was crafted
+     * @param craftable  how many times it was crafted
+     * @param mastery    current recipe mastery (0–100)
+     */
+    public void rollMaterialReturn(Player player, CraftingRecipe recipe, int craftable, int mastery) {
+        double masteryBonus = Math.min(mastery, 100) * 0.0015; // up to +15% at mastery 100
+        double zoneBonus = getZoneReturnBonus(player);
+        double chance = Math.min(MAX_RETURN_CHANCE, BASE_RETURN_CHANCE + masteryBonus + zoneBonus);
+
+        for (Map.Entry<Material, Integer> input : recipe.getInputs().entrySet()) {
+            Material mat = input.getKey();
+            int totalConsumed = input.getValue() * craftable;
+            int returned = 0;
+            for (int i = 0; i < totalConsumed; i++) {
+                if (RETURN_RNG.nextDouble() < chance) returned++;
+            }
+            if (returned > 0) {
+                player.getInventory().addItem(new ItemStack(mat, returned));
+            }
+        }
+    }
+
+    private double getZoneReturnBonus(Player player) {
+        try {
+            var zPlugin = player.getServer().getPluginManager().getPlugin("WalhallaZones");
+            if (!(zPlugin instanceof walhalla.mmo.zones.WalhallaZonesPlugin zp)) return 0.0;
+            var zone = zp.getZoneManager().getPlayerZone(player);
+            if (zone == null) return 0.0;
+            return switch (zone.getType()) {
+                case SAFE, INTRAMUROS -> 0.0;
+                case CONTESTED -> 0.05;
+                case DANGEROUS -> 0.10;
+                case BLACK -> 0.15;
+            };
+        } catch (Exception ignored) {
+            return 0.0;
+        }
     }
 
     private ItemStack[] cloneStorage(ItemStack[] storage) {
