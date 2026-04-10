@@ -19,7 +19,7 @@ import walhalla.mmo.weapons.model.WeaponDefinition;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +36,7 @@ public final class MageShopService {
     public record EnchantTarget(EnchantSource source, ItemStack preview) {}
 
     private final MageShopConfig config;
-    private final Map<UUID, String> activeProfiles = new HashMap<>();
+    private final Map<UUID, String> activeProfiles = new ConcurrentHashMap<>();
 
     public MageShopService(MageShopConfig config) {
         this.config = config;

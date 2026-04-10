@@ -15,7 +15,7 @@ import walhalla.mmo.weapons.model.WeaponDefinition;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,12 +29,21 @@ public final class BranchMarketGui {
     private static final int[] CATEGORY_SLOTS = {10, 11, 12, 13, 14, 15, 16};
 
     private final BlacksmithShopService service;
-    private final Map<UUID, String> vendorProfilesByPlayer = new HashMap<>();
-    private final Map<UUID, String> marketProfilesByPlayer = new HashMap<>();
-    private final Map<UUID, Integer> categoryPageByPlayer = new HashMap<>();
+    private final Map<UUID, String> vendorProfilesByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, String> marketProfilesByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> categoryPageByPlayer = new ConcurrentHashMap<>();
 
     public BranchMarketGui(BlacksmithShopService service) {
         this.service = service;
+    }
+
+    /** Removes all cached state for a player. Call on PlayerQuitEvent. */
+    public void clearSession(Player player) {
+        if (player == null) return;
+        UUID id = player.getUniqueId();
+        vendorProfilesByPlayer.remove(id);
+        marketProfilesByPlayer.remove(id);
+        categoryPageByPlayer.remove(id);
     }
 
     public void openMain(Player player, String requestedMarketProfile, String requestedVendorProfile) {

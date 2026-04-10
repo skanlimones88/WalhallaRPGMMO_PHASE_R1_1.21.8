@@ -123,6 +123,7 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         if (hud != null) hud.remove(e.getPlayer());
         if (blacksmithGui != null) blacksmithGui.clearSelection(e.getPlayer());
         if (herbalistGui != null) herbalistGui.clearSelection(e.getPlayer());
+        if (mageShopService != null) mageShopService.clearSession(e.getPlayer());
     }
 
     private void bindCommand(String name, CommandExecutor executor) {

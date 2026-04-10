@@ -17,7 +17,7 @@ import walhalla.mmo.weapons.model.WeaponDefinition;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -49,8 +49,8 @@ public final class BlacksmithGui {
 
     private final JavaPlugin plugin;
     private final BlacksmithShopService service;
-    private final Map<UUID, BlacksmithSellSelection> selections = new HashMap<>();
-    private final Map<UUID, String> vendorProfilesByPlayer = new HashMap<>();
+    private final Map<UUID, BlacksmithSellSelection> selections = new ConcurrentHashMap<>();
+    private final Map<UUID, String> vendorProfilesByPlayer = new ConcurrentHashMap<>();
 
     public BlacksmithGui(JavaPlugin plugin, BlacksmithShopService service) {
         this.plugin = plugin;
