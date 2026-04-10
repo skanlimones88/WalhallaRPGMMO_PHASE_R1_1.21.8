@@ -133,7 +133,8 @@ public class QuestManager {
 
                     if (obj.type() == ObjectiveType.REACH_AFFINITY) {
                         // REACH_AFFINITY events send absolute tier reached, not incremental delta.
-                        prog[i] = Math.min(amount, obj.required());
+                        // Keep progress monotonic in case events arrive out-of-order.
+                        prog[i] = Math.min(Math.max(prog[i], amount), obj.required());
                     } else {
                         prog[i] = Math.min(prog[i] + amount, obj.required());
                     }
