@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
@@ -113,6 +114,49 @@ public class PlayerDataManager {
         });
     }
 
+    /**
+     * Loads a profile without requiring the player to be online.
+     * Useful for admin tools and integrations that operate on offline users.
+     */
+    public CompletableFuture<PlayerProfile> loadOfflineAsync(UUID uuid, String nameHint) {
+        CompletableFuture<PlayerProfile> future = new CompletableFuture<>();
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                PlayerProfile cached = cache.get(uuid);
+                if (cached != null) {
+                    future.complete(cached);
+                    return;
+                }
+                String resolvedName = resolveOfflineName(uuid, nameHint);
+                PlayerProfile profile = db.loadProfile(uuid, resolvedName);
+                future.complete(profile);
+            } catch (SQLException e) {
+                future.completeExceptionally(e);
+            }
+        });
+        return future;
+    }
+
+    public CompletableFuture<PlayerProfile> loadOfflineAsync(UUID uuid) {
+        return loadOfflineAsync(uuid, null);
+    }
+
+    /**
+     * Persists a profile without requiring it to be present in the online cache.
+     */
+    public CompletableFuture<Void> saveOfflineAsync(PlayerProfile profile) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                db.saveProfile(profile);
+                future.complete(null);
+            } catch (SQLException e) {
+                future.completeExceptionally(e);
+            }
+        });
+        return future;
+    }
+
     /** Save and remove a player's profile on quit. */
     public void saveAndUnload(UUID uuid) {
         PlayerProfile profile = cache.remove(uuid);
@@ -169,5 +213,14 @@ public class PlayerDataManager {
 
     public Collection<PlayerProfile> getAll() {
         return cache.values();
+    }
+
+    private String resolveOfflineName(UUID uuid, String nameHint) {
+        if (nameHint != null && !nameHint.isBlank()) {
+            return nameHint;
+        }
+        var offline = plugin.getServer().getOfflinePlayer(uuid);
+        String name = offline.getName();
+        return (name == null || name.isBlank()) ? uuid.toString() : name;
     }
 }
