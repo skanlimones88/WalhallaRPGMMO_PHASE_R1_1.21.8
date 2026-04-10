@@ -7,6 +7,7 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.commands.WalhallaCommand;
 import walhalla.mmo.core.commands.PrestigeCommand;
 import walhalla.mmo.core.integration.BetonQuestBridgeListener;
+import walhalla.mmo.core.integration.WalhallaVaultEconomy;
 import walhalla.mmo.core.integration.IntegrationMetrics;
 import walhalla.mmo.core.integration.IntegrationMetricsListener;
 import walhalla.mmo.core.integration.TemplateCommands;
@@ -41,6 +42,7 @@ public class ValhallaCorePlugin extends JavaPlugin {
     private EconomyManager economyManager;
     private WalhallaHud hud;
     private Object placeholderExpansion;
+    private WalhallaVaultEconomy vaultEconomy;
     private IntegrationMetrics integrationMetrics;
 
     @Override
@@ -121,6 +123,17 @@ public class ValhallaCorePlugin extends JavaPlugin {
             }
         }
 
+        if (getConfig().getBoolean("integrations.vault.enabled", true)
+            && getServer().getPluginManager().isPluginEnabled("Vault")) {
+            vaultEconomy = new WalhallaVaultEconomy(economyManager, playerDataManager);
+            getServer().getServicesManager().register(
+                net.milkbowl.vault.economy.Economy.class,
+                vaultEconomy,
+                this,
+                org.bukkit.plugin.ServicePriority.Normal);
+            getLogger().info("[WalhallaCore] Vault economy provider registered (WCOIN).");
+        }
+
         getLogger().info("WalhallaCore enabled.");
     }
 
@@ -132,6 +145,11 @@ public class ValhallaCorePlugin extends JavaPlugin {
         }
         if (databaseManager != null) {
             databaseManager.disconnect();
+        }
+        if (vaultEconomy != null) {
+            getServer().getServicesManager().unregister(
+                net.milkbowl.vault.economy.Economy.class, vaultEconomy);
+            vaultEconomy = null;
         }
         if (placeholderExpansion != null) {
             try {

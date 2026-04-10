@@ -2,7 +2,7 @@ name: WalhallaCore
 version: 1.5.0
 main: walhalla.mmo.core.ValhallaCorePlugin
 api-version: "1.21"
-softdepend: [PlaceholderAPI, BetonQuest, Citizens, WalhallaZones, WalhallaParty, WalhallaEvents]
+softdepend: [PlaceholderAPI, BetonQuest, Citizens, Vault, WalhallaZones, WalhallaParty, WalhallaEvents]
 commands:
   walhalla:
     description: "Walhalla admin commands (OP only)"
