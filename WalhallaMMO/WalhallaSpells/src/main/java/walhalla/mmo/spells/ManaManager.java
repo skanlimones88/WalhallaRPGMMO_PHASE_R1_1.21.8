@@ -111,6 +111,12 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
         persistSnapshot(uuid, next);
     }
 
+    @Override
+    public void onPrestige(java.util.UUID uuid) {
+        // Prestige resets weapon affinity to 0, so recalculate max mana at tier 0.
+        initPlayer(uuid, 0);
+    }
+
     public void updateMaxMana(UUID uuid, int newAffinityTier) {
         initPlayer(uuid, newAffinityTier);
     }

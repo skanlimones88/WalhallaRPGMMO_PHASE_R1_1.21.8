@@ -6,6 +6,8 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import walhalla.mmo.core.api.ManaProvider;
+import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.managers.PlayerDataManager;
@@ -76,6 +78,10 @@ public class PrestigeCommand implements CommandExecutor, TabCompleter {
         profile.resetAllSkillXP();
         profile.incrementPrestige();
         profile.depositWcoin(PRESTIGE_STIPEND_WCOIN);
+
+        // Notify dependent systems (mana recalculates with affinity tier 0)
+        ManaProvider mana = WalhallaAPI.get().getManaProvider();
+        if (mana != null) mana.onPrestige(player.getUniqueId());
 
         player.sendTitle("§d§lPRESTIGE " + profile.getPrestigeLevel(), "§7New cycle begins", 10, 50, 15);
         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 0.8f);

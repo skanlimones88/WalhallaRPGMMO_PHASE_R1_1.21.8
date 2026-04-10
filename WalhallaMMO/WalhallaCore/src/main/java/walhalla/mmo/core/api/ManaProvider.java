@@ -17,4 +17,12 @@ public interface ManaProvider {
     default boolean consume(UUID uuid, int amount) {
         return true;
     }
+
+    /**
+     * Called after a player prestiges.
+     * The provider should recalculate max mana with the reset affinity tier (0)
+     * and clamp current mana accordingly.
+     * Default no-op.
+     */
+    default void onPrestige(UUID uuid) {}
 }
