@@ -6,6 +6,9 @@ import org.bukkit.World;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.core.api.player.PlayerProfile;
 
 import java.util.EnumMap;
 import java.util.Locale;
@@ -13,6 +16,11 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class ProfessionResourceDropManager {
+
+    private static final double LENYADOR_BONUS_BASE_CHANCE = 0.20D;
+    private static final double MINERO_BONUS_BASE_CHANCE = 0.24D;
+    private static final double BONUS_CHANCE_PER_LEVEL = 0.006D;
+    private static final double BONUS_CHANCE_CAP = 0.60D;
 
     private static final Map<EntityType, Material> MOB_T1 = new EnumMap<>(EntityType.class);
     private static final Map<EntityType, Material> MOB_T2 = new EnumMap<>(EntityType.class);
@@ -59,6 +67,31 @@ public final class ProfessionResourceDropManager {
 
     public void onBlockBreak(Player player, Material broken, Location location) {
         if (player == null || broken == null || location == null) return;
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        if (profile == null || !profile.hasBranchesSelected()) return;
+
+        if (isWoodBlock(broken)) {
+            if (!profile.hasBranch(Branch.LENYADOR)) return;
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.LENYADOR);
+            if (!rollBonusDrop(LENYADOR_BONUS_BASE_CHANCE, level)) return;
+            Material bonus = bonusForBlock(broken);
+            if (bonus == null) return;
+            int amount = bonusAmountForBlock(broken) + amountBonusFromLevel(level);
+            drop(location, bonus, amount);
+            return;
+        }
+
+        if (isOreBlock(broken)) {
+            if (!profile.hasBranch(Branch.MINERO)) return;
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.MINERO);
+            if (!rollBonusDrop(MINERO_BONUS_BASE_CHANCE, level)) return;
+            Material bonus = bonusForBlock(broken);
+            if (bonus == null) return;
+            int amount = bonusAmountForBlock(broken) + amountBonusFromLevel(level);
+            drop(location, bonus, amount);
+            return;
+        }
+
         Material bonus = bonusForBlock(broken);
         if (bonus == null) return;
         int amount = bonusAmountForBlock(broken);
@@ -92,6 +125,27 @@ public final class ProfessionResourceDropManager {
         World world = location.getWorld();
         if (world == null || amount <= 0) return;
         world.dropItemNaturally(location, new ItemStack(material, amount));
+    }
+
+    private boolean isWoodBlock(Material material) {
+        String name = material.name();
+        return name.contains("LOG") || name.contains("WOOD") || material == Material.BAMBOO_BLOCK;
+    }
+
+    private boolean isOreBlock(Material material) {
+        String name = material.name();
+        return name.contains("ORE") || material == Material.ANCIENT_DEBRIS;
+    }
+
+    private boolean rollBonusDrop(double baseChance, int branchLevel) {
+        double chance = Math.min(BONUS_CHANCE_CAP, baseChance + (Math.max(0, branchLevel) * BONUS_CHANCE_PER_LEVEL));
+        return ThreadLocalRandom.current().nextDouble() <= chance;
+    }
+
+    private int amountBonusFromLevel(int branchLevel) {
+        if (branchLevel >= 45) return 2;
+        if (branchLevel >= 20) return 1;
+        return 0;
     }
 
     private Material bonusForBlock(Material material) {
