@@ -39,6 +39,25 @@ commands:
     usage: /herrero [vendor]
     aliases: [blacksmith, smith]
     permission: walhalla.shop.use
+  mago:
+    description: Open the mage shop
+    usage: /mago [vendor]
+    aliases: [mage]
+    permission: walhalla.shop.use
+  donhierbas:
+    description: Open the herbalist shop
+    usage: /donhierbas [vendor]
+    aliases: [herbalist]
+    permission: walhalla.shop.use
+  hierbas:
+    description: Alias for herbalist shop
+    usage: /hierbas [vendor]
+    permission: walhalla.shop.use
+  boticario:
+    description: Alias for herbalist shop
+    usage: /boticario [vendor]
+    aliases: [alquimista]
+    permission: walhalla.shop.use
 
 permissions:
   walhalla.menu.use:

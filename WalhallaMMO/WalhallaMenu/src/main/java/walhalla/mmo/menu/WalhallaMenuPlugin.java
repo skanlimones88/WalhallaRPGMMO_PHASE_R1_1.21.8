@@ -2,6 +2,9 @@ package walhalla.mmo.menu;
 
 import dev.triumphteam.gui.TriumphGui;
 import org.bukkit.Bukkit;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -51,15 +54,12 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new OnboardingAssistListener(this), this);
         getServer().getPluginManager().registerEvents(new ResourcePackStatusListener(this), this);
         getServer().getPluginManager().registerEvents(this, this);
-        getCommand("menu").setExecutor(new MenuCommand());
+        bindCommand("menu", new MenuCommand());
         RpgMenuCommand rpg = new RpgMenuCommand();
-        getCommand("rpg").setExecutor(rpg);
-        getCommand("rpg").setTabCompleter(rpg);
-        getCommand("branch").setExecutor(rpg);
-        getCommand("branch").setTabCompleter(rpg);
+        bindCommand("rpg", rpg, rpg);
+        bindCommand("branch", rpg, rpg);
         TestKitCommand tk = new TestKitCommand();
-        getCommand("testkit").setExecutor(tk);
-        getCommand("testkit").setTabCompleter(tk);
+        bindCommand("testkit", tk, tk);
         blacksmithShopConfig = new BlacksmithShopConfig(this);
         blacksmithShopConfig.load();
         blacksmithShopService = new BlacksmithShopService(this, blacksmithShopConfig);
@@ -80,20 +80,14 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
             mageGui, mageShopConfig,
             herbalistGui, herbalistShopConfig
         );
-        getCommand("shop").setExecutor(shopCommand);
-        getCommand("shop").setTabCompleter(shopCommand);
-        getCommand("herrero").setExecutor(shopCommand);
-        getCommand("herrero").setTabCompleter(shopCommand);
-        getCommand("mago").setExecutor(shopCommand);
-        getCommand("mago").setTabCompleter(shopCommand);
-        getCommand("donhierbas").setExecutor(shopCommand);
-        getCommand("donhierbas").setTabCompleter(shopCommand);
-        getCommand("hierbas").setExecutor(shopCommand);
-        getCommand("hierbas").setTabCompleter(shopCommand);
-        getCommand("boticario").setExecutor(shopCommand);
-        getCommand("boticario").setTabCompleter(shopCommand);
+        bindCommand("shop", shopCommand, shopCommand);
+        bindCommand("herrero", shopCommand, shopCommand);
+        bindCommand("mago", shopCommand, shopCommand);
+        bindCommand("donhierbas", shopCommand, shopCommand);
+        bindCommand("hierbas", shopCommand, shopCommand);
+        bindCommand("boticario", shopCommand, shopCommand);
 
-        getCommand("guide").setExecutor((sender, cmd, label, args) -> {
+        bindCommand("guide", (sender, cmd, label, args) -> {
             if (!(sender instanceof org.bukkit.entity.Player p)) {
                 sender.sendMessage("§cSolo jugadores."); return true;
             }
@@ -129,5 +123,21 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         if (hud != null) hud.remove(e.getPlayer());
         if (blacksmithGui != null) blacksmithGui.clearSelection(e.getPlayer());
         if (herbalistGui != null) herbalistGui.clearSelection(e.getPlayer());
+    }
+
+    private void bindCommand(String name, CommandExecutor executor) {
+        bindCommand(name, executor, null);
+    }
+
+    private void bindCommand(String name, CommandExecutor executor, TabCompleter tabCompleter) {
+        PluginCommand command = getCommand(name);
+        if (command == null) {
+            getLogger().severe("Missing command '" + name + "' in plugin.yml; binding skipped.");
+            return;
+        }
+        command.setExecutor(executor);
+        if (tabCompleter != null) {
+            command.setTabCompleter(tabCompleter);
+        }
     }
 }
