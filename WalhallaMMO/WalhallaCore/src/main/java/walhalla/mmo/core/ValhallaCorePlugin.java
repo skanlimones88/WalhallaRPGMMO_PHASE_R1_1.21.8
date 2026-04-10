@@ -65,7 +65,7 @@ public class ValhallaCorePlugin extends JavaPlugin {
         boolean allowVanillaStickAsStaff = getConfig()
             .getBoolean("combat.weapon-path.allow-vanilla-stick-as-staff", true);
         weaponPathManager = new WeaponPathManager(playerDataManager, allowVanillaStickAsStaff);
-        economyManager    = new EconomyManager(playerDataManager, this);
+        economyManager    = new EconomyManager(playerDataManager, this, databaseManager);
 
         playerDataManager.startAutoFlush();
         integrationMetrics = new IntegrationMetrics();

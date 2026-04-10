@@ -22,8 +22,12 @@ import walhalla.mmo.core.integration.TemplateCommands;
 import walhalla.mmo.core.managers.BranchManager;
 import walhalla.mmo.core.managers.PlayerDataManager;
 import walhalla.mmo.core.managers.XPManager;
+import walhalla.mmo.core.persistence.DatabaseManager;
 
 import java.io.File;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -34,6 +38,8 @@ import java.util.Map;
 public class WalhallaCommand implements CommandExecutor, TabCompleter {
 
     private static final String GUIDE_NAME = "WalhallaGuide";
+    private static final DateTimeFormatter ECONOMY_TIME_FORMAT =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
     private final JavaPlugin plugin;
     private final PlayerDataManager dataManager;
@@ -66,6 +72,7 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
             case "info"      -> cmdInfo(sender, args);
             case "addbranch" -> cmdAddBranch(sender, args);
             case "setcoins"  -> cmdSetCoins(sender, args);
+            case "economyhistory" -> cmdEconomyHistory(sender, args);
             case "affinity"  -> cmdAffinity(sender, args);
             case "onboarding" -> cmdOnboarding(sender, args);
             case "qa" -> cmdQa(sender);
@@ -145,6 +152,46 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
             case "wcraft" -> { profile.setWcraft(amount); sender.sendMessage("§aSet WCRAFT to " + amount); }
             default -> sender.sendMessage("§cType must be 'wcoin' or 'wcraft'.");
         }
+        return true;
+    }
+
+    private boolean cmdEconomyHistory(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage("§cUsage: /walhalla economyhistory <player> [limit]");
+            return true;
+        }
+
+        Player target = Bukkit.getPlayer(args[1]);
+        if (target == null) {
+            sender.sendMessage("§cPlayer not found or not online.");
+            return true;
+        }
+
+        int limit = 10;
+        if (args.length >= 3) {
+            try {
+                limit = Integer.parseInt(args[2]);
+            } catch (NumberFormatException e) {
+                sender.sendMessage("§cLimit must be numeric.");
+                return true;
+            }
+        }
+        int boundedLimit = Math.max(1, Math.min(limit, 50));
+
+        sender.sendMessage("§7Loading WCOIN ledger for §e" + target.getName() + "§7...");
+        WalhallaAPI.get().getEconomy().getRecentWcoinLedgerAsync(target.getUniqueId(), boundedLimit, entries -> {
+            sender.sendMessage("§6=== WCOIN Ledger: " + target.getName() + " (last " + boundedLimit + ") ===");
+            if (entries.isEmpty()) {
+                sender.sendMessage("§7No WCOIN ledger entries found.");
+                return;
+            }
+
+            for (DatabaseManager.WcoinLedgerEntry entry : entries) {
+                String amount = (entry.amount() >= 0 ? "§a+" : "§c") + entry.amount();
+                String when = ECONOMY_TIME_FORMAT.format(Instant.ofEpochMilli(entry.timestamp()));
+                sender.sendMessage("§8#" + entry.id() + " §7[" + when + "] " + amount + " §8(" + entry.reason() + ")");
+            }
+        });
         return true;
     }
 
@@ -631,6 +678,7 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage("§6/walhalla info <player>");
         sender.sendMessage("§6/walhalla addbranch <player> <branch>");
         sender.sendMessage("§6/walhalla setcoins <player> <wcoin|wcraft> <amount>");
+        sender.sendMessage("§6/walhalla economyhistory <player> [limit]");
         sender.sendMessage("§6/walhalla affinity <player> <SWORD|AXE|HAMMER|BOW|STAFF> <points>");
         sender.sendMessage("§6/walhalla onboarding <begin|reward|branch|locate|track|reset> <player> [amount]");
         sender.sendMessage("§6/walhalla qa");
@@ -640,7 +688,7 @@ public class WalhallaCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length == 1) return List.of("info", "addbranch", "setcoins", "affinity", "onboarding", "qa", "citizenssetup", "integrations");
+        if (args.length == 1) return List.of("info", "addbranch", "setcoins", "economyhistory", "affinity", "onboarding", "qa", "citizenssetup", "integrations");
         if (args.length == 2 && args[0].equalsIgnoreCase("onboarding")) {
             return List.of("begin", "reward", "branch", "locate", "track", "reset");
         }

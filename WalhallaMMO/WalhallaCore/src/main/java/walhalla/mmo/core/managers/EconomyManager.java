@@ -5,15 +5,24 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.integration.IntegrationBus;
 import walhalla.mmo.core.api.player.PlayerProfile;
+import walhalla.mmo.core.persistence.DatabaseManager;
+
+import java.sql.SQLException;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 public class EconomyManager {
 
     private final PlayerDataManager dataManager;
     private final JavaPlugin plugin;
+    private final DatabaseManager db;
 
-    public EconomyManager(PlayerDataManager dataManager, JavaPlugin plugin) {
+    public EconomyManager(PlayerDataManager dataManager, JavaPlugin plugin, DatabaseManager db) {
         this.dataManager = dataManager;
         this.plugin = plugin;
+        this.db = db;
     }
 
     // ── WCOIN ─────────────────────────────────────────────────────────────────
@@ -24,13 +33,23 @@ public class EconomyManager {
     }
 
     public boolean withdrawWcoin(Player player, long amount) {
+        if (amount <= 0) return false;
         PlayerProfile p = dataManager.get(player);
-        return p != null && p.withdrawWcoin(amount);
+        if (p == null) return false;
+        boolean ok = p.withdrawWcoin(amount);
+        if (ok) {
+            logWcoinTransactionAsync(player, -amount, "withdraw");
+        }
+        return ok;
     }
 
     public void depositWcoin(Player player, long amount) {
+        if (amount <= 0) return;
         PlayerProfile p = dataManager.get(player);
-        if (p != null) p.depositWcoin(amount);
+        if (p != null) {
+            p.depositWcoin(amount);
+            logWcoinTransactionAsync(player, amount, "deposit");
+        }
     }
 
     /**
@@ -43,12 +62,17 @@ public class EconomyManager {
         if (p == null) return;
 
         p.depositWcoin(amount);
+        logWcoinTransactionAsync(player, amount, "award:" + sourceOrDefault(source));
         fireEarnWcoinProgress(player, amount, source);
     }
 
     /** Backward-compatible alias used by cross-module economy callers. */
     public void addCoins(Player player, long amount) {
-        depositWcoin(player, amount);
+        if (amount <= 0) return;
+        PlayerProfile p = dataManager.get(player);
+        if (p == null) return;
+        p.depositWcoin(amount);
+        logWcoinTransactionAsync(player, amount, "addCoins");
     }
 
     public boolean hasWcoin(Player player, long amount) {
@@ -78,7 +102,7 @@ public class EconomyManager {
 
     private void fireEarnWcoinProgress(Player player, long amount, String source) {
         int progress = (int) Math.min(Integer.MAX_VALUE, amount);
-        String target = (source == null || source.isBlank()) ? "any" : source;
+        String target = sourceOrDefault(source);
 
         Runnable fire = () -> {
             if (!player.isOnline()) return;
@@ -95,5 +119,47 @@ public class EconomyManager {
         } else {
             Bukkit.getScheduler().runTask(plugin, fire);
         }
+    }
+
+    public void getRecentWcoinLedgerAsync(UUID playerUuid, int limit, Consumer<List<DatabaseManager.WcoinLedgerEntry>> callback) {
+        if (callback == null) return;
+
+        if (db == null) {
+            Bukkit.getScheduler().runTask(plugin, () -> callback.accept(Collections.emptyList()));
+            return;
+        }
+
+        int boundedLimit = Math.max(1, Math.min(limit, 100));
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            List<DatabaseManager.WcoinLedgerEntry> entries = Collections.emptyList();
+            try {
+                entries = db.getRecentWcoinLedger(playerUuid, boundedLimit);
+            } catch (SQLException e) {
+                plugin.getLogger().warning("[WalhallaCore] Failed to read WCOIN ledger for " + playerUuid + ": " + e.getMessage());
+            }
+            List<DatabaseManager.WcoinLedgerEntry> finalEntries = entries;
+            Bukkit.getScheduler().runTask(plugin, () -> callback.accept(finalEntries));
+        });
+    }
+
+    private void logWcoinTransactionAsync(Player player, long amount, String reason) {
+        if (db == null || player == null || amount == 0L) return;
+
+        UUID uuid = player.getUniqueId();
+        String playerName = player.getName();
+        String normalizedReason = (reason == null || reason.isBlank()) ? "unspecified" : reason;
+        long timestamp = System.currentTimeMillis();
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                db.appendWcoinLedger(uuid, playerName, amount, normalizedReason, timestamp);
+            } catch (SQLException e) {
+                plugin.getLogger().warning("[WalhallaCore] Failed to append WCOIN ledger entry for " + uuid + ": " + e.getMessage());
+            }
+        });
+    }
+
+    private String sourceOrDefault(String source) {
+        return (source == null || source.isBlank()) ? "any" : source;
     }
 }

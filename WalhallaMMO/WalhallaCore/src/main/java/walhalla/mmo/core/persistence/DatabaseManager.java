@@ -12,7 +12,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Logger;
@@ -116,6 +118,20 @@ public class DatabaseManager {
                     xp INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (uuid, skill_id)
                 )
+            """);
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS wcoin_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_uuid TEXT NOT NULL,
+                    player_name TEXT,
+                    amount INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    timestamp INTEGER NOT NULL
+                )
+            """);
+            stmt.execute("""
+                CREATE INDEX IF NOT EXISTS idx_wcoin_ledger_uuid_ts
+                ON wcoin_ledger(player_uuid, timestamp)
             """);
         }
         ensureColumn(connection, "players", "onboarding_complete", "INTEGER NOT NULL DEFAULT 0");
@@ -272,4 +288,58 @@ public class DatabaseManager {
             }
         }
     }
+
+    public void appendWcoinLedger(UUID playerUuid, String playerName, long amount, String reason, long timestamp) throws SQLException {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "INSERT INTO wcoin_ledger (player_uuid, player_name, amount, reason, timestamp) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, playerUuid.toString());
+            ps.setString(2, playerName);
+            ps.setLong(3, amount);
+            ps.setString(4, reason);
+            ps.setLong(5, timestamp);
+            ps.executeUpdate();
+        }
+    }
+
+    public List<WcoinLedgerEntry> getRecentWcoinLedger(UUID playerUuid, int limit) throws SQLException {
+        int boundedLimit = Math.max(1, Math.min(limit, 100));
+        List<WcoinLedgerEntry> result = new ArrayList<>();
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "SELECT id, player_uuid, player_name, amount, reason, timestamp " +
+                     "FROM wcoin_ledger WHERE player_uuid = ? ORDER BY id DESC LIMIT ?")) {
+            ps.setString(1, playerUuid.toString());
+            ps.setInt(2, boundedLimit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String uuidRaw = rs.getString("player_uuid");
+                    UUID uuid;
+                    try {
+                        uuid = UUID.fromString(uuidRaw);
+                    } catch (IllegalArgumentException e) {
+                        continue;
+                    }
+                    result.add(new WcoinLedgerEntry(
+                        rs.getLong("id"),
+                        uuid,
+                        rs.getString("player_name"),
+                        rs.getLong("amount"),
+                        rs.getString("reason"),
+                        rs.getLong("timestamp")
+                    ));
+                }
+            }
+        }
+        return result;
+    }
+
+    public record WcoinLedgerEntry(
+        long id,
+        UUID playerUuid,
+        String playerName,
+        long amount,
+        String reason,
+        long timestamp
+    ) {}
 }
