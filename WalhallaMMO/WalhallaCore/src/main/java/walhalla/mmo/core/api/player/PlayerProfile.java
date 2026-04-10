@@ -3,10 +3,10 @@ package walhalla.mmo.core.api.player;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class PlayerProfile {
 
@@ -22,10 +22,10 @@ public class PlayerProfile {
     private long wcraft;
 
     // Weapon affinity: material name → affinity points
-    private final Map<String, Integer> weaponAffinity = new java.util.HashMap<>();
+    private final Map<String, Integer> weaponAffinity = new ConcurrentHashMap<>();
 
     // Skill XP: skillId → XP acumulada (e.g., "sword_estocada" → 340)
-    private final Map<String, Integer> skillXP = new HashMap<>();
+    private final Map<String, Integer> skillXP = new ConcurrentHashMap<>();
 
     // Dirty flag — true means unsaved changes exist
     private volatile boolean dirty = false;

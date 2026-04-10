@@ -87,6 +87,20 @@ public class TerritoryManager {
     }
 
     /**
+     * Releases ownership of the territory currently owned by this guild, if any.
+     * Returns true when a territory was found and persisted as unowned.
+     */
+    public boolean releaseTerritoryOwnedBy(int guildId) {
+        GuildTerritory territory = getTerritoryOwnedBy(guildId);
+        if (territory == null) {
+            return false;
+        }
+        territory.setOwnerGuildId(-1);
+        db.saveTerritory(territory);
+        return true;
+    }
+
+    /**
      * If the member belongs to the guild that owns the given zone territory,
      * returns that territory (used for zone reward bonuses).
      */

@@ -133,6 +133,40 @@ public class MarketDatabase {
         }
     }
 
+    /**
+     * Atomically claims a listing for purchase by deleting it only if it still
+     * matches the expected snapshot and is still active.
+     */
+    public boolean claimListingForPurchase(int id, UUID sellerUuid, long createdAt, long expiresAt) throws SQLException {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "DELETE FROM market_listings " +
+                     "WHERE id=? AND seller_uuid=? AND created_at=? AND expires_at=? AND expires_at > ?")) {
+            ps.setInt(1, id);
+            ps.setString(2, sellerUuid.toString());
+            ps.setLong(3, createdAt);
+            ps.setLong(4, expiresAt);
+            ps.setLong(5, System.currentTimeMillis());
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /**
+     * Atomically claims a listing for cancellation by deleting it only if it
+     * still matches the expected snapshot.
+     */
+    public boolean claimListingForCancel(int id, UUID sellerUuid, long createdAt, long expiresAt) throws SQLException {
+        try (Connection connection = getConnection();
+             PreparedStatement ps = connection.prepareStatement(
+                 "DELETE FROM market_listings WHERE id=? AND seller_uuid=? AND created_at=? AND expires_at=?")) {
+            ps.setInt(1, id);
+            ps.setString(2, sellerUuid.toString());
+            ps.setLong(3, createdAt);
+            ps.setLong(4, expiresAt);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
     public void deleteExpired() throws SQLException {
         try (Connection connection = getConnection();
              PreparedStatement ps = connection.prepareStatement(

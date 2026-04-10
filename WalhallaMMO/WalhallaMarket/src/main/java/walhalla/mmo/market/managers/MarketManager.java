@@ -138,11 +138,12 @@ public class MarketManager {
                     return;
                 }
 
-                buyer.getInventory().addItem(item);
+                // Item delivery is performed only after the listing is atomically claimed.
 
                 double effectiveSaleTax = resolveSellerSaleTaxPercent(listing.getSellerUuid());
                 long payout = Math.round(listing.getPriceWcoin() * (1.0 - effectiveSaleTax / 100.0));
-                Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
+                if (false) {
+                    Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
                 boolean storePending = true;
                 if (seller != null) {
                     PlayerProfile sellerProfile = WalhallaAPI.get().getPlayerData().get(seller);
@@ -188,6 +189,86 @@ public class MarketManager {
                         future.complete(BuyResult.DB_ERROR);
                     }
                 });
+                }
+
+                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                    boolean claimed;
+                    try {
+                        synchronized (dbLock) {
+                            claimed = db.claimListingForPurchase(
+                                listing.getId(),
+                                listing.getSellerUuid(),
+                                listing.getCreatedAt(),
+                                listing.getExpiresAt()
+                            );
+                        }
+                    } catch (SQLException e) {
+                        log.severe("[WalhallaMarket] buy claim error: " + e.getMessage());
+                        plugin.getServer().getScheduler().runTask(plugin, () -> {
+                            buyerProfile.depositWcoin(listing.getPriceWcoin());
+                            future.complete(BuyResult.DB_ERROR);
+                        });
+                        return;
+                    }
+
+                    if (!claimed) {
+                        plugin.getServer().getScheduler().runTask(plugin, () -> {
+                            buyerProfile.depositWcoin(listing.getPriceWcoin());
+                            future.complete(BuyResult.NOT_FOUND);
+                        });
+                        return;
+                    }
+
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        buyer.getInventory().addItem(item);
+
+                        Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
+                        boolean storePending = true;
+                        if (seller != null) {
+                            PlayerProfile sellerProfile = WalhallaAPI.get().getPlayerData().get(seller);
+                            if (sellerProfile != null) {
+                                sellerProfile.depositWcoin(payout);
+                                seller.sendMessage("§a[Market] §fYour listing §e" + listing.getItemDescription()
+                                    + " §fsold for §e" + payout + " WCOIN.");
+                                storePending = false;
+                            }
+                        }
+
+                        final boolean pendingPayout = storePending;
+                        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                            try {
+                                synchronized (dbLock) {
+                                    if (pendingPayout) {
+                                        db.insertPendingPayout(
+                                            listing.getSellerUuid(),
+                                            payout,
+                                            "Market sale #" + listing.getId() + ": " + listing.getItemDescription(),
+                                            System.currentTimeMillis()
+                                        );
+                                    }
+                                }
+                                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                                    int earned = (int) Math.min(Integer.MAX_VALUE, payout);
+                                    IntegrationBus.fireQuestProgress(
+                                        listing.getSellerUuid(),
+                                        "EARN_WCOIN",
+                                        "any",
+                                        earned
+                                    );
+                                    IntegrationBus.fireDailyObjectiveIncrement(
+                                        listing.getSellerUuid(),
+                                        "SELL_MARKET",
+                                        1
+                                    );
+                                    future.complete(BuyResult.SUCCESS);
+                                });
+                            } catch (SQLException e) {
+                                log.severe("[WalhallaMarket] buy finalize error: " + e.getMessage());
+                                future.complete(BuyResult.DB_ERROR);
+                            }
+                        });
+                    });
+                });
             });
         });
         return future;
@@ -217,21 +298,33 @@ public class MarketManager {
                 return;
             }
 
-            plugin.getServer().getScheduler().runTask(plugin, () -> {
-                ItemStack item = ItemStack.deserializeBytes(listing.getItemData());
-                player.getInventory().addItem(item);
-
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    try {
-                        synchronized (dbLock) {
-                            db.deleteListing(listingId);
-                        }
-                        future.complete(CancelResult.SUCCESS);
-                    } catch (SQLException e) {
-                        log.severe("[WalhallaMarket] cancel delete error: " + e.getMessage());
-                        future.complete(CancelResult.DB_ERROR);
+            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                try {
+                    boolean claimed;
+                    synchronized (dbLock) {
+                        claimed = db.claimListingForCancel(
+                            listing.getId(),
+                            listing.getSellerUuid(),
+                            listing.getCreatedAt(),
+                            listing.getExpiresAt()
+                        );
                     }
-                });
+                    if (!claimed) {
+                        future.complete(CancelResult.NOT_FOUND);
+                        return;
+                    }
+
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        ItemStack item = ItemStack.deserializeBytes(listing.getItemData());
+                        player.getInventory().addItem(item)
+                            .values()
+                            .forEach(leftover -> player.getWorld().dropItemNaturally(player.getLocation(), leftover));
+                        future.complete(CancelResult.SUCCESS);
+                    });
+                } catch (SQLException e) {
+                    log.severe("[WalhallaMarket] cancel delete error: " + e.getMessage());
+                    future.complete(CancelResult.DB_ERROR);
+                }
             });
         });
         return future;

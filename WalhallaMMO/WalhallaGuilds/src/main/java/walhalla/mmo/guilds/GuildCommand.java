@@ -183,13 +183,9 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         Guild g = requireGuildWithRole(p, GuildRole.LEADER);
         if (g == null) return;
         String name = g.getName();
-        // Release territory
-        GuildTerritory t = territoryManager.getTerritoryOwnedBy(g.getId());
-        if (t != null) {
-            t.setOwnerGuildId(-1);
-        }
         broadcastToGuild(g.getId(), "§cGuild §e" + name + " §chas been disbanded.");
         runAsync(() -> {
+            territoryManager.releaseTerritoryOwnedBy(g.getId());
             boolean disbanded = guildManager.disbandGuild(g.getId());
             runSync(() -> {
                 if (!disbanded) {
