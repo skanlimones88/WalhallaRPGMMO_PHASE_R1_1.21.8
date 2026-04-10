@@ -29,6 +29,8 @@ public final class WalhallaAPI {
     private PendingPayoutProvider pendingPayoutProvider;
     /** Registered by ValhallaCorePlugin on enable. */
     private ActionBarCoordinator actionBarCoordinator;
+    /** Registered by WalhallaSkills on enable. Null if Skills not loaded. */
+    private SkillRegistrationApi skillRegistrationApi;
 
     private final CombatStatsProvider combatStatsProvider = new CombatStatsProvider();
 
@@ -81,4 +83,8 @@ public final class WalhallaAPI {
     public void registerActionBar(ActionBarCoordinator coordinator) { this.actionBarCoordinator = coordinator; }
     /** May be null if WalhallaCore is not fully initialised — always null-check. */
     public ActionBarCoordinator getActionBar() { return actionBarCoordinator; }
+
+    public void registerSkillApi(SkillRegistrationApi api) { this.skillRegistrationApi = api; }
+    /** May be null if WalhallaSkills is not loaded — always null-check. */
+    public SkillRegistrationApi getSkillApi() { return skillRegistrationApi; }
 }

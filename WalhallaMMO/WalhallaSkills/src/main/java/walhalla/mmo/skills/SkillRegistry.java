@@ -1,5 +1,6 @@
 package walhalla.mmo.skills;
 
+import walhalla.mmo.core.api.SkillContext;
 import walhalla.mmo.skills.model.SkillDefinition;
 import walhalla.mmo.skills.model.SkillSlot;
 
@@ -16,6 +17,8 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 
 /**
  * Registry of ALL active skill definitions.
@@ -31,6 +34,12 @@ public class SkillRegistry {
     /** weaponKey → List of all registered skills for that path */
     private Map<String, List<SkillDefinition>> skills = new LinkedHashMap<>();
 
+    /**
+     * External skills registered at runtime via {@link walhalla.mmo.core.api.SkillRegistrationApi}.
+     * Not frozen — accepts entries after the built-in registry is sealed.
+     */
+    private final Map<String, List<SkillDefinition>> externalSkills = new ConcurrentHashMap<>();
+
     public SkillRegistry() {
         registerAll();
         freeze();
@@ -40,6 +49,39 @@ public class SkillRegistry {
 
     private void register(String weaponKey, SkillDefinition def) {
         skills.computeIfAbsent(weaponKey, k -> new ArrayList<>()).add(def);
+    }
+
+    /**
+     * Register an external skill from a third-party plugin.
+     * The executor receives this registry's {@link SkillEngine} cast as a
+     * {@link SkillContext}, so all SkillEngine utilities are available.
+     *
+     * @param weaponKey    path key (SWORD / AXE / HAMMER / BOW / STAFF)
+     * @param slotIndex    slot index 0-3
+     * @param id           unique skill id
+     * @param displayName  display name
+     * @param description  short description
+     * @param cooldownTicks cooldown in ticks
+     * @param subrama      subrama id or {@code null} for all
+     * @param executor     execution logic via SkillContext
+     */
+    public void registerExternal(String weaponKey, int slotIndex, String id,
+                                 String displayName, String description,
+                                 int cooldownTicks, String subrama,
+                                 BiConsumer<org.bukkit.entity.Player, SkillContext> executor) {
+        if (weaponKey == null || id == null || executor == null) return;
+        SkillSlot slot = SkillSlot.values()[Math.max(0, Math.min(3, slotIndex))];
+        SkillDefinition def = new SkillDefinition(
+            id,
+            displayName != null ? displayName : id,
+            description != null ? description : "",
+            slot, cooldownTicks, subrama,
+            (player, engine) -> executor.accept(player, engine)
+        );
+        externalSkills.computeIfAbsent(
+            weaponKey.toUpperCase(java.util.Locale.ROOT),
+            k -> Collections.synchronizedList(new ArrayList<>())
+        ).add(def);
     }
 
     private void registerAll() {
@@ -610,19 +652,30 @@ public class SkillRegistry {
      * Preference: subrama-specific > base (null subrama).
      */
     public SkillDefinition resolve(String weaponKey, SkillSlot slot, String subrama) {
-        List<SkillDefinition> list = skills.getOrDefault(weaponKey, Collections.emptyList());
-        // Prefer subrama-specific
+        // Built-in skills have priority
+        SkillDefinition found = resolveFrom(skills.getOrDefault(weaponKey, Collections.emptyList()), slot, subrama);
+        if (found != null) return found;
+        // Fallback to external skills
+        return resolveFrom(externalSkills.getOrDefault(weaponKey, Collections.emptyList()), slot, subrama);
+    }
+
+    private static SkillDefinition resolveFrom(List<SkillDefinition> list, SkillSlot slot, String subrama) {
         if (subrama != null) {
             for (SkillDefinition d : list)
                 if (d.slot == slot && subrama.equals(d.subrama)) return d;
         }
-        // Fall back to base skill
         for (SkillDefinition d : list)
             if (d.slot == slot && d.subrama == null) return d;
         return null;
     }
 
     public List<SkillDefinition> getSkillsForWeapon(String weaponKey) {
-        return Collections.unmodifiableList(skills.getOrDefault(weaponKey, Collections.emptyList()));
+        List<SkillDefinition> builtin  = skills.getOrDefault(weaponKey, Collections.emptyList());
+        List<SkillDefinition> external = externalSkills.getOrDefault(weaponKey, Collections.emptyList());
+        if (external.isEmpty()) return Collections.unmodifiableList(builtin);
+        List<SkillDefinition> combined = new ArrayList<>(builtin.size() + external.size());
+        combined.addAll(builtin);
+        combined.addAll(external);
+        return Collections.unmodifiableList(combined);
     }
 }

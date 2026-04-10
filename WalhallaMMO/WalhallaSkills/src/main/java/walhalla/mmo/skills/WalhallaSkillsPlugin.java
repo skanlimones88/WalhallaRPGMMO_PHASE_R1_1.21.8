@@ -4,6 +4,7 @@ import dev.triumphteam.gui.TriumphGui;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.CooldownProvider;
+import walhalla.mmo.core.api.SkillRegistrationApi;
 import walhalla.mmo.core.api.WalhallaAPI;
 
 import java.sql.SQLException;
@@ -12,6 +13,7 @@ public class WalhallaSkillsPlugin extends JavaPlugin {
 
     private SubramaManager subramaManager;
     private SkillEngine skillEngine;
+    private SkillRegistry registry;
 
     @Override
     public void onEnable() {
@@ -25,10 +27,19 @@ public class WalhallaSkillsPlugin extends JavaPlugin {
             return;
         }
 
-        SkillRegistry registry      = new SkillRegistry();
+        registry                    = new SkillRegistry();
         CooldownManager cds         = new CooldownManager();
         SkillXPManager skillXPMgr   = new SkillXPManager();
         skillEngine                 = new SkillEngine(registry, cds, subramaManager, skillXPMgr, this);
+
+        WalhallaAPI.get().registerSkillApi(new SkillRegistrationApi() {
+            @Override
+            public void register(String weaponKey, int slot, String id, String displayName,
+                                 String description, int cooldownTicks, String subrama,
+                                 java.util.function.BiConsumer<org.bukkit.entity.Player, walhalla.mmo.core.api.SkillContext> executor) {
+                registry.registerExternal(weaponKey, slot, id, displayName, description, cooldownTicks, subrama, executor);
+            }
+        });
 
         WalhallaAPI.get().registerCooldownProvider(new CooldownProvider() {
             @Override
@@ -62,6 +73,7 @@ public class WalhallaSkillsPlugin extends JavaPlugin {
         if (subramaManager != null) subramaManager.close();
         try {
             WalhallaAPI.get().registerCooldownProvider(null);
+            WalhallaAPI.get().registerSkillApi(null);
         } catch (IllegalStateException ignored) {
             // Core already shut down.
         }

@@ -1,5 +1,6 @@
 package walhalla.mmo.skills;
 
+import walhalla.mmo.core.api.SkillContext;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.skills.model.SkillDefinition;
@@ -25,8 +26,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves and executes active skills.
+ * Implements {@link SkillContext} so external skill executors can receive it
+ * via the {@link walhalla.mmo.core.api.SkillRegistrationApi}.
  */
-public class SkillEngine {
+public class SkillEngine implements SkillContext {
 
     // ── Cast state machine ────────────────────────────────────────────────────
 
