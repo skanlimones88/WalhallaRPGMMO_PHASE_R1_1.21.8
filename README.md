@@ -65,6 +65,32 @@ walhalla-mmo/
 16. `WalhallaParty`
 17. `WalhallaSkills`
 
+## Apartado de referencias (GitHub)
+
+El repositorio incluye un apartado formal de referencias en `references/` usando **git submodules**.
+
+Referencias principales actualmente registradas:
+- `references/ValhallaMMO`
+- `references/mcMMO`
+- `references/AuraSkills`
+- `references/BetonQuest`
+- `references/MagicPlugin`
+- `references/MobArena`
+- `references/SmartInvs`
+- `references/FastInv`
+- `references/FastBoard`
+- `references/NDatabase`
+- `references/ChestShop3`
+- `references/Slimefun4`
+
+Inicialización recomendada al clonar:
+```bash
+git submodule update --init --recursive
+```
+
+Guía de uso y extracción de patrones:
+- Ver `REFERENCES.md` en la raíz del repo.
+
 ## Flujo recomendado de trabajo
 
 1. Crear rama desde `master`.
@@ -85,5 +111,5 @@ walhalla-mmo/
 ## Notas importantes
 
 - Este repo es la **fuente de verdad** para código; no usar ZIPs externos como flujo principal.
-- `references/` está ignorado para evitar contaminar el historial con material auxiliar.
+- `references/` está **versionado como submódulos** (no copiar código directamente al core del proyecto).
 - El proyecto es privado y de uso interno del equipo Walhalla.
