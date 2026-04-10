@@ -10,7 +10,7 @@ public enum DailyObjectiveType {
     KILL_MOBS   ("Kill §e%d §7mobs in any combat zone",       80, true),
     GATHER      ("Gather §e%d §7resource blocks (ore/log/herb/fish)", 20, true),
     DUNGEON     ("Complete §e%d §7dungeon run(s)",             1, true),
-    REPAIR      ("Repair §e%d §7gear piece(s)",                5, false),
+    REPAIR      ("Repair §e%d §7gear piece(s)",                5, true),
     SELL_MARKET ("Sell §e%d §7item(s) on the player market",   1, true),
     WORLD_EVENT ("Participate in §e%d §7world event(s)",       1, true);
 

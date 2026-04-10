@@ -20,6 +20,9 @@ public class PlayerProfile {
     // Economy
     private long wcoin;
     private long wcraft;
+    // Mana snapshot persisted across sessions (-1 means uninitialized/non-mage yet).
+    private int currentMana = -1;
+    private long manaUpdatedAt = 0L;
 
     // Weapon affinity: material name → affinity points
     private final Map<String, Integer> weaponAffinity = new ConcurrentHashMap<>();
@@ -92,6 +95,17 @@ public class PlayerProfile {
 
     public void setWcoin(long amount) { wcoin = Math.max(0, amount); dirty = true; }
     public void setWcraft(long amount) { wcraft = Math.max(0, amount); dirty = true; }
+    public int getCurrentMana() { return currentMana; }
+    public long getManaUpdatedAt() { return manaUpdatedAt; }
+    public boolean hasStoredMana() { return currentMana >= 0; }
+    public void setCurrentMana(int amount) {
+        currentMana = Math.max(-1, amount);
+        dirty = true;
+    }
+    public void setManaUpdatedAt(long timestamp) {
+        manaUpdatedAt = Math.max(0L, timestamp);
+        dirty = true;
+    }
 
     public boolean withdrawWcoin(long amount) {
         if (wcoin < amount) return false;
@@ -167,6 +181,11 @@ public class PlayerProfile {
 
     public void loadWeaponAffinity(String weaponKey, int points) {
         weaponAffinity.put(weaponKey, points);
+    }
+
+    public void loadManaSnapshot(int currentMana, long manaUpdatedAt) {
+        this.currentMana = Math.max(-1, currentMana);
+        this.manaUpdatedAt = Math.max(0L, manaUpdatedAt);
     }
 
     public void resetAllWeaponAffinity() {

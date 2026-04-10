@@ -162,7 +162,7 @@ public class GuildDatabase {
                         for (Map.Entry<UUID, GuildRole> e : guild.getMembers().entrySet()) {
                             mp.setInt(1, guild.getId());
                             mp.setString(2, e.getKey().toString());
-                            mp.setString(3, e.getValue().name());
+                            mp.setString(3, e.getValue().canonical().name());
                             mp.addBatch();
                         }
                         mp.executeBatch();
@@ -242,7 +242,7 @@ public class GuildDatabase {
                     while (rs.next()) {
                         int guildId = rs.getInt("guild_id");
                         UUID uuid = UUID.fromString(rs.getString("uuid"));
-                        GuildRole role = GuildRole.valueOf(rs.getString("role"));
+                        GuildRole role = GuildRole.fromStorage(rs.getString("role"));
                         Guild g = map.get(guildId);
                         if (g != null) g.addMember(uuid, role);
                     }

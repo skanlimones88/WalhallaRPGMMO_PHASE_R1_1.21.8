@@ -26,6 +26,10 @@ public class WeaponItem {
     /** Shared namespace key — readable by WeaponPathManager in WalhallaCore. */
     private static final NamespacedKey KEY_WEAPON_KEY =
         new NamespacedKey("walhalla", "weapon_key");
+    private static final NamespacedKey KEY_COMBAT_ELEMENTS =
+        new NamespacedKey("walhallacombat", "walhalla_elements");
+    private static final NamespacedKey KEY_GLOBAL_ELEMENTS =
+        new NamespacedKey("walhalla", "walhalla_elements");
 
     private final NamespacedKey KEY_WEAPON_ID;
     private final NamespacedKey KEY_DAMAGE_MOD;
@@ -49,6 +53,7 @@ public class WeaponItem {
         // PDC
         meta.getPersistentDataContainer().set(KEY_WEAPON_ID,  PersistentDataType.STRING, def.id);
         meta.getPersistentDataContainer().set(KEY_WEAPON_KEY, PersistentDataType.STRING, def.weaponKey);
+        applyDefaultElements(def, meta);
 
         // Attribute modifiers — attack damage
         meta.addAttributeModifier(Attribute.ATTACK_DAMAGE,
@@ -82,6 +87,23 @@ public class WeaponItem {
         return Optional.ofNullable(
             item.getItemMeta().getPersistentDataContainer()
                 .get(KEY_WEAPON_ID, PersistentDataType.STRING));
+    }
+
+    private void applyDefaultElements(WeaponDefinition def, ItemMeta meta) {
+        String defaultElements = switch (def.id.toLowerCase()) {
+            case "void_scepter" -> "VENENO";
+            default -> null;
+        };
+        if (defaultElements == null) return;
+
+        meta.getPersistentDataContainer().set(KEY_COMBAT_ELEMENTS, PersistentDataType.STRING, defaultElements);
+        meta.getPersistentDataContainer().set(KEY_GLOBAL_ELEMENTS, PersistentDataType.STRING, defaultElements);
+
+        List<String> lore = meta.hasLore() && meta.getLore() != null
+            ? new ArrayList<>(meta.getLore())
+            : new ArrayList<>();
+        lore.add("\u00A77Elemento base: \u00A72" + defaultElements);
+        meta.setLore(lore);
     }
 
     // ── Lore builder ─────────────────────────────────────────────────────────

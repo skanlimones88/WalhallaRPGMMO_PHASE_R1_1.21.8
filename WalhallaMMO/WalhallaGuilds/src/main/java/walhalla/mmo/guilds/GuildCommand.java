@@ -85,7 +85,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         Guild g = guildManager.getGuildOf(p.getUniqueId());
         if (g == null) { p.sendMessage("§cYou are not in a guild."); return; }
         GuildRole role = g.getRole(p.getUniqueId());
-        if (!role.canInvite()) { p.sendMessage("§cYou need Officer+ to invite."); return; }
+        if (role == null || !role.canInvite()) { p.sendMessage("§cYou need Capitan+ to invite."); return; }
 
         Player target = Bukkit.getPlayerExact(args[1]);
         if (target == null) { p.sendMessage("§cPlayer not online."); return; }
@@ -139,10 +139,12 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
             }
         }
         if (targetUuid == null) { p.sendMessage("§cPlayer not found in guild."); return; }
-        if (g.getRole(targetUuid) == GuildRole.LEADER) { p.sendMessage("§cCannot kick the leader."); return; }
-        // Officer can only kick Members
-        if (g.getRole(p.getUniqueId()) == GuildRole.OFFICER && g.getRole(targetUuid) == GuildRole.OFFICER) {
-            p.sendMessage("§cOfficers cannot kick other officers."); return;
+        GuildRole actorRole = g.getRole(p.getUniqueId());
+        GuildRole targetRole = g.getRole(targetUuid);
+        if (targetRole == null) { p.sendMessage("§cPlayer not found in guild."); return; }
+        if (targetRole.isLeadershipRole()) { p.sendMessage("§cCannot kick guild leadership."); return; }
+        if (actorRole == null || actorRole.authorityLevel() <= targetRole.authorityLevel()) {
+            p.sendMessage("§cYou cannot kick a member with equal or higher rank."); return;
         }
 
         final UUID finalTargetUuid = targetUuid;
@@ -162,7 +164,8 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
     private void cmdLeave(Player p) {
         Guild g = guildManager.getGuildOf(p.getUniqueId());
         if (g == null) { p.sendMessage("§cYou are not in a guild."); return; }
-        if (g.getRole(p.getUniqueId()) == GuildRole.LEADER) {
+        GuildRole role = g.getRole(p.getUniqueId());
+        if (role != null && role.isLeadershipRole()) {
             p.sendMessage("§cLeaders cannot leave. Use §f/guild transfer <player> §cfirst, or §f/guild disband§c.");
             return;
         }
@@ -255,8 +258,8 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
                     p.sendMessage("§cCould not promote player.");
                     return;
                 }
-                p.sendMessage("§a" + args[1] + " promoted to Officer.");
-                broadcastToGuild(g.getId(), "§e" + args[1] + " §ahas been promoted to §6Officer§a!");
+                p.sendMessage("§a" + args[1] + " promoted to Capitan.");
+                broadcastToGuild(g.getId(), "§e" + args[1] + " §ahas been promoted to §6Capitan§a!");
             });
         });
     }
@@ -388,11 +391,14 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         Guild g = guildManager.getGuildOf(p.getUniqueId());
         if (g == null) { p.sendMessage("§cYou are not in a guild."); return null; }
         GuildRole role = g.getRole(p.getUniqueId());
-        boolean sufficient = switch (minRole) {
-            case LEADER  -> role == GuildRole.LEADER;
-            case OFFICER -> role == GuildRole.LEADER || role == GuildRole.OFFICER;
-            case MEMBER  -> true;
-        };
+        if (role == null) { p.sendMessage("§cYou don't have permission for that."); return null; }
+        GuildRole required = minRole.canonical();
+        boolean sufficient;
+        if (required == GuildRole.FUNDADOR || required == GuildRole.LIDER) {
+            sufficient = role.isLeadershipRole();
+        } else {
+            sufficient = role.authorityLevel() >= required.authorityLevel();
+        }
         if (!sufficient) { p.sendMessage("§cYou don't have permission for that."); return null; }
         return g;
     }
@@ -443,8 +449,8 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         p.sendMessage("§e/guild leave               §7— leave your guild");
         p.sendMessage("§e/guild disband             §7— disband (leader only)");
         p.sendMessage("§e/guild deposit <amount>    §7— deposit WCOIN");
-        p.sendMessage("§e/guild withdraw <amount>   §7— withdraw WCOIN (officer+)");
-        p.sendMessage("§e/guild promote <player>    §7— promote to officer");
+        p.sendMessage("§e/guild withdraw <amount>   §7— withdraw WCOIN (captain+)");
+        p.sendMessage("§e/guild promote <player>    §7— promote to captain");
         p.sendMessage("§e/guild transfer <player>   §7— transfer leadership");
         p.sendMessage("§e/guild info [name]         §7— guild info");
         p.sendMessage("§e/guild list                §7— all guilds");

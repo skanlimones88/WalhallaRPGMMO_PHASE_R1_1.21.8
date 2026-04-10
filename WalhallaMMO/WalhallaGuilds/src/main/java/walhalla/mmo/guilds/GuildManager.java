@@ -74,7 +74,7 @@ public class GuildManager {
         if (isInGuild(uuid)) return InviteResult.ALREADY_IN_GUILD;
         Guild g = guilds.get(guildId);
         if (g == null) return InviteResult.GUILD_NOT_FOUND;
-        g.addMember(uuid, GuildRole.MEMBER);
+        g.addMember(uuid, GuildRole.RECLUTA);
         playerGuildIndex.put(uuid, guildId);
         db.saveGuild(g);
         return InviteResult.OK;
@@ -91,8 +91,11 @@ public class GuildManager {
 
     public boolean promoteToOfficer(int guildId, UUID uuid) {
         Guild g = guilds.get(guildId);
-        if (g == null) return false;
+        if (g == null || !g.hasMember(uuid)) return false;
+        GuildRole before = g.getRole(uuid);
         g.promoteToOfficer(uuid);
+        GuildRole after = g.getRole(uuid);
+        if (before == after) return false;
         db.saveGuild(g);
         return true;
     }

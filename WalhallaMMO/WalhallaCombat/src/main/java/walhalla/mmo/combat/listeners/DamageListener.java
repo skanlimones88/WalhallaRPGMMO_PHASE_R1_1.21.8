@@ -157,8 +157,7 @@ public class DamageListener implements Listener {
         boolean isCrit = fallCrit || (!fallCrit && Math.random() < dexCritChance);
 
         // ── Combo ─────────────────────────────────────────────────────────────
-        int    combo     = comboTracker.recordHit(attacker.getUniqueId());
-        double comboMult = comboTracker.getMultiplier(combo);
+        int combo = comboTracker.recordHit(attacker.getUniqueId());
 
         // ── Damage calculation ────────────────────────────────────────────────
         double finalDamage = calculator.calculate(
@@ -166,7 +165,6 @@ public class DamageListener implements Listener {
             damageType, weaponKey != null ? weaponKey : "SWORD",
             elements, combined
         );
-        finalDamage *= comboMult;
         if (isCrit) finalDamage *= CRIT_MULTIPLIER;
 
         // ── Fire WalhallaDamageEvent ──────────────────────────────────────────

@@ -16,7 +16,7 @@ public class Guild {
         this.id = id;
         this.name = name;
         this.leaderUuid = leaderUuid;
-        this.members.put(leaderUuid, GuildRole.LEADER);
+        this.members.put(leaderUuid, GuildRole.FUNDADOR);
     }
 
     // ── Members ───────────────────────────────────────────────────────────────
@@ -29,14 +29,26 @@ public class Guild {
     public int size() { return members.size(); }
 
     public void promoteToOfficer(UUID uuid) {
-        if (members.containsKey(uuid) && members.get(uuid) == GuildRole.MEMBER)
-            members.put(uuid, GuildRole.OFFICER);
+        if (!members.containsKey(uuid)) return;
+        GuildRole current = members.get(uuid);
+        GuildRole canonical = current == null ? GuildRole.RECLUTA : current.canonical();
+        if (canonical == GuildRole.RECLUTA || canonical == GuildRole.MIEMBRO) {
+            members.put(uuid, GuildRole.CAPITAN);
+        }
     }
 
     public void transferLeadership(UUID newLeader) {
-        if (!members.containsKey(newLeader)) return;
-        members.put(leaderUuid, GuildRole.OFFICER);
-        members.put(newLeader, GuildRole.LEADER);
+        if (!members.containsKey(newLeader) || leaderUuid.equals(newLeader)) return;
+
+        GuildRole oldLeaderRole = members.getOrDefault(leaderUuid, GuildRole.LIDER).canonical();
+        if (oldLeaderRole == GuildRole.FUNDADOR) {
+            members.put(leaderUuid, GuildRole.FUNDADOR);
+        } else {
+            members.put(leaderUuid, GuildRole.ESTRATEGA);
+        }
+
+        GuildRole targetRole = members.getOrDefault(newLeader, GuildRole.RECLUTA).canonical();
+        members.put(newLeader, targetRole == GuildRole.FUNDADOR ? GuildRole.FUNDADOR : GuildRole.LIDER);
         leaderUuid = newLeader;
     }
 

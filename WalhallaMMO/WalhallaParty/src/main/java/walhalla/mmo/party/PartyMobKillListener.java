@@ -65,7 +65,7 @@ public class PartyMobKillListener implements Listener {
             PlayerProfile memberProfile = WalhallaAPI.get().getPlayerData().get(member);
             if (memberProfile == null || !memberProfile.hasBranch(branch)) continue;
 
-            boolean applied = WalhallaAPI.get().getBranch().grantXP(member, branch, sharedXp);
+            boolean applied = WalhallaAPI.get().getBranch().grantXPChecked(member, branch, sharedXp);
             if (applied) {
                 member.sendActionBar(Component.text(
                     "§b[Party] §f+" + sharedXp + " XP §7[§e" + branch.getDisplayName() + "§7]"

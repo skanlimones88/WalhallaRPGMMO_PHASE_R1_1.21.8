@@ -52,7 +52,11 @@ public class BranchManager {
      *   <li>If XPManager returns a LevelUpEvent, trigger visual/audio feedback.</li>
      * </ol>
      */
-    public boolean grantXP(Player player, Branch branch, long amount) {
+    public void grantXP(Player player, Branch branch, long amount) {
+        grantXPChecked(player, branch, amount);
+    }
+
+    public boolean grantXPChecked(Player player, Branch branch, long amount) {
         PlayerProfile profile = dataManager.get(player);
         if (profile == null || !profile.hasBranch(branch)) return false;
 

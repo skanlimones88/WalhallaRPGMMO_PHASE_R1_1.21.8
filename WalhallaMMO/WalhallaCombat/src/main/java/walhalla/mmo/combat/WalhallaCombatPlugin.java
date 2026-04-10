@@ -35,13 +35,12 @@ public class WalhallaCombatPlugin extends JavaPlugin {
         // Services
         statusEffectManager = new StatusEffectManager(this);
 
-        WeaponDamageProfile weaponProfile = new WeaponDamageProfile(elementsKey);
-        DamageCalculator calculator = new DamageCalculator(
-            WalhallaAPI.get().getWeaponPath(), statusEffectManager, getConfig()
-        );
-
         // Combo tracker (also self-registers as listener)
         ComboTracker comboTracker = new ComboTracker(this);
+        WeaponDamageProfile weaponProfile = new WeaponDamageProfile(elementsKey);
+        DamageCalculator calculator = new DamageCalculator(
+            WalhallaAPI.get().getWeaponPath(), statusEffectManager, comboTracker, getConfig()
+        );
 
         // Combat feel utilities
         FloatingDamageNumber floatingNumbers = new FloatingDamageNumber(this);

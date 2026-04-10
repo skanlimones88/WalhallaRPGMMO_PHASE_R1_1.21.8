@@ -549,7 +549,7 @@ public class SkillRegistry {
                     final double finalDmg = dmg;
                     LivingEntity t = targets.get(rng.nextInt(targets.size()));
                     eng.getPlugin().getServer().getScheduler().runTaskLater(eng.getPlugin(), () -> {
-                        p.getWorld().strikeLightning(t.getLocation());
+                        p.getWorld().strikeLightningEffect(t.getLocation());
                         eng.dealDamage(p, t, finalDmg);
                     }, fi * 10L);
                 }
@@ -595,7 +595,7 @@ public class SkillRegistry {
                 int lvl = eng.getSkillLevel(p, "staff_supernova_electrica");
                 double dmg = 12.0 + 1.2 * (lvl - 1);
                 eng.getEntitiesInRadius(p, 10).forEach(t -> {
-                    p.getWorld().strikeLightning(t.getLocation());
+                    p.getWorld().strikeLightningEffect(t.getLocation());
                     eng.dealDamage(p, t, dmg);
                     eng.applyStatus(t, "CHAIN", 2);
                 });

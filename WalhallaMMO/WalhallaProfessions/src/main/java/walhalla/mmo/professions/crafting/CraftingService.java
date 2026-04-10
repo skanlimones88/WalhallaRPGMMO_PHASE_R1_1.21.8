@@ -168,7 +168,7 @@ public final class CraftingService {
 
         int totalXp = recipe.getBranchXpReward() * craftable;
         long totalReward = recipe.getWcraftReward() * craftable;
-        boolean xpApplied = WalhallaAPI.get().getBranch().grantXP(player, recipe.getBranch(), totalXp);
+        boolean xpApplied = WalhallaAPI.get().getBranch().grantXPChecked(player, recipe.getBranch(), totalXp);
         if (totalReward > 0L) {
             profile.depositWcraft(totalReward);
         }

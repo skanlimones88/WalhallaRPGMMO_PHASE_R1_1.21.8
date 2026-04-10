@@ -90,6 +90,8 @@ public class DatabaseManager {
                     name TEXT NOT NULL,
                     wcoin INTEGER NOT NULL DEFAULT 0,
                     wcraft INTEGER NOT NULL DEFAULT 0,
+                    current_mana INTEGER NOT NULL DEFAULT -1,
+                    mana_updated_at INTEGER NOT NULL DEFAULT 0,
                     onboarding_complete INTEGER NOT NULL DEFAULT 0,
                     prestige_level INTEGER NOT NULL DEFAULT 0
                 )
@@ -135,6 +137,8 @@ public class DatabaseManager {
                 ON wcoin_ledger(player_uuid, timestamp)
             """);
         }
+        ensureColumn(connection, "players", "current_mana", "INTEGER NOT NULL DEFAULT -1");
+        ensureColumn(connection, "players", "mana_updated_at", "INTEGER NOT NULL DEFAULT 0");
         ensureColumn(connection, "players", "onboarding_complete", "INTEGER NOT NULL DEFAULT 0");
         ensureColumn(connection, "players", "prestige_level", "INTEGER NOT NULL DEFAULT 0");
     }
@@ -158,12 +162,13 @@ public class DatabaseManager {
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT wcoin, wcraft, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
+                    "SELECT wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
                     ps.setString(1, uuid.toString());
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next()) {
                             profile.setWcoin(rs.getLong("wcoin"));
                             profile.setWcraft(rs.getLong("wcraft"));
+                            profile.loadManaSnapshot(rs.getInt("current_mana"), rs.getLong("mana_updated_at"));
                             profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
                             profile.setPrestigeLevel(rs.getInt("prestige_level"));
                         } else {
@@ -232,7 +237,7 @@ public class DatabaseManager {
 
     private void insertPlayer(Connection connection, UUID uuid, String name, long initialWcoin) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, ?, 0, 0, 0)")) {
+            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level) VALUES (?, ?, ?, 0, -1, 0, 0, 0)")) {
             ps.setString(1, uuid.toString());
             ps.setString(2, name);
             ps.setLong(3, Math.max(0L, initialWcoin));
@@ -264,14 +269,16 @@ public class DatabaseManager {
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, ?, ?, ?, ?) " +
-                    "ON CONFLICT(uuid) DO UPDATE SET name=excluded.name, wcoin=excluded.wcoin, wcraft=excluded.wcraft, onboarding_complete=excluded.onboarding_complete, prestige_level=excluded.prestige_level")) {
+                    "INSERT INTO players (uuid, name, wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "ON CONFLICT(uuid) DO UPDATE SET name=excluded.name, wcoin=excluded.wcoin, wcraft=excluded.wcraft, current_mana=excluded.current_mana, mana_updated_at=excluded.mana_updated_at, onboarding_complete=excluded.onboarding_complete, prestige_level=excluded.prestige_level")) {
                     ps.setString(1, uuid);
                     ps.setString(2, profile.getPlayerName());
                     ps.setLong(3, profile.getWcoin());
                     ps.setLong(4, profile.getWcraft());
-                    ps.setInt(5, profile.isOnboardingComplete() ? 1 : 0);
-                    ps.setInt(6, profile.getPrestigeLevel());
+                    ps.setInt(5, profile.getCurrentMana());
+                    ps.setLong(6, profile.getManaUpdatedAt());
+                    ps.setInt(7, profile.isOnboardingComplete() ? 1 : 0);
+                    ps.setInt(8, profile.getPrestigeLevel());
                     ps.executeUpdate();
                 }
 

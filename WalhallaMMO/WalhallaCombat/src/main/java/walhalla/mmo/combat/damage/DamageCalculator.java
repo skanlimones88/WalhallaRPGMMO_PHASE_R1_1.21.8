@@ -6,6 +6,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.Statistic;
 import org.bukkit.plugin.Plugin;
+import walhalla.mmo.combat.ComboTracker;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.StatusEffect;
@@ -62,6 +63,7 @@ public class DamageCalculator {
 
     private final WeaponPathManager   weaponPathManager;
     private final StatusEffectManager statusManager;
+    private final ComboTracker comboTracker;
     private final double warriorOutgoingMultiplier;
     private final double tankOutgoingMultiplier;
     private final double hunterOutgoingMultiplier;
@@ -86,9 +88,11 @@ public class DamageCalculator {
 
     public DamageCalculator(WeaponPathManager weaponPathManager,
                             StatusEffectManager statusManager,
+                            ComboTracker comboTracker,
                             org.bukkit.configuration.file.FileConfiguration config) {
         this.weaponPathManager = weaponPathManager;
         this.statusManager     = statusManager;
+        this.comboTracker      = comboTracker;
         this.warriorOutgoingMultiplier = config.getDouble("multiplier.GUERRERO", 1.0D);
         this.tankOutgoingMultiplier = config.getDouble("multiplier.TANQUE", 0.95D);
         this.hunterOutgoingMultiplier = config.getDouble("multiplier.CAZADOR", 0.95D);
@@ -187,6 +191,10 @@ public class DamageCalculator {
                 damage *= newbieProtectionMultiplier(defPlayer);
             }
         }
+
+        // 6. Combo bonus (tracked in real time by ComboTracker).
+        int combo = comboTracker.getCombo(attacker.getUniqueId());
+        damage *= comboTracker.getMultiplier(combo);
 
         return damage;
     }
