@@ -34,12 +34,22 @@ public final class CraftingService {
     public record CraftResult(boolean success, String message, int crafted) {}
 
     private final CraftingConfig config;
+    private walhalla.mmo.professions.managers.RecipeMasteryManager masteryManager;
     private final Map<String, CraftingRecipe> allRecipes = new LinkedHashMap<>();
     private final Map<String, List<CraftingRecipe>> recipesByStation = new LinkedHashMap<>();
 
     public CraftingService(CraftingConfig config) {
         this.config = config;
         rebuildRecipeIndex();
+    }
+
+    /** Optional — set after construction when mastery tracking is available. */
+    public void setMasteryManager(walhalla.mmo.professions.managers.RecipeMasteryManager manager) {
+        this.masteryManager = manager;
+    }
+
+    public walhalla.mmo.professions.managers.RecipeMasteryManager getMasteryManager() {
+        return masteryManager;
     }
 
     public void reload() {
@@ -135,11 +145,16 @@ public final class CraftingService {
                     + " and recipe requires T" + recipe.getTier() + ".", 0);
         }
 
+        // ── Mastery bonus application ─────────────────────────────────────────
+        int mastery = masteryManager != null
+            ? masteryManager.getMastery(player.getUniqueId(), recipe.getId()) : 0;
+        double costMult = walhalla.mmo.professions.managers.RecipeMasteryManager.costMultiplier(mastery);
+
         int possibleByInputs = maxCraftsByInputs(player, recipe);
         if (possibleByInputs <= 0) {
             return new CraftResult(false, "Not enough materials.", 0);
         }
-        int possibleByWcraft = maxCraftsByWcraft(profile, recipe);
+        int possibleByWcraft = maxCraftsByWcraft(profile, recipe, costMult);
         int possibleByOutput = maxCraftsByOutputSpace(player, recipe);
         int craftable = Math.min(count, Math.min(possibleByInputs, Math.min(possibleByWcraft, possibleByOutput)));
         if (craftable <= 0) {
@@ -152,7 +167,7 @@ public final class CraftingService {
         ItemStack[] storageSnapshot = cloneStorage(player.getInventory().getStorageContents());
         long wcraftBefore = profile.getWcraft();
         consumeInputs(player, recipe, craftable);
-        long totalCost = recipe.getWcraftCost() * craftable;
+        long totalCost = (long)(recipe.getWcraftCost() * craftable * costMult);
         if (totalCost > 0L) {
             if (!profile.withdrawWcraft(totalCost)) {
                 player.getInventory().setStorageContents(storageSnapshot);
@@ -166,6 +181,12 @@ public final class CraftingService {
             return new CraftResult(false, "Craft cancelled: no inventory space for output.", 0);
         }
 
+        // Mastery bonus output (bonus silently skipped if no space)
+        int bonusPerCraft = walhalla.mmo.professions.managers.RecipeMasteryManager.bonusOutput(mastery);
+        if (bonusPerCraft > 0) {
+            giveOutput(player, recipe, bonusPerCraft * craftable);
+        }
+
         int totalXp = recipe.getBranchXpReward() * craftable;
         long totalReward = recipe.getWcraftReward() * craftable;
         boolean xpApplied = WalhallaAPI.get().getBranch().grantXPChecked(player, recipe.getBranch(), totalXp);
@@ -173,17 +194,29 @@ public final class CraftingService {
             profile.depositWcraft(totalReward);
         }
 
+        // Increment mastery after a successful craft
+        int newMastery = masteryManager != null
+            ? masteryManager.incrementMastery(player.getUniqueId(), recipe.getId()) : 0;
+
+        String masteryNote = newMastery > 0 && newMastery % 25 == 0
+            ? " §d(Maestría " + newMastery + "!)" : "";
         String message = "Crafted " + craftable + "x " + prettyMaterial(recipe.getOutputMaterial())
             + " at " + recipe.getStationId().toUpperCase(Locale.ROOT)
             + ". XP +" + (xpApplied ? totalXp : 0)
-            + (totalReward > 0L ? " | WCRAFT +" + totalReward : "");
+            + (totalReward > 0L ? " | WCRAFT +" + totalReward : "")
+            + masteryNote;
         return new CraftResult(true, message, craftable);
     }
 
     public int maxCraftsByWcraft(PlayerProfile profile, CraftingRecipe recipe) {
+        return maxCraftsByWcraft(profile, recipe, 1.0);
+    }
+
+    public int maxCraftsByWcraft(PlayerProfile profile, CraftingRecipe recipe, double costMult) {
         if (profile == null || recipe == null) return 0;
-        if (recipe.getWcraftCost() <= 0L) return Integer.MAX_VALUE;
-        return (int) Math.min(Integer.MAX_VALUE, profile.getWcraft() / recipe.getWcraftCost());
+        long effectiveCost = (long)(recipe.getWcraftCost() * costMult);
+        if (effectiveCost <= 0L) return Integer.MAX_VALUE;
+        return (int) Math.min(Integer.MAX_VALUE, profile.getWcraft() / effectiveCost);
     }
 
     public int maxCraftsByInputs(Player player, CraftingRecipe recipe) {

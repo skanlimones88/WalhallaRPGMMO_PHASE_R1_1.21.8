@@ -11,10 +11,13 @@ import walhalla.mmo.professions.gui.CraftingGui;
 import walhalla.mmo.professions.listeners.CraftingStationListener;
 import walhalla.mmo.professions.listeners.GatheringListener;
 import walhalla.mmo.professions.managers.ProfessionXPManager;
+import walhalla.mmo.professions.managers.RecipeMasteryManager;
 import walhalla.mmo.professions.managers.RepairManager;
 import walhalla.mmo.professions.managers.ProfessionResourceDropManager;
 
 public class WalhallaProfessionsPlugin extends JavaPlugin {
+
+    private CraftingService craftingService;
 
     @Override
     public void onEnable() {
@@ -29,7 +32,13 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
         RepairManager repairManager = new RepairManager(xpManager, WalhallaAPI.get().getWeaponPath());
         CraftingConfig craftingConfig = new CraftingConfig(this);
         craftingConfig.load();
-        CraftingService craftingService = new CraftingService(craftingConfig);
+        craftingService = new CraftingService(craftingConfig);
+        try {
+            RecipeMasteryManager masteryManager = new RecipeMasteryManager(getDataFolder(), this);
+            craftingService.setMasteryManager(masteryManager);
+        } catch (java.sql.SQLException e) {
+            getLogger().warning("RecipeMasteryManager failed to init, mastery disabled: " + e.getMessage());
+        }
         CraftingGui craftingGui = new CraftingGui(this, craftingService);
         CraftCommand craftCommand = new CraftCommand(craftingService);
 
@@ -48,6 +57,9 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (craftingService != null && craftingService.getMasteryManager() != null) {
+            craftingService.getMasteryManager().close();
+        }
         getLogger().info("WalhallaProfessions disabled.");
     }
 }
