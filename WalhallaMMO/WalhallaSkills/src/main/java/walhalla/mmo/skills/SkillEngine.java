@@ -12,9 +12,11 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Vector;
 
@@ -305,6 +307,27 @@ public class SkillEngine {
             return;
         }
         target.damage(baseDamage, attacker);
+    }
+
+    public Arrow launchSkillArrow(
+        Player shooter,
+        Vector direction,
+        float speed,
+        float spread,
+        double baseDamage,
+        int pierceLevel,
+        String skillId
+    ) {
+        if (shooter == null || direction == null) return null;
+        Arrow arrow = shooter.getWorld().spawnArrow(shooter.getEyeLocation(), direction, speed, spread);
+        arrow.setShooter(shooter);
+        arrow.setPierceLevel(Math.max(0, pierceLevel));
+        arrow.setMetadata("walhalla_skill_projectile", new FixedMetadataValue(plugin, true));
+        arrow.setMetadata("walhalla_skill_damage", new FixedMetadataValue(plugin, Math.max(0.1d, baseDamage)));
+        if (skillId != null && !skillId.isBlank()) {
+            arrow.setMetadata("walhalla_skill_id", new FixedMetadataValue(plugin, skillId));
+        }
+        return arrow;
     }
 
     public void applyStatus(LivingEntity target, String effectName, int stacks) {

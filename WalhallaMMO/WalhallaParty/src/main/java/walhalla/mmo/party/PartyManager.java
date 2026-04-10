@@ -1,29 +1,45 @@
 package walhalla.mmo.party;
 
-import walhalla.mmo.party.model.Party;
-
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
+import walhalla.mmo.party.model.Party;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
- * Central in-memory store for all active parties.
- * Also manages pending invites with auto-expiry.
+ * Central in-memory store for active parties and pending invites.
  */
 public class PartyManager {
 
-    /** playerUUID → Party */
+    private static final String TEAM_PREFIX = "pt_";
+
+    /** playerUUID -> Party */
     private final Map<UUID, Party> playerParty = new ConcurrentHashMap<>();
-    /** inviteeUUID → inviterUUID */
+    /** inviteeUUID -> inviterUUID */
     private final Map<UUID, UUID> pendingInvites = new ConcurrentHashMap<>();
 
-    // ── Lookup ────────────────────────────────────────────────────────────────
+    // Lookup
 
     public Party getParty(UUID uuid)          { return playerParty.get(uuid); }
     public boolean isInParty(UUID uuid)       { return playerParty.containsKey(uuid); }
     public boolean hasInvite(UUID uuid)       { return pendingInvites.containsKey(uuid); }
+
+    public boolean areInSameParty(UUID first, UUID second) {
+        if (first == null || second == null) return false;
+        Party a = playerParty.get(first);
+        Party b = playerParty.get(second);
+        return a != null && a == b;
+    }
 
     /** Returns all members of the given player's party, or just the player if solo. */
     public List<UUID> getPartyMembers(UUID uuid) {
@@ -31,7 +47,7 @@ public class PartyManager {
         return p == null ? List.of(uuid) : new ArrayList<>(p.getMembers());
     }
 
-    // ── Invite flow ───────────────────────────────────────────────────────────
+    // Invite flow
 
     public enum InviteResult { OK, ALREADY_IN_PARTY, TARGET_IN_PARTY, PARTY_FULL, SELF }
 
@@ -40,7 +56,7 @@ public class PartyManager {
         if (isInParty(target.getUniqueId()))              return InviteResult.TARGET_IN_PARTY;
         Party p = playerParty.get(inviter.getUniqueId());
         if (p != null && !p.isLeader(inviter.getUniqueId()))
-            return InviteResult.ALREADY_IN_PARTY;          // only leader invites
+            return InviteResult.ALREADY_IN_PARTY; // only leader invites
         if (p != null && p.isFull())                      return InviteResult.PARTY_FULL;
 
         pendingInvites.put(target.getUniqueId(), inviter.getUniqueId());
@@ -62,45 +78,50 @@ public class PartyManager {
         if (party == null) {
             Player inviter = Bukkit.getPlayer(inviterUuid);
             if (inviter == null || !inviter.isOnline()) return AcceptResult.INVITER_UNAVAILABLE;
-            // Inviter has no party yet — create one
             party = new Party(inviterUuid);
             playerParty.put(inviterUuid, party);
+            syncPartyTeam(party);
         }
+
         if (isInParty(acceptor.getUniqueId())) return AcceptResult.ALREADY_IN_PARTY;
         if (party.isFull()) return AcceptResult.PARTY_FULL;
 
         party.addMember(acceptor.getUniqueId());
         playerParty.put(acceptor.getUniqueId(), party);
+        syncPartyTeam(party);
         return AcceptResult.OK;
     }
 
-    public void denyInvite(UUID uuid) { pendingInvites.remove(uuid); }
+    public void denyInvite(UUID uuid) {
+        pendingInvites.remove(uuid);
+    }
 
-    // ── Leave / disband ───────────────────────────────────────────────────────
+    // Leave / disband
 
     /**
      * Remove a player from their party. If they were the leader, promote next member.
      * If party drops to 1, disband it.
+     *
      * @return the party that was modified (for broadcast), or null if not in party
      */
     public Party leave(UUID uuid) {
-        Party party = playerParty.remove(uuid);
+        Party party = playerParty.get(uuid);
         if (party == null) return null;
 
+        playerParty.remove(uuid);
         boolean wasLeader = party.isLeader(uuid);
         party.removeMember(uuid);
 
         if (party.size() <= 1) {
-            // Disband — remove last member too
-            party.getMembers().forEach(playerParty::remove);
-            party.getMembers().forEach(u -> {}); // empty after removals
-            playerParty.remove(uuid); // already removed above
-            // Remove remaining
             new HashSet<>(party.getMembers()).forEach(playerParty::remove);
+            deletePartyTeam(party);
             return party;
         }
 
-        if (wasLeader) party.promoteNextLeader();
+        if (wasLeader) {
+            party.promoteNextLeader();
+        }
+        syncPartyTeam(party);
         return party;
     }
 
@@ -109,6 +130,7 @@ public class PartyManager {
         Party party = playerParty.get(leaderUuid);
         if (party == null || !party.isLeader(leaderUuid)) return null;
         new HashSet<>(party.getMembers()).forEach(playerParty::remove);
+        deletePartyTeam(party);
         return party;
     }
 
@@ -116,19 +138,34 @@ public class PartyManager {
         Party party = playerParty.get(leaderUuid);
         if (party == null || !party.isLeader(leaderUuid)) return false;
         if (!party.hasMember(targetUuid)) return false;
+
         party.removeMember(targetUuid);
         playerParty.remove(targetUuid);
+
+        if (party.size() <= 1) {
+            new HashSet<>(party.getMembers()).forEach(playerParty::remove);
+            deletePartyTeam(party);
+        } else {
+            syncPartyTeam(party);
+        }
         return true;
     }
 
-    // ── Cleanup on disconnect ─────────────────────────────────────────────────
+    // Lifecycle hooks
 
     public Party onPlayerQuit(UUID uuid) {
         pendingInvites.remove(uuid);
         return leave(uuid);
     }
 
-    // ── Broadcast helpers ─────────────────────────────────────────────────────
+    public void onPlayerJoin(UUID uuid) {
+        Party party = playerParty.get(uuid);
+        if (party != null) {
+            syncPartyTeam(party);
+        }
+    }
+
+    // Broadcast helpers
 
     public void broadcast(Party party, String message) {
         for (UUID uuid : party.getMembers()) {
@@ -143,5 +180,55 @@ public class PartyManager {
             Player online = Bukkit.getPlayer(uuid);
             if (online != null) online.sendMessage(message);
         }
+    }
+
+    private void syncPartyTeam(Party party) {
+        Scoreboard board = getMainScoreboard();
+        if (board == null || party == null) return;
+
+        String teamId = teamName(party);
+        Team team = board.getTeam(teamId);
+        if (team == null) {
+            team = board.registerNewTeam(teamId);
+            team.setAllowFriendlyFire(false);
+            team.setCanSeeFriendlyInvisibles(true);
+        }
+
+        Set<String> onlineNames = party.getMembers().stream()
+            .map(Bukkit::getPlayer)
+            .filter(Objects::nonNull)
+            .map(Player::getName)
+            .collect(Collectors.toSet());
+
+        for (String existing : new HashSet<>(team.getEntries())) {
+            if (!onlineNames.contains(existing)) {
+                team.removeEntry(existing);
+            }
+        }
+        for (String name : onlineNames) {
+            if (!team.hasEntry(name)) {
+                team.addEntry(name);
+            }
+        }
+    }
+
+    private void deletePartyTeam(Party party) {
+        Scoreboard board = getMainScoreboard();
+        if (board == null || party == null) return;
+        Team team = board.getTeam(teamName(party));
+        if (team != null) {
+            team.unregister();
+        }
+    }
+
+    private Scoreboard getMainScoreboard() {
+        var manager = Bukkit.getScoreboardManager();
+        return manager == null ? null : manager.getMainScoreboard();
+    }
+
+    private String teamName(Party party) {
+        String compact = party.getId().toString().replace("-", "");
+        String suffix = compact.length() > 12 ? compact.substring(0, 12) : compact;
+        return TEAM_PREFIX + suffix;
     }
 }

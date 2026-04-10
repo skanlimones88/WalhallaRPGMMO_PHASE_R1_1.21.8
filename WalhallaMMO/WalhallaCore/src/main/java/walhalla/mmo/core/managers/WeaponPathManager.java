@@ -36,28 +36,28 @@ public class WeaponPathManager {
     /** Shared PDC key written by WalhallaWeapons — allows cross-module weapon detection. */
     private static final NamespacedKey WEAPON_KEY_PDC = new NamespacedKey("walhalla", "weapon_key");
 
-    /** Custom staves are detected via PDC; vanilla STICK/BLAZE_ROD must not grant STAFF affinity. */
-    private static final Set<Material> STAFF_MATERIALS = EnumSet.noneOf(Material.class);
     private static final Set<Material> HAMMER_MATERIALS = EnumSet.of(
         // Hammers represented as maces/heavy items; using MACE if available
         Material.MACE
     );
 
     private final PlayerDataManager dataManager;
+    /** Instance-scoped to avoid cross-instance mutation issues on reload. */
+    private final Set<Material> staffMaterials;
 
     public WeaponPathManager(PlayerDataManager dataManager) {
-        this.dataManager = dataManager;
+        this(dataManager, false);
     }
 
     /**
      * Backward-compatible constructor used by branches that toggle vanilla stick/blaze-rod staff behavior.
      */
     public WeaponPathManager(PlayerDataManager dataManager, boolean allowVanillaStickAsStaff) {
-        this(dataManager);
-        STAFF_MATERIALS.clear();
+        this.dataManager = dataManager;
+        this.staffMaterials = EnumSet.noneOf(Material.class);
         if (allowVanillaStickAsStaff) {
-            STAFF_MATERIALS.add(Material.STICK);
-            STAFF_MATERIALS.add(Material.BLAZE_ROD);
+            staffMaterials.add(Material.STICK);
+            staffMaterials.add(Material.BLAZE_ROD);
         }
     }
 
@@ -80,7 +80,7 @@ public class WeaponPathManager {
         if (SWORD_MATERIALS.contains(mat)) return "SWORD";
         if (AXE_MATERIALS.contains(mat)) return "AXE";
         if (BOW_MATERIALS.contains(mat)) return "BOW";
-        if (STAFF_MATERIALS.contains(mat)) return "STAFF";
+        if (staffMaterials.contains(mat)) return "STAFF";
         if (HAMMER_MATERIALS.contains(mat)) return "HAMMER";
         return null;
     }

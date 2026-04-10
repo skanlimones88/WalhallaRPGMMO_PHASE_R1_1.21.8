@@ -2,6 +2,7 @@ package walhalla.mmo.core.integration.placeholders;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
@@ -10,9 +11,10 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import java.lang.reflect.Method;
 import java.util.Comparator;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
 /**
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
 
     private final JavaPlugin plugin;
+    private final ConcurrentMap<String, Method> methodCache = new ConcurrentHashMap<>();
 
     public WalhallaPlaceholderExpansion(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -101,13 +104,14 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
 
     private int reflectPartySize(Player player) {
         try {
-            Object partyPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaParty");
+            Plugin partyPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaParty");
             if (partyPlugin == null) return 1;
-            Method getPartyManager = partyPlugin.getClass().getMethod("getPartyManager");
+
+            Method getPartyManager = method(partyPlugin.getClass(), "getPartyManager");
             Object partyManager = getPartyManager.invoke(partyPlugin);
             if (partyManager == null) return 1;
 
-            Method getMembers = partyManager.getClass().getMethod("getPartyMembers", UUID.class);
+            Method getMembers = method(partyManager.getClass(), "getPartyMembers", UUID.class);
             Object members = getMembers.invoke(partyManager, player.getUniqueId());
             if (members instanceof java.util.Collection<?> col) {
                 return Math.max(1, col.size());
@@ -118,24 +122,24 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
 
     private String reflectZone(Player player, String field, String fallback) {
         try {
-            Object zonesPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaZones");
+            Plugin zonesPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaZones");
             if (zonesPlugin == null) return fallback;
 
-            Method getZoneManager = zonesPlugin.getClass().getMethod("getZoneManager");
+            Method getZoneManager = method(zonesPlugin.getClass(), "getZoneManager");
             Object zoneManager = getZoneManager.invoke(zonesPlugin);
             if (zoneManager == null) return fallback;
 
-            Method getPlayerZone = zoneManager.getClass().getMethod("getPlayerZone", Player.class);
+            Method getPlayerZone = method(zoneManager.getClass(), "getPlayerZone", Player.class);
             Object zone = getPlayerZone.invoke(zoneManager, player);
             if (zone == null) return fallback;
 
             if ("name".equals(field)) {
-                Method getName = zone.getClass().getMethod("getName");
+                Method getName = method(zone.getClass(), "getName");
                 Object name = getName.invoke(zone);
                 return name == null ? fallback : name.toString();
             }
 
-            Method getType = zone.getClass().getMethod("getType");
+            Method getType = method(zone.getClass(), "getType");
             Object type = getType.invoke(zone);
             return type == null ? fallback : type.toString();
         } catch (Exception ignored) {}
@@ -144,21 +148,21 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
 
     private String reflectDailyStatus(Player player) {
         try {
-            Object eventsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaEvents");
+            Plugin eventsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaEvents");
             if (eventsPlugin == null) return "unavailable";
 
-            Method getDailyManager = eventsPlugin.getClass().getMethod("getDailyManager");
+            Method getDailyManager = method(eventsPlugin.getClass(), "getDailyManager");
             Object dailyManager = getDailyManager.invoke(eventsPlugin);
             if (dailyManager == null) return "unavailable";
 
-            Method getOrCreate = dailyManager.getClass().getMethod("getOrCreate", UUID.class);
+            Method getOrCreate = method(dailyManager.getClass(), "getOrCreate", UUID.class);
             Object dailyRecord = getOrCreate.invoke(dailyManager, player.getUniqueId());
             if (dailyRecord == null) return "none";
 
-            Method progressM = dailyRecord.getClass().getMethod("progress");
-            Method targetM = dailyRecord.getClass().getMethod("target");
-            Method claimedM = dailyRecord.getClass().getMethod("claimed");
-            Method typeM = dailyRecord.getClass().getMethod("objectiveType");
+            Method progressM = method(dailyRecord.getClass(), "progress");
+            Method targetM = method(dailyRecord.getClass(), "target");
+            Method claimedM = method(dailyRecord.getClass(), "claimed");
+            Method typeM = method(dailyRecord.getClass(), "objectiveType");
 
             int progress = ((Number) progressM.invoke(dailyRecord)).intValue();
             int target = ((Number) targetM.invoke(dailyRecord)).intValue();
@@ -170,5 +174,31 @@ public class WalhallaPlaceholderExpansion extends PlaceholderExpansion {
         } catch (Exception ignored) {
             return "unavailable";
         }
+    }
+
+    private Method method(Class<?> owner, String name, Class<?>... args) throws NoSuchMethodException {
+        String key = owner.getName() + "#" + name + signature(args);
+        Method cached = methodCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        Method resolved = owner.getMethod(name, args);
+        Method previous = methodCache.putIfAbsent(key, resolved);
+        return previous != null ? previous : resolved;
+    }
+
+    private String signature(Class<?>[] args) {
+        if (args == null || args.length == 0) {
+            return "()";
+        }
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(args[i].getName());
+        }
+        sb.append(')');
+        return sb.toString();
     }
 }

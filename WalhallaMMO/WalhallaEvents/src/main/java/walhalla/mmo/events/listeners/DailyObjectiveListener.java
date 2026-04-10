@@ -4,17 +4,21 @@ import walhalla.mmo.events.daily.DailyObjectiveManager;
 import walhalla.mmo.events.daily.DailyObjectiveType;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
 
+import org.bukkit.NamespacedKey;
 import org.bukkit.Material;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.persistence.PersistentDataType;
 
 import java.util.EnumSet;
 import java.util.Set;
 
 public class DailyObjectiveListener implements Listener {
+
+    private static final NamespacedKey WORLD_BOSS_KEY = new NamespacedKey("walhalla", "world_boss");
 
     private static final Set<Material> RESOURCE_BLOCKS = EnumSet.of(
         // Ores
@@ -36,6 +40,9 @@ public class DailyObjectiveListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMobKill(WalhallaMobKillEvent event) {
+        if (event.getVictim().getPersistentDataContainer().has(WORLD_BOSS_KEY, PersistentDataType.BYTE)) {
+            return;
+        }
         dailyManager.progress(event.getKiller().getUniqueId(), DailyObjectiveType.KILL_MOBS, 1);
     }
 

@@ -54,6 +54,7 @@ public class ZoneEncounterDirector implements Listener {
     private int maxSpawnsPerTick;
     private int maxActiveGlobal;
     private long encounterLifetimeMs;
+    private double leashDistanceBlocks;
     private boolean announceSpawns;
     private boolean showSpawnEffects;
 
@@ -96,6 +97,7 @@ public class ZoneEncounterDirector implements Listener {
         maxSpawnsPerTick = Math.max(1, root.getInt("max-spawns-per-tick", 2));
         maxActiveGlobal = Math.max(1, root.getInt("max-active-global", 36));
         encounterLifetimeMs = Math.max(30_000L, root.getLong("encounter-lifetime-seconds", 300L) * 1000L);
+        leashDistanceBlocks = Math.max(16.0, root.getDouble("leash-distance", 96.0));
         announceSpawns = root.getBoolean("announce-spawns", true);
         showSpawnEffects = root.getBoolean("show-spawn-effects", true);
         excludedWorlds.clear();
@@ -222,8 +224,9 @@ public class ZoneEncounterDirector implements Listener {
             Entity entity = Bukkit.getEntity(entry.getKey());
             boolean expired = now >= encounter.expiresAtMs();
             boolean invalid = entity == null || !entity.isValid() || entity.isDead();
-            if (!expired && !invalid) return false;
-            if (removeExpiredOnly && !expired) return false;
+            boolean outOfBounds = !invalid && isOutOfBounds(encounter, entity);
+            if (!expired && !invalid && !outOfBounds) return false;
+            if (removeExpiredOnly && !expired && !outOfBounds) return false;
 
             if (entity != null && entity.isValid() && !entity.isDead()) {
                 removeEncounterMetadata(entity);
@@ -294,7 +297,13 @@ public class ZoneEncounterDirector implements Listener {
         markEliteIdentity(mob, zoneType, level);
 
         long expiresAt = System.currentTimeMillis() + encounterLifetimeMs;
-        activeEncounters.put(mob.getUniqueId(), new ActiveEncounter(mob.getUniqueId(), owner, zoneType, expiresAt));
+        activeEncounters.put(mob.getUniqueId(), new ActiveEncounter(
+            mob.getUniqueId(),
+            owner,
+            zoneType,
+            location.clone(),
+            expiresAt
+        ));
 
         if (showSpawnEffects) {
             location.getWorld().spawnParticle(Particle.LARGE_SMOKE, location.clone().add(0, 1.1, 0), 14, 0.35, 0.45, 0.35, 0.02);
@@ -331,7 +340,7 @@ public class ZoneEncounterDirector implements Listener {
             .append(Component.text("Lv." + level + " " + zoneType.name(), NamedTextColor.GRAY));
         mob.customName(title);
         mob.setCustomNameVisible(true);
-        mob.setRemoveWhenFarAway(false);
+        mob.setRemoveWhenFarAway(true);
 
         mob.setMetadata("elite_mob", new FixedMetadataValue(plugin, true));
         mob.setMetadata("EliteMobs", new FixedMetadataValue(plugin, true));
@@ -438,11 +447,25 @@ public class ZoneEncounterDirector implements Listener {
         }
     }
 
+    private boolean isOutOfBounds(ActiveEncounter encounter, Entity entity) {
+        if (encounter == null || entity == null || entity.getWorld() == null) return false;
+
+        ZoneType currentZone = zoneManager.getZone(entity.getLocation()).getType();
+        if (currentZone != encounter.zoneType()) {
+            return true;
+        }
+
+        Location origin = encounter.origin();
+        if (origin == null || origin.getWorld() == null) return false;
+        if (!origin.getWorld().equals(entity.getWorld())) return true;
+        return origin.distanceSquared(entity.getLocation()) > (leashDistanceBlocks * leashDistanceBlocks);
+    }
+
     private double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }
 
-    private record ActiveEncounter(UUID entityId, UUID owner, ZoneType zoneType, long expiresAtMs) {}
+    private record ActiveEncounter(UUID entityId, UUID owner, ZoneType zoneType, Location origin, long expiresAtMs) {}
 
     private record ZoneProfile(
         boolean enabled,

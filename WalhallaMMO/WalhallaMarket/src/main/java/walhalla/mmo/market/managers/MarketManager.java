@@ -138,58 +138,8 @@ public class MarketManager {
                     return;
                 }
 
-                // Item delivery is performed only after the listing is atomically claimed.
-
                 double effectiveSaleTax = resolveSellerSaleTaxPercent(listing.getSellerUuid());
                 long payout = Math.round(listing.getPriceWcoin() * (1.0 - effectiveSaleTax / 100.0));
-                if (false) {
-                    Player seller = buyer.getServer().getPlayer(listing.getSellerUuid());
-                boolean storePending = true;
-                if (seller != null) {
-                    PlayerProfile sellerProfile = WalhallaAPI.get().getPlayerData().get(seller);
-                    if (sellerProfile != null) {
-                        sellerProfile.depositWcoin(payout);
-                        seller.sendMessage("§a[Market] §fYour listing §e" + listing.getItemDescription()
-                            + " §fsold for §e" + payout + " WCOIN.");
-                        storePending = false;
-                    }
-                }
-
-                final boolean pendingPayout = storePending;
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    try {
-                        synchronized (dbLock) {
-                            if (pendingPayout) {
-                                db.insertPendingPayout(
-                                    listing.getSellerUuid(),
-                                    payout,
-                                    "Market sale #" + listing.getId() + ": " + listing.getItemDescription(),
-                                    System.currentTimeMillis()
-                                );
-                            }
-                            db.deleteListing(listingId);
-                        }
-                        plugin.getServer().getScheduler().runTask(plugin, () -> {
-                            int earned = (int) Math.min(Integer.MAX_VALUE, payout);
-                            IntegrationBus.fireQuestProgress(
-                                listing.getSellerUuid(),
-                                "EARN_WCOIN",
-                                "any",
-                                earned
-                            );
-                            IntegrationBus.fireDailyObjectiveIncrement(
-                                listing.getSellerUuid(),
-                                "SELL_MARKET",
-                                1
-                            );
-                            future.complete(BuyResult.SUCCESS);
-                        });
-                    } catch (SQLException e) {
-                        log.severe("[WalhallaMarket] buy finalize error: " + e.getMessage());
-                        future.complete(BuyResult.DB_ERROR);
-                    }
-                });
-                }
 
                 plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
                     boolean claimed;

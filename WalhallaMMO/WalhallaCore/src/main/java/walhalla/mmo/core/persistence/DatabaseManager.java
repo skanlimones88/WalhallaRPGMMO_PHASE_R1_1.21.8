@@ -22,6 +22,7 @@ import java.util.logging.Logger;
 public class DatabaseManager {
 
     private static final int DEFAULT_POOL_SIZE = 10;
+    private static final long FIRST_JOIN_BONUS_WCOIN = 100L;
 
     private final Logger log;
     private final File dbFile;
@@ -153,59 +154,75 @@ public class DatabaseManager {
         PlayerProfile profile = new PlayerProfile(uuid, name);
 
         try (Connection connection = getConnection()) {
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT wcoin, wcraft, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        profile.setWcoin(rs.getLong("wcoin"));
-                        profile.setWcraft(rs.getLong("wcraft"));
-                        profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
-                        profile.setPrestigeLevel(rs.getInt("prestige_level"));
-                    } else {
-                        insertPlayer(connection, uuid, name);
-                        profile.setFirstJoin(true);
-                    }
-                }
-            }
-
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT branch, xp FROM player_branches WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        try {
-                            Branch branch = Branch.valueOf(rs.getString("branch"));
-                            profile.loadBranch(branch, rs.getLong("xp"));
-                        } catch (IllegalArgumentException e) {
-                            log.warning("[WalhallaCore] Unknown branch in DB for " + uuid + ": " + rs.getString("branch"));
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT wcoin, wcraft, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            profile.setWcoin(rs.getLong("wcoin"));
+                            profile.setWcraft(rs.getLong("wcraft"));
+                            profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
+                            profile.setPrestigeLevel(rs.getInt("prestige_level"));
+                        } else {
+                            insertPlayer(connection, uuid, name, FIRST_JOIN_BONUS_WCOIN);
+                            profile.setWcoin(FIRST_JOIN_BONUS_WCOIN);
+                            profile.setFirstJoin(true);
                         }
                     }
                 }
-            }
 
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT weapon_key, points FROM weapon_affinity WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        profile.loadWeaponAffinity(rs.getString("weapon_key"), rs.getInt("points"));
+                try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT branch, xp FROM player_branches WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            try {
+                                Branch branch = Branch.valueOf(rs.getString("branch"));
+                                profile.loadBranch(branch, rs.getLong("xp"));
+                            } catch (IllegalArgumentException e) {
+                                log.warning("[WalhallaCore] Unknown branch in DB for " + uuid + ": " + rs.getString("branch"));
+                            }
+                        }
                     }
                 }
-            }
 
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT skill_id, xp FROM player_skill_xp WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                Map<String, Integer> skillXPMap = new HashMap<>();
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        skillXPMap.put(rs.getString("skill_id"), rs.getInt("xp"));
+                try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT weapon_key, points FROM weapon_affinity WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            profile.loadWeaponAffinity(rs.getString("weapon_key"), rs.getInt("points"));
+                        }
                     }
                 }
-                if (!skillXPMap.isEmpty()) {
-                    profile.loadSkillXP(skillXPMap);
+
+                try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT skill_id, xp FROM player_skill_xp WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    Map<String, Integer> skillXPMap = new HashMap<>();
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            skillXPMap.put(rs.getString("skill_id"), rs.getInt("xp"));
+                        }
+                    }
+                    if (!skillXPMap.isEmpty()) {
+                        profile.loadSkillXP(skillXPMap);
+                    }
                 }
+
+                connection.commit();
+            } catch (SQLException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
             }
         }
 
@@ -213,11 +230,28 @@ public class DatabaseManager {
         return profile;
     }
 
-    private void insertPlayer(Connection connection, UUID uuid, String name) throws SQLException {
+    private void insertPlayer(Connection connection, UUID uuid, String name, long initialWcoin) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, 0, 0, 0, 0)")) {
+            "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, onboarding_complete, prestige_level) VALUES (?, ?, ?, 0, 0, 0)")) {
             ps.setString(1, uuid.toString());
             ps.setString(2, name);
+            ps.setLong(3, Math.max(0L, initialWcoin));
+            ps.executeUpdate();
+        }
+        if (initialWcoin > 0L) {
+            insertWcoinLedger(connection, uuid, name, initialWcoin, "first_join_bonus", System.currentTimeMillis());
+        }
+    }
+
+    private void insertWcoinLedger(Connection connection, UUID uuid, String name, long amount, String reason, long timestamp)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+            "INSERT INTO wcoin_ledger (player_uuid, player_name, amount, reason, timestamp) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, name);
+            ps.setLong(3, amount);
+            ps.setString(4, reason);
+            ps.setLong(5, timestamp);
             ps.executeUpdate();
         }
     }

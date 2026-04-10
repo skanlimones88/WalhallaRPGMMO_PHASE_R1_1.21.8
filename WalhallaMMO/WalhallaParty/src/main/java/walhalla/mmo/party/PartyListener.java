@@ -7,6 +7,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 public class PartyListener implements Listener {
@@ -15,6 +16,11 @@ public class PartyListener implements Listener {
 
     public PartyListener(PartyManager partyManager) {
         this.partyManager = partyManager;
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        partyManager.onPlayerJoin(event.getPlayer().getUniqueId());
     }
 
     @EventHandler

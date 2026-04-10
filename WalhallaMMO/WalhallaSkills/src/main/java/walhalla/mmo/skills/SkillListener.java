@@ -2,7 +2,10 @@ package walhalla.mmo.skills;
 
 import walhalla.mmo.skills.model.SkillSlot;
 
+import org.bukkit.entity.Arrow;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -11,6 +14,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 
 /**
@@ -87,5 +91,35 @@ public class SkillListener implements Listener {
         if (weaponKey == null) return;
         event.setCancelled(true);
         engine.trigger(p, SkillSlot.SLOT_3, weaponKey);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSkillArrowDamage(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof Arrow arrow)) return;
+        if (!arrow.hasMetadata("walhalla_skill_projectile")) return;
+        if (!(arrow.getShooter() instanceof Player shooter)) return;
+        if (!(event.getEntity() instanceof LivingEntity target)) return;
+        if (target == shooter) {
+            event.setCancelled(true);
+            return;
+        }
+
+        double baseDamage = event.getDamage();
+        if (arrow.hasMetadata("walhalla_skill_damage") && !arrow.getMetadata("walhalla_skill_damage").isEmpty()) {
+            baseDamage = arrow.getMetadata("walhalla_skill_damage").getFirst().asDouble();
+        }
+
+        event.setCancelled(true);
+        engine.dealDamage(shooter, target, baseDamage);
+        if (arrow.getPierceLevel() <= 0) {
+            arrow.remove();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        engine.interruptCast(player, null);
+        engine.getCooldowns().clearAll(player.getUniqueId());
     }
 }

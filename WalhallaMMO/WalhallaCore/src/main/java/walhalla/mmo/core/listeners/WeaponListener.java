@@ -13,8 +13,10 @@ import walhalla.mmo.core.managers.WeaponPathManager;
 
 public class WeaponListener implements Listener {
 
-    private final WeaponPathManager weaponPathManager;
     private static final int AFFINITY_PER_HIT = 1;
+    private static final int BAR_WIDTH = 20;
+
+    private final WeaponPathManager weaponPathManager;
 
     public WeaponListener(WeaponPathManager weaponPathManager) {
         this.weaponPathManager = weaponPathManager;
@@ -34,18 +36,16 @@ public class WeaponListener implements Listener {
         weaponPathManager.grantAffinity(player, weaponKey, AFFINITY_PER_HIT);
         int tierAfter = weaponPathManager.getAffinityTier(profile, weaponKey);
 
-        // Tier-up: visual (title/sound/firework) is handled by WeaponPathManager.fireTierUpEffect().
-        // Here we only add the skill-unlock chat hint and quest progress.
         if (tierAfter > tierBefore) {
             String skillUnlocked = switch (tierAfter) {
-                case 1 -> "¡Skill 2 desbloqueada! [F]";
-                case 2 -> "¡Skill 3 desbloqueada! [Snk+Click]";
-                case 3 -> "¡Ultimate desbloqueada! [Shft+F]";
-                case 4 -> "¡Tier máximo! Pasiva activa";
-                default -> "¡Tier " + tierAfter + "!";
+                case 1 -> "Skill 2 unlocked [F]";
+                case 2 -> "Skill 3 unlocked [Sneak+Click]";
+                case 3 -> "Ultimate unlocked [Shift+F]";
+                case 4 -> "Max tier reached";
+                default -> "Tier " + tierAfter + " reached";
             };
             player.sendMessage("§6[Walhalla] §e" + weaponKey
-                + " §7→ §6Tier " + tierAfter + " §7— " + skillUnlocked);
+                + " §7-> §6Tier " + tierAfter + " §7- " + skillUnlocked);
 
             IntegrationBus.fireQuestProgress(
                 player.getUniqueId(),
@@ -60,13 +60,16 @@ public class WeaponListener implements Listener {
         if (current % 25 == 0 && tierAfter < 5) {
             int nextAt = nextTierPoints(tierAfter);
             if (nextAt > 0) {
-                int width = 20;
-                int filled = (int) ((double) (current % (nextAt / (tierAfter + 1) + 1))
-                    / ((double) nextAt / (tierAfter + 1) + 1) * width);
+                int tierStart = pointsForTierStart(tierAfter);
+                int tierSpan = Math.max(1, nextAt - tierStart);
+                int progressInTier = Math.max(0, current - tierStart);
+                int filled = (int) Math.round((progressInTier / (double) tierSpan) * BAR_WIDTH);
+                filled = Math.max(0, Math.min(BAR_WIDTH, filled));
+
                 player.sendActionBar(Component.text(
-                    "§e" + weaponKey + " §8[§6" + "▪".repeat(Math.min(filled, width))
-                    + "§8" + "▫".repeat(Math.max(0, width - filled)) + "§8] §7"
-                    + current + "§8/§7" + nextAt));
+                    "§e" + weaponKey + " §8[§6" + "▪".repeat(filled)
+                        + "§8" + "▫".repeat(BAR_WIDTH - filled) + "§8] §7"
+                        + current + "§8/§7" + nextAt));
             }
         }
     }
@@ -79,6 +82,17 @@ public class WeaponListener implements Listener {
             case 3 -> 5000;
             case 4 -> 10000;
             default -> 0;
+        };
+    }
+
+    private int pointsForTierStart(int tier) {
+        return switch (tier) {
+            case 0 -> 0;
+            case 1 -> 200;
+            case 2 -> 750;
+            case 3 -> 2000;
+            case 4 -> 5000;
+            default -> 10000;
         };
     }
 }

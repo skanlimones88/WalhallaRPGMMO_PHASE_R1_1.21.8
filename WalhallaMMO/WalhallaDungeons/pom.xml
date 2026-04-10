@@ -42,6 +42,12 @@
       <scope>compile</scope>
     </dependency>
     <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+      <version>5.1.0</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
       <groupId>com.sk89q.worldedit</groupId>
       <artifactId>worldedit-bukkit</artifactId>
       <version>7.4.0</version>
@@ -71,6 +77,10 @@
                 <relocation>
                   <pattern>org.sqlite</pattern>
                   <shadedPattern>walhalla.mmo.dungeons.libs.sqlite</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>com.zaxxer.hikari</pattern>
+                  <shadedPattern>walhalla.mmo.dungeons.libs.hikari</shadedPattern>
                 </relocation>
               </relocations>
               <createDependencyReducedPom>false</createDependencyReducedPom>

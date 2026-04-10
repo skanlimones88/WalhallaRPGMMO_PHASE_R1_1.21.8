@@ -111,7 +111,11 @@ public class WalhallaHud implements Listener {
 
     private void updateHealth(Player p, PlayerBars b) {
         double hp    = p.getHealth();
-        double maxHp = p.getAttribute(Attribute.MAX_HEALTH).getValue();
+        var maxHealth = p.getAttribute(Attribute.MAX_HEALTH);
+        double maxHp = maxHealth != null ? maxHealth.getValue() : Math.max(20.0, hp);
+        if (maxHp <= 0.0) {
+            maxHp = 20.0;
+        }
         double pct   = clamp(hp / maxHp);
 
         // Color shifts: green > yellow > red as health drops

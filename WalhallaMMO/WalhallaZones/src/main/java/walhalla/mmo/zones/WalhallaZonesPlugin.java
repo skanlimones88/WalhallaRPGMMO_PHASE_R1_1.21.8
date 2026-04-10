@@ -42,7 +42,7 @@ public class WalhallaZonesPlugin extends JavaPlugin {
         encounterDirector.start();
 
         pvpManager = new PvPManager(zoneManager);
-        AntiZergManager antiZerg = new AntiZergManager();
+        AntiZergManager antiZerg = new AntiZergManager(this);
         DeathPenaltyManager penaltyManager = new DeathPenaltyManager(zoneManager, getLogger());
 
         // Listeners

@@ -182,6 +182,13 @@ public class DungeonPortalManager {
         ));
     }
 
+    public void clearPlayerState(UUID playerId) {
+        if (playerId == null) {
+            return;
+        }
+        activationCooldown.remove(playerId);
+    }
+
     private void clearState() {
         clearContestedPortals();
         clearSessionExitPortals();

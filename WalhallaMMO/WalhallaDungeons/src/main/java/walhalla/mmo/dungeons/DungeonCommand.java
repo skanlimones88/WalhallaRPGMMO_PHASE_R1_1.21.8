@@ -14,18 +14,47 @@ import walhalla.mmo.dungeons.model.DungeonType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * /dungeon list|info|start|status|exit|worldcheck|tokens|complete|key|portal
+ * /dungeon list|info|start|accept|deny|status|exit|worldcheck|tokens|complete|key|portal
  */
 public class DungeonCommand implements CommandExecutor, TabCompleter {
 
     private final DungeonManager dungeonManager;
     private final TokenManager tokenManager;
     private final DungeonPortalManager portalManager;
+    private final Map<UUID, PendingPartyStart> pendingPartyStartsByLeader = new ConcurrentHashMap<>();
+    private final Map<UUID, UUID> pendingPartyStartInviteToLeader = new ConcurrentHashMap<>();
+
+    private static final long PARTY_START_CONSENT_MS = 30_000L;
+
+    private static final class PendingPartyStart {
+        private final UUID leaderId;
+        private final String dungeonId;
+        private final Set<UUID> invitedMembers;
+        private final Set<UUID> acceptedMembers = new HashSet<>();
+        private final boolean adminBypass;
+        private final long expiresAtMs;
+
+        private PendingPartyStart(UUID leaderId, String dungeonId, Set<UUID> invitedMembers, boolean adminBypass, long expiresAtMs) {
+            this.leaderId = leaderId;
+            this.dungeonId = dungeonId;
+            this.invitedMembers = invitedMembers;
+            this.adminBypass = adminBypass;
+            this.expiresAtMs = expiresAtMs;
+        }
+
+        private boolean isExpired() {
+            return System.currentTimeMillis() > expiresAtMs;
+        }
+    }
 
     public DungeonCommand(
         DungeonManager dungeonManager,
@@ -57,10 +86,14 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        cleanupExpiredPendingStarts();
+
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "list" -> cmdList(player);
             case "info" -> cmdInfo(player, args);
             case "start" -> cmdStart(player, args);
+            case "accept" -> cmdAcceptStart(player);
+            case "deny" -> cmdDenyStart(player);
             case "status", "instancestatus" -> cmdStatus(player);
             case "exit" -> cmdExit(player);
             case "worldcheck" -> cmdWorldCheck(player);
@@ -122,29 +155,183 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A77Admin bypass active: starting without a key.");
         }
 
+        if (!adminBypass && party.size() > 1) {
+            queuePartyStartConsent(player, dungeonId, party, false);
+            return;
+        }
+
         DungeonManager.StartResult result = dungeonManager.startSession(player, dungeonId, party, adminBypass);
+        notifyStartResult(player, dungeonId, party, result);
+    }
+
+    private void queuePartyStartConsent(Player leader, String dungeonId, List<Player> party, boolean adminBypass) {
+        UUID leaderId = leader.getUniqueId();
+        clearPendingPartyStart(leaderId, false);
+
+        Set<UUID> invited = new HashSet<>();
+        for (Player member : party) {
+            if (member != null && member.isOnline()) {
+                invited.add(member.getUniqueId());
+            }
+        }
+        if (!invited.contains(leaderId)) {
+            invited.add(leaderId);
+        }
+
+        PendingPartyStart pending = new PendingPartyStart(
+            leaderId,
+            dungeonId,
+            invited,
+            adminBypass,
+            System.currentTimeMillis() + PARTY_START_CONSENT_MS
+        );
+        pending.acceptedMembers.add(leaderId);
+        pendingPartyStartsByLeader.put(leaderId, pending);
+
+        for (UUID memberId : invited) {
+            if (!memberId.equals(leaderId)) {
+                pendingPartyStartInviteToLeader.put(memberId, leaderId);
+            }
+        }
+
+        leader.sendMessage("\u00A7eParty consent requested for dungeon \u00A7f" + dungeonId + "\u00A7e.");
+        leader.sendMessage("\u00A77Waiting \u00A7f30s\u00A77 for all party members to type \u00A7a/dungeon accept\u00A77.");
+
+        for (UUID memberId : invited) {
+            if (memberId.equals(leaderId)) continue;
+            Player member = Bukkit.getPlayer(memberId);
+            if (member == null) continue;
+            member.sendMessage("\u00A7e" + leader.getName() + "\u00A77 wants to start dungeon \u00A7f" + dungeonId + "\u00A77.");
+            member.sendMessage("\u00A7a/dungeon accept \u00A77to join, or \u00A7c/dungeon deny \u00A77to cancel.");
+        }
+    }
+
+    private void cmdAcceptStart(Player player) {
+        UUID playerId = player.getUniqueId();
+        UUID leaderId = pendingPartyStartInviteToLeader.remove(playerId);
+        if (leaderId == null) {
+            player.sendMessage("\u00A77You have no pending dungeon invite.");
+            return;
+        }
+
+        PendingPartyStart pending = pendingPartyStartsByLeader.get(leaderId);
+        if (pending == null || pending.isExpired()) {
+            clearPendingPartyStart(leaderId, false);
+            player.sendMessage("\u00A7cDungeon invite expired.");
+            return;
+        }
+        if (!pending.invitedMembers.contains(playerId)) {
+            player.sendMessage("\u00A7cThis invite is no longer valid.");
+            return;
+        }
+
+        pending.acceptedMembers.add(playerId);
+        player.sendMessage("\u00A7aYou accepted the dungeon invite.");
+        Player leader = Bukkit.getPlayer(leaderId);
+        if (leader != null) {
+            leader.sendMessage("\u00A7a" + player.getName() + " accepted \u00A77("
+                + pending.acceptedMembers.size() + "/" + pending.invitedMembers.size() + ").");
+        }
+
+        if (!pending.acceptedMembers.containsAll(pending.invitedMembers)) {
+            return;
+        }
+
+        if (leader == null || !leader.isOnline()) {
+            clearPendingPartyStart(leaderId, true);
+            player.sendMessage("\u00A7cLeader went offline. Invite canceled.");
+            return;
+        }
+
+        List<Player> launchParty = pending.invitedMembers.stream()
+            .map(Bukkit::getPlayer)
+            .filter(p -> p != null && p.isOnline())
+            .toList();
+
+        if (launchParty.size() != pending.invitedMembers.size()) {
+            clearPendingPartyStart(leaderId, true);
+            leader.sendMessage("\u00A7cSome party members are offline. Start canceled.");
+            return;
+        }
+
+        DungeonManager.StartResult result = dungeonManager.startSession(
+            leader,
+            pending.dungeonId,
+            launchParty,
+            pending.adminBypass
+        );
+        clearPendingPartyStart(leaderId, true);
+        notifyStartResult(leader, pending.dungeonId, launchParty, result);
+    }
+
+    private void cmdDenyStart(Player player) {
+        UUID leaderId = pendingPartyStartInviteToLeader.remove(player.getUniqueId());
+        if (leaderId == null) {
+            player.sendMessage("\u00A77You have no pending dungeon invite.");
+            return;
+        }
+        PendingPartyStart pending = pendingPartyStartsByLeader.get(leaderId);
+        if (pending == null) {
+            player.sendMessage("\u00A77Dungeon invite is already closed.");
+            return;
+        }
+
+        Player leader = Bukkit.getPlayer(leaderId);
+        if (leader != null) {
+            leader.sendMessage("\u00A7c" + player.getName() + " denied the dungeon invite.");
+        }
+        clearPendingPartyStart(leaderId, true);
+        player.sendMessage("\u00A7eDungeon invite declined.");
+    }
+
+    private void notifyStartResult(Player initiator, String dungeonId, List<Player> party, DungeonManager.StartResult result) {
         switch (result) {
             case OK -> {
-                String names = party.stream().map(Player::getName).reduce((a, b) -> a + ", " + b).orElse(player.getName());
+                String names = party.stream().map(Player::getName).reduce((a, b) -> a + ", " + b).orElse(initiator.getName());
                 for (Player member : party) {
                     member.sendMessage("\u00A7aDungeon started: \u00A7e" + dungeonId + " \u00A77- party: " + names);
                     member.sendMessage("\u00A77Objective: defeat all dungeon mobs to clear and get rewards.");
                 }
             }
-            case DUNGEON_NOT_FOUND -> player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
-            case WORLD_NOT_FOUND -> player.sendMessage("\u00A7cDungeon world is not loaded. Ask an admin to run /dungeon worldcheck.");
-            case ALREADY_IN_DUNGEON -> player.sendMessage("\u00A7cYou are already in a dungeon session.");
+            case DUNGEON_NOT_FOUND -> initiator.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            case WORLD_NOT_FOUND -> initiator.sendMessage("\u00A7cDungeon world is not loaded. Ask an admin to run /dungeon worldcheck.");
+            case ALREADY_IN_DUNGEON -> initiator.sendMessage("\u00A7cYou are already in a dungeon session.");
             case NOT_ENOUGH_PLAYERS -> {
                 DungeonDefinition definition = dungeonManager.getDefinition(dungeonId);
                 int minPlayers = definition != null ? definition.getType().minPlayers : 1;
-                player.sendMessage("\u00A7cNeed at least " + minPlayers + " players for this dungeon.");
+                initiator.sendMessage("\u00A7cNeed at least " + minPlayers + " players for this dungeon.");
             }
             case TOO_MANY_PLAYERS -> {
                 DungeonDefinition definition = dungeonManager.getDefinition(dungeonId);
                 int maxPlayers = definition != null ? definition.getType().maxPlayers : 1;
-                player.sendMessage("\u00A7cYour party is too large for this dungeon (max " + maxPlayers + ").");
+                initiator.sendMessage("\u00A7cYour party is too large for this dungeon (max " + maxPlayers + ").");
             }
-            case NO_KEY -> player.sendMessage("\u00A7cYou do not have a key for dungeon \u00A7e" + dungeonId + "\u00A7c.");
+            case NO_KEY -> initiator.sendMessage("\u00A7cYou do not have a key for dungeon \u00A7e" + dungeonId + "\u00A7c.");
+        }
+    }
+
+    private void cleanupExpiredPendingStarts() {
+        for (Map.Entry<UUID, PendingPartyStart> entry : pendingPartyStartsByLeader.entrySet()) {
+            PendingPartyStart pending = entry.getValue();
+            if (pending != null && pending.isExpired()) {
+                clearPendingPartyStart(entry.getKey(), true);
+            }
+        }
+    }
+
+    private void clearPendingPartyStart(UUID leaderId, boolean notifyMembers) {
+        PendingPartyStart removed = pendingPartyStartsByLeader.remove(leaderId);
+        if (removed == null) return;
+
+        pendingPartyStartInviteToLeader.entrySet().removeIf(e -> e.getValue().equals(leaderId));
+
+        if (notifyMembers) {
+            for (UUID memberId : removed.invitedMembers) {
+                Player member = Bukkit.getPlayer(memberId);
+                if (member != null && !memberId.equals(leaderId)) {
+                    member.sendMessage("\u00A77Dungeon invite canceled.");
+                }
+            }
         }
     }
 
@@ -288,6 +475,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         player.sendMessage("\u00A7e/dungeon list              \u00A77- list all dungeons");
         player.sendMessage("\u00A7e/dungeon info <id>         \u00A77- dungeon details");
         player.sendMessage("\u00A7e/dungeon start <id>        \u00A77- start with your current party (need key)");
+        player.sendMessage("\u00A7e/dungeon accept            \u00A77- accept a pending party dungeon invite");
+        player.sendMessage("\u00A7e/dungeon deny              \u00A77- deny a pending party dungeon invite");
         player.sendMessage("\u00A7e/dungeon status            \u00A77- show your active dungeon state");
         player.sendMessage("\u00A7e/dungeon exit              \u00A77- leave current dungeon run");
         player.sendMessage("\u00A7e/dungeon tokens [player]   \u00A77- check dungeon tokens");
@@ -350,7 +539,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "info", "start", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal");
+            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());

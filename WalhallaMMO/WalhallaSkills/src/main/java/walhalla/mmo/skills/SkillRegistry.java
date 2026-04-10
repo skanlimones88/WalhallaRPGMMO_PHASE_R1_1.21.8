@@ -8,7 +8,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
-import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Fireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -284,10 +283,15 @@ public class SkillRegistry {
             (p, eng) -> {
                 int lvl = eng.getSkillLevel(p, "bow_flecha_rapida");
                 double dmg = 8.0 + 0.8 * (lvl - 1);
-                Arrow arrow = p.getWorld().spawnArrow(p.getEyeLocation(),
-                    p.getLocation().getDirection(), 3.5f, 2f);
-                arrow.setShooter(p);
-                arrow.setDamage(dmg);
+                eng.launchSkillArrow(
+                    p,
+                    p.getLocation().getDirection(),
+                    3.5f,
+                    2f,
+                    dmg,
+                    0,
+                    "bow_flecha_rapida"
+                );
                 p.getWorld().playSound(p.getLocation(), Sound.ENTITY_ARROW_SHOOT, 1f, 1.4f);
             }));
 
@@ -317,9 +321,15 @@ public class SkillRegistry {
                     eng.getPlugin().getServer().getScheduler().runTaskLater(eng.getPlugin(), () -> {
                         Vector dir = p.getLocation().getDirection().clone();
                         dir.add(new Vector(fi * 0.1, 0.15, 0)).normalize();
-                        Arrow a = p.getWorld().spawnArrow(p.getEyeLocation(), dir, 2.5f, 5f);
-                        a.setShooter(p);
-                        a.setDamage(finalDmg);
+                        eng.launchSkillArrow(
+                            p,
+                            dir,
+                            2.5f,
+                            5f,
+                            finalDmg,
+                            0,
+                            "bow_lluvia"
+                        );
                     }, (long)(fi + 2) * 2);
                 }
                 p.getWorld().playSound(p.getLocation(), Sound.ENTITY_ARROW_SHOOT, 1f, 0.9f);
@@ -331,11 +341,15 @@ public class SkillRegistry {
             (p, eng) -> {
                 int lvl = eng.getSkillLevel(p, "bow_disparo_critico");
                 double dmg = 20.0 + 2.0 * (lvl - 1);
-                Arrow a = p.getWorld().spawnArrow(p.getEyeLocation(),
-                    p.getLocation().getDirection(), 5f, 0f);
-                a.setShooter(p);
-                a.setDamage(dmg);
-                a.setPierceLevel(3);
+                eng.launchSkillArrow(
+                    p,
+                    p.getLocation().getDirection(),
+                    5f,
+                    0f,
+                    dmg,
+                    3,
+                    "bow_disparo_critico"
+                );
                 p.getWorld().playSound(p.getLocation(), Sound.ENTITY_ARROW_SHOOT, 1f, 1.8f);
                 p.sendActionBar(Component.text("§e⚡ Disparo Crítico §7— ¡Impacto perfecto!"));
             }));
@@ -416,16 +430,16 @@ public class SkillRegistry {
             SkillSlot.SLOT_2, 400, "FUEGO",
             (p, eng) -> {
                 Location base = p.getLocation();
+                eng.getEntitiesInRadius(p, 4).forEach(t -> {
+                    t.setFireTicks(80);
+                    eng.applyStatus(t, "BURNING", 2);
+                });
                 for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
-                    Location l = base.clone().add(dx, 0, dz);
-                    if (l.getBlock().isPassable()) l.getBlock().setType(Material.FIRE);
+                    Location l = base.clone().add(dx, 0.1, dz);
+                    p.getWorld().spawnParticle(Particle.FLAME, l, 2, 0.1, 0.1, 0.1, 0.01);
+                    p.getWorld().spawnParticle(Particle.SMOKE, l, 1, 0.1, 0.05, 0.1, 0.005);
                 }
-                eng.getPlugin().getServer().getScheduler().runTaskLater(eng.getPlugin(), () -> {
-                    for (int dx=-3;dx<=3;dx++) for(int dz=-3;dz<=3;dz++) {
-                        Location l = base.clone().add(dx,0,dz);
-                        if(l.getBlock().getType()==Material.FIRE) l.getBlock().setType(Material.AIR);
-                    }
-                }, 60L);
+                p.getWorld().playSound(base, Sound.BLOCK_FIRE_AMBIENT, 0.9f, 1.0f);
             }));
 
         register("STAFF", new SkillDefinition("staff_inferno", "Infierno",

@@ -84,8 +84,6 @@ public class PlayerDataManager {
                     });
                 }
                 if (profile.isFirstJoin()) {
-                    profile.depositWcoin(100);
-                    profile.markDirty();
                     plugin.getServer().getScheduler().runTask(plugin, () -> {
                         Player p = plugin.getServer().getPlayer(uuid);
                         if (p == null || !p.isOnline()) return;

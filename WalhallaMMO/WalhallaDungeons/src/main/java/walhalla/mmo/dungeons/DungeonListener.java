@@ -38,6 +38,7 @@ public class DungeonListener implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         dungeonManager.removePlayerFromSession(event.getPlayer().getUniqueId());
+        portalManager.clearPlayerState(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
