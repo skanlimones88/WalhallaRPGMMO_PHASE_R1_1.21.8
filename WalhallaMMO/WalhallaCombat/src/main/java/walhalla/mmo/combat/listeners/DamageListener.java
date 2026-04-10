@@ -18,7 +18,9 @@ import walhalla.mmo.core.api.player.Branch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.combat.ComboTracker;
+import walhalla.mmo.combat.CombatDebugManager;
 import walhalla.mmo.combat.DamageListenerConfig;
+import walhalla.mmo.combat.damage.DamageBreakdown;
 import walhalla.mmo.combat.tracking.MobContributionTracker;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
@@ -68,6 +70,7 @@ public class DamageListener implements Listener {
     private final HitstopManager        hitstop;
     private final CombatService         combatService;
     private final MobContributionTracker contributionTracker;
+    private final CombatDebugManager    debugManager;
     private final long baseMobKillXpReward;
     private final long baseMobKillWcoinReward;
     private final boolean tankTauntEnabled;
@@ -84,7 +87,7 @@ public class DamageListener implements Listener {
                           ComboTracker comboTracker, FloatingDamageNumber floatingNumbers,
                           HitstopManager hitstop, CombatService combatService,
                           MobContributionTracker contributionTracker,
-                          DamageListenerConfig config) {
+                          DamageListenerConfig config, CombatDebugManager debugManager) {
         this.calculator          = calculator;
         this.weaponProfile       = weaponProfile;
         this.statusManager       = statusManager;
@@ -93,6 +96,7 @@ public class DamageListener implements Listener {
         this.hitstop             = hitstop;
         this.combatService       = combatService;
         this.contributionTracker = contributionTracker;
+        this.debugManager        = debugManager;
         this.baseMobKillXpReward    = Math.max(1L, config.baseMobKillXpReward());
         this.baseMobKillWcoinReward = Math.max(0L, config.baseMobKillWcoinReward());
         this.tankTauntEnabled       = config.tankTauntEnabled();
@@ -153,12 +157,21 @@ public class DamageListener implements Listener {
         int combo = comboTracker.recordHit(attacker.getUniqueId());
 
         // ── Damage calculation ────────────────────────────────────────────────
-        double finalDamage = calculator.calculate(
-            attacker, victim, event.getDamage(),
-            damageType, weaponKey != null ? weaponKey : "SWORD",
-            elements, combined
-        );
-        if (isCrit) finalDamage *= CRIT_MULTIPLIER;
+        String effectiveWeaponKey = weaponKey != null ? weaponKey : "SWORD";
+        double finalDamage;
+        if (debugManager.isDebug(attacker.getUniqueId())) {
+            DamageBreakdown breakdown = calculator.calculateWithBreakdown(
+                attacker, victim, event.getDamage(), damageType, effectiveWeaponKey, elements, combined);
+            finalDamage = breakdown.finalDamage();
+            if (isCrit) finalDamage *= CRIT_MULTIPLIER;
+            for (String line : breakdown.toDebugLines(attacker.getName(), victim.getName(), isCrit)) {
+                attacker.sendMessage(line);
+            }
+        } else {
+            finalDamage = calculator.calculate(
+                attacker, victim, event.getDamage(), damageType, effectiveWeaponKey, elements, combined);
+            if (isCrit) finalDamage *= CRIT_MULTIPLIER;
+        }
 
         // ── Fire WalhallaDamageEvent ──────────────────────────────────────────
         WalhallaDamageEvent walhallaEvent = new WalhallaDamageEvent(

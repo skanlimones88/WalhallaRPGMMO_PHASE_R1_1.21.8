@@ -116,6 +116,98 @@ public class DamageCalculator {
     }
 
     /**
+     * Calculates damage and returns a full step-by-step breakdown for debug/balance purposes.
+     * Only call this when the attacker has debug mode active — it is slightly more expensive
+     * than {@link #calculate} due to GearScoreCalculator calls for IP fields.
+     */
+    public DamageBreakdown calculateWithBreakdown(Player attacker, Entity victim, double baseDamage,
+                                                   DamageType damageType, String weaponKey,
+                                                   Set<Element> elements, StatusEffect combined) {
+        PlayerProfile attackerProfile = WalhallaAPI.get().getPlayerData().get(attacker);
+        CombatStats   attackerStats   = attackerProfile != null
+            ? WalhallaAPI.get().getCombatStats().compute(attackerProfile)
+            : CombatStats.ZERO;
+
+        double damage = baseDamage;
+        final double base = damage;
+
+        // 1. Affinity tier bonus
+        if (attackerProfile != null && weaponKey != null) {
+            int tier = weaponPathManager.getAffinityTier(attackerProfile, weaponKey);
+            damage *= (1.0 + affinityBonusByTier[Math.min(tier, affinityBonusByTier.length - 1)]);
+        }
+        final double afterAffinity = damage;
+
+        // 2. Stat bonus
+        boolean isMagicHit = damageType == DamageType.MAGIC || !elements.isEmpty();
+        damage *= (1.0 + (isMagicHit ? attackerStats.magicBonus() : attackerStats.physicalBonus()));
+        final double afterStat = damage;
+
+        // 2.5 Role baseline + subrama + mage magic
+        Branch role = roleForWeapon(weaponKey);
+        damage *= outgoingMultiplier(role);
+        if (role == Branch.MAGO && isMagicHit) {
+            damage *= (1.0 + mageMagicDamageBonus);
+        }
+        if (subramaMultipliersEnabled && weaponKey != null) {
+            String subrama = resolveSubrama(attacker, weaponKey);
+            if (subrama != null) {
+                damage *= subramaMultipliers.getOrDefault(subrama.toUpperCase(Locale.ROOT), 1.0D);
+            }
+        }
+        final double afterSubrole = damage;
+
+        // 3. Element bonuses
+        if (!elements.isEmpty()) {
+            damage *= (1.0 + ELEMENT_DMG_BONUS * elements.size());
+        }
+        if (combined != null) {
+            damage *= (1.0 + COMBINED_DMG_BONUS);
+        }
+        final double afterElement = damage;
+
+        // 4. Status multipliers
+        damage *= statusManager.getOutgoingDamageMultiplier(attacker);
+        damage *= statusManager.getIncomingDamageMultiplier(victim);
+        final double afterStatus = damage;
+
+        // 5. Victim defense
+        if (victim instanceof Player defPlayer) {
+            PlayerProfile defProfile = WalhallaAPI.get().getPlayerData().get(defPlayer);
+            if (defProfile != null) {
+                CombatStats defStats = WalhallaAPI.get().getCombatStats().compute(defProfile);
+                damage *= defStats.defenseMultiplier();
+                if (defProfile.hasBranch(Branch.TANQUE)) {
+                    damage *= tankIncomingMultiplier;
+                }
+            }
+            if (attackerProfile != null) {
+                damage *= pvpGapProtection(attackerProfile, defProfile);
+            }
+            if (newbieProtectionEnabled) {
+                damage *= newbieProtectionMultiplier(defPlayer);
+            }
+        }
+        final double afterDefense = damage;
+
+        // 6. Combo
+        int combo = comboTracker.getCombo(attacker.getUniqueId());
+        damage *= comboTracker.getMultiplier(combo);
+        final double afterCombo = damage;
+
+        // IP fields (informational — scaling not yet wired in)
+        int attackerIp = walhalla.mmo.core.api.GearScoreCalculator.calculate(attacker);
+        int defenderIp = victim instanceof Player defP
+            ? walhalla.mmo.core.api.GearScoreCalculator.calculate(defP) : 0;
+
+        return new DamageBreakdown(
+            base, afterAffinity, afterStat, afterSubrole,
+            afterElement, afterStatus, afterDefense, afterCombo, afterCombo,
+            attackerIp, defenderIp, 1.0, false
+        );
+    }
+
+    /**
      * @param attacker   the attacking player
      * @param victim     the target entity
      * @param baseDamage vanilla event damage
