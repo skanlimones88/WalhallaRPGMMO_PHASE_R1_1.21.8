@@ -58,37 +58,77 @@ public class ProfessionXPManager {
     private static final long WCRAFT_PESCADOR = 4L;
     private static final long WCRAFT_HERRERO  = 5L;
 
-    // Branch XP per action
-    private static final long XP_PER_ACTION = 10L;
+    // Base XP per generic action (fish/repair/herbs).
+    private static final long XP_BASE_ACTION = 10L;
 
     public void onBlockBreak(Player player, Material broken) {
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
         if (profile == null || !profile.hasBranchesSelected()) return;
 
         if (LOGS.contains(broken) && profile.hasBranch(Branch.LENYADOR)) {
-            grantXPAndCurrency(player, profile, Branch.LENYADOR, WCRAFT_LENYADOR);
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.LENYADOR);
+            long xpGain = woodcuttingXpFor(broken, level);
+            long wcraftGain = WCRAFT_LENYADOR + (level / 20L);
+            grantXPAndCurrency(player, profile, Branch.LENYADOR, xpGain, wcraftGain);
         } else if (ORES.contains(broken) && profile.hasBranch(Branch.MINERO)) {
-            grantXPAndCurrency(player, profile, Branch.MINERO, WCRAFT_MINERO);
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.MINERO);
+            long xpGain = miningXpFor(broken, level);
+            long wcraftGain = WCRAFT_MINERO + (level / 15L) + (isHighTierOre(broken) ? 1L : 0L);
+            grantXPAndCurrency(player, profile, Branch.MINERO, xpGain, wcraftGain);
         } else if (HERBS.contains(broken) && profile.hasBranch(Branch.DON_HIERBAS)) {
-            grantXPAndCurrency(player, profile, Branch.DON_HIERBAS, WCRAFT_HIERBAS);
+            grantXPAndCurrency(player, profile, Branch.DON_HIERBAS, XP_BASE_ACTION, WCRAFT_HIERBAS);
         }
     }
 
     public void onFishCatch(Player player) {
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
         if (profile == null || !profile.hasBranch(Branch.PESCADOR)) return;
-        grantXPAndCurrency(player, profile, Branch.PESCADOR, WCRAFT_PESCADOR);
+        grantXPAndCurrency(player, profile, Branch.PESCADOR, XP_BASE_ACTION, WCRAFT_PESCADOR);
     }
 
     public void onRepairAction(Player player) {
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
         if (profile == null || !profile.hasBranch(Branch.HERRERO)) return;
-        grantXPAndCurrency(player, profile, Branch.HERRERO, WCRAFT_HERRERO);
+        grantXPAndCurrency(player, profile, Branch.HERRERO, XP_BASE_ACTION, WCRAFT_HERRERO);
+    }
+
+    private long woodcuttingXpFor(Material broken, int branchLevel) {
+        long baseXp = switch (broken) {
+            case DARK_OAK_LOG, MANGROVE_LOG, CHERRY_LOG, JUNGLE_LOG, ACACIA_LOG -> 12L;
+            case BAMBOO_BLOCK -> 11L;
+            default -> 10L;
+        };
+        return baseXp + (Math.max(0, branchLevel) / 8L);
+    }
+
+    private long miningXpFor(Material broken, int branchLevel) {
+        String name = broken.name();
+        long baseXp;
+        if (broken == Material.ANCIENT_DEBRIS) {
+            baseXp = 32L;
+        } else if (name.contains("DIAMOND") || name.contains("EMERALD")) {
+            baseXp = 22L;
+        } else if (name.contains("GOLD") || name.contains("IRON") || name.contains("COPPER")) {
+            baseXp = 16L;
+        } else if (name.contains("LAPIS") || name.contains("REDSTONE")) {
+            baseXp = 15L;
+        } else if (name.contains("QUARTZ")) {
+            baseXp = 12L;
+        } else {
+            baseXp = 10L;
+        }
+        return baseXp + (Math.max(0, branchLevel) / 6L);
+    }
+
+    private boolean isHighTierOre(Material broken) {
+        return broken == Material.ANCIENT_DEBRIS
+            || broken.name().contains("DIAMOND")
+            || broken.name().contains("EMERALD");
     }
 
     private void grantXPAndCurrency(Player player, PlayerProfile profile,
-                                     Branch branch, long wcraft) {
-        WalhallaAPI.get().getBranch().grantXP(player, branch, XP_PER_ACTION);
+                                     Branch branch, long xpGain, long wcraft) {
+        WalhallaAPI.get().getBranch().grantXP(player, branch, Math.max(1L, xpGain));
         profile.depositWcraft(wcraft);
     }
 }
