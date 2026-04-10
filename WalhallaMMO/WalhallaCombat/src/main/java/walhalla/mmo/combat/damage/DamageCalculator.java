@@ -19,6 +19,7 @@ import walhalla.mmo.core.managers.WeaponPathManager;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -39,8 +40,8 @@ import java.util.UUID;
  */
 public class DamageCalculator {
 
-    // Affinity tier damage bonuses (additive %)
-    private static final double[] AFFINITY_BONUS = {0.0, 0.05, 0.12, 0.22, 0.35, 0.50};
+    // Default affinity tier damage bonuses (additive %).
+    private static final double[] DEFAULT_AFFINITY_BONUS = {0.0, 0.05, 0.12, 0.22, 0.35, 0.50};
 
     // Element damage bonus (on top of affinity + stat bonus)
     private static final double ELEMENT_DMG_BONUS  = 0.15;
@@ -72,6 +73,7 @@ public class DamageCalculator {
     private final boolean newbieProtectionEnabled;
     private final long newbieProtectionHours;
     private final double newbieIncomingDamageMultiplier;
+    private final double[] affinityBonusByTier;
     private final boolean subramaMultipliersEnabled;
     private final Map<String, Double> subramaMultipliers;
 
@@ -104,6 +106,7 @@ public class DamageCalculator {
             0.05D,
             1.0D
         );
+        this.affinityBonusByTier = loadAffinityBonusByTier(config.getDoubleList("affinity.bonus-by-tier"));
         this.subramaMultipliersEnabled = config.getBoolean("subrama.enabled", true);
         this.subramaMultipliers = loadSubramaMultipliers(config.getConfigurationSection("subrama"));
     }
@@ -131,7 +134,7 @@ public class DamageCalculator {
         double damage = baseDamage;
         if (attackerProfile != null && weaponKey != null) {
             int tier = weaponPathManager.getAffinityTier(attackerProfile, weaponKey);
-            damage *= (1.0 + AFFINITY_BONUS[Math.min(tier, AFFINITY_BONUS.length - 1)]);
+            damage *= (1.0 + affinityBonusByTier[Math.min(tier, affinityBonusByTier.length - 1)]);
         }
 
         // 2. Stat bonus — physical or magic depending on weapon type / elements
@@ -257,6 +260,22 @@ public class DamageCalculator {
             loaded.put(key.toUpperCase(Locale.ROOT), clamp(configured, 0.25D, 3.0D));
         }
         return Map.copyOf(loaded);
+    }
+
+    private double[] loadAffinityBonusByTier(List<Double> configured) {
+        if (configured == null || configured.isEmpty()) {
+            return DEFAULT_AFFINITY_BONUS.clone();
+        }
+
+        double[] values = new double[configured.size()];
+        for (int i = 0; i < configured.size(); i++) {
+            double raw = configured.get(i) == null ? 0.0D : configured.get(i);
+            values[i] = clamp(raw, 0.0D, 5.0D);
+        }
+        if (values[0] != 0.0D) {
+            values[0] = 0.0D;
+        }
+        return values;
     }
 
     private String resolveSubrama(Player attacker, String weaponKey) {

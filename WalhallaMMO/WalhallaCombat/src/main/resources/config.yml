@@ -25,6 +25,11 @@ rewards:
     base-branch-xp: 25
     base-wcoin: 12
 
+affinity:
+  # Index = affinity tier, value = additive damage bonus (e.g., 0.12 = +12%).
+  # Last value is reused for tiers above the list length.
+  bonus-by-tier: [0.00, 0.05, 0.12, 0.22, 0.35, 0.50]
+
 multiplier:
   GUERRERO: 1.0
   TANQUE: 0.95
