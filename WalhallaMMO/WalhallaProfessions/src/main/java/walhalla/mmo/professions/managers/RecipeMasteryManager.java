@@ -43,6 +43,8 @@ public final class RecipeMasteryManager {
     private final Plugin plugin;
     private final Logger log;
     private Connection connection;
+    /** Guards the connection against concurrent async writes. */
+    private final Object dbLock = new Object();
     /** "uuid:recipeId" → mastery */
     private final Map<String, Integer> cache = new ConcurrentHashMap<>();
     /** "uuid:recipeId" → mastery — dirty values pending DB flush */
@@ -104,19 +106,21 @@ public final class RecipeMasteryManager {
         Map<String, Integer> snapshot = Map.copyOf(dirty);
         dirty.clear();
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            String sql = "INSERT OR REPLACE INTO recipe_mastery (uuid, recipe_id, mastery) VALUES (?, ?, ?)";
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
-                    String[] parts = entry.getKey().split(":", 2);
-                    if (parts.length < 2) continue;
-                    ps.setString(1, parts[0]);
-                    ps.setString(2, parts[1]);
-                    ps.setInt(3, entry.getValue());
-                    ps.addBatch();
+            synchronized (dbLock) {
+                String sql = "INSERT OR REPLACE INTO recipe_mastery (uuid, recipe_id, mastery) VALUES (?, ?, ?)";
+                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                    for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
+                        String[] parts = entry.getKey().split(":", 2);
+                        if (parts.length < 2) continue;
+                        ps.setString(1, parts[0]);
+                        ps.setString(2, parts[1]);
+                        ps.setInt(3, entry.getValue());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                } catch (SQLException e) {
+                    log.warning("RecipeMasteryManager flush: " + e.getMessage());
                 }
-                ps.executeBatch();
-            } catch (SQLException e) {
-                log.warning("RecipeMasteryManager flush: " + e.getMessage());
             }
         });
     }

@@ -14,8 +14,10 @@ public class ModDatabase {
     public static final int MAX_MODS = 3;
 
     private final Connection conn;
+    private final Logger log;
 
     public ModDatabase(String path, Logger log) throws SQLException {
+        this.log = log;
         conn = DriverManager.getConnection("jdbc:sqlite:" + path);
         try (var _s = conn.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
         createTables();
@@ -38,9 +40,10 @@ public class ModDatabase {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT mod_id FROM weapon_mods WHERE weapon_uuid=? ORDER BY slot")) {
             ps.setString(1, weaponUuid);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) mods.add(rs.getString("mod_id"));
-        } catch (SQLException e) { e.printStackTrace(); }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) mods.add(rs.getString("mod_id"));
+            }
+        } catch (SQLException e) { log.warning("[WeaponMods] getAppliedMods: " + e.getMessage()); }
         return mods;
     }
 
@@ -48,9 +51,10 @@ public class ModDatabase {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT COUNT(*) FROM weapon_mods WHERE weapon_uuid=?")) {
             ps.setString(1, weaponUuid);
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) return rs.getInt(1);
-        } catch (SQLException e) { e.printStackTrace(); }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) { log.warning("[WeaponMods] getModCount: " + e.getMessage()); }
         return 0;
     }
 
@@ -59,8 +63,10 @@ public class ModDatabase {
                 "SELECT 1 FROM weapon_mods WHERE weapon_uuid=? AND mod_id=?")) {
             ps.setString(1, weaponUuid);
             ps.setString(2, modId);
-            return ps.executeQuery().next();
-        } catch (SQLException e) { e.printStackTrace(); return false; }
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) { log.warning("[WeaponMods] hasMod: " + e.getMessage()); return false; }
     }
 
     /**
@@ -78,7 +84,7 @@ public class ModDatabase {
             ps.setString(3, modId);
             ps.executeUpdate();
             return true;
-        } catch (SQLException e) { e.printStackTrace(); return false; }
+        } catch (SQLException e) { log.warning("[WeaponMods] addMod: " + e.getMessage()); return false; }
     }
 
     public void close() {
