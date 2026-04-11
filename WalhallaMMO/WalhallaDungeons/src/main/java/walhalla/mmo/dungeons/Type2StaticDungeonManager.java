@@ -40,6 +40,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 public final class Type2StaticDungeonManager {
     private static final String ROOT = "type2.dungeons";
     private static final Set<DungeonType> SUPPORTED = EnumSet.of(DungeonType.DANGEROUS, DungeonType.BLACK, DungeonType.CORRUPTED);
@@ -494,7 +498,22 @@ public final class Type2StaticDungeonManager {
         if (path == null || path.isBlank()) return null;
         File configured = new File(path);
         if (configured.isAbsolute()) return configured;
-        return new File(plugin.getDataFolder(), path);
+        File resolved = new File(plugin.getDataFolder(), path);
+        if (resolved.isFile()) return resolved;
+
+        String resourcePath = path.replace('\\', '/');
+        try (InputStream resource = plugin.getResource(resourcePath)) {
+            if (resource == null) return resolved;
+            File parent = resolved.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            Files.copy(resource, resolved.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            plugin.getLogger().info("[WalhallaDungeons] Extracted bundled schematic: " + resourcePath);
+        } catch (IOException ex) {
+            plugin.getLogger().warning("[WalhallaDungeons] Could not extract schematic " + resourcePath + ": " + ex.getMessage());
+        }
+        return resolved;
     }
 
     private static final class State {
