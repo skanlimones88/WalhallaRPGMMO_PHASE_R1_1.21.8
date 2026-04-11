@@ -28,7 +28,125 @@ type1:
       weight: 1
       folder: "blueprints/type1/map5_modular"
 
+type2:
+  # Type 2 static dungeons (shared world, non-instanced).
+  # Use:
+  # /dungeon static setportal <id>
+  # /dungeon static setboss <id> <boss_id> [boss_type]
+  # /dungeon static setreward <id> <wcoin> <tokens>
+  dungeons:
+    static_safe_portal:
+      enabled: true
+      zone-mode: safe_pve
+      world: walhalla_dungeons_static
+      entry: { x: 7050.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      exit: { x: 7052.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      boss:
+        id: "guardian_safe"
+        type: "VINDICATOR"
+        spawn: { x: 7076.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+        respawn-seconds: 300
+      reward: { wcoin: 120, tokens: 20 }
+      spawn-radius: 30
+      protect-radius: 120
+      leave-radius: 168
+
+    static_orange_portal:
+      enabled: true
+      zone-mode: orange_pvp_no_loss
+      world: walhalla_dungeons_static
+      entry: { x: 7350.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      exit: { x: 7352.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      boss:
+        id: "guardian_orange"
+        type: "WITHER_SKELETON"
+        spawn: { x: 7378.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+        respawn-seconds: 300
+      reward: { wcoin: 180, tokens: 28 }
+      spawn-radius: 34
+      protect-radius: 120
+      leave-radius: 172
+
+    static_red_portal:
+      enabled: true
+      zone-mode: red_pvp
+      world: walhalla_dungeons_static
+      entry: { x: 7650.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      exit: { x: 7652.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      boss:
+        id: "guardian_red"
+        type: "EVOKER"
+        spawn: { x: 7678.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+        respawn-seconds: 300
+      reward: { wcoin: 260, tokens: 40 }
+      spawn-radius: 38
+      protect-radius: 128
+      leave-radius: 180
+
+    static_black_portal:
+      enabled: true
+      zone-mode: black_pvp
+      world: walhalla_dungeons_static
+      entry: { x: 7950.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      exit: { x: 7952.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+      boss:
+        id: "guardian_black"
+        type: "EVOKER"
+        spawn: { x: 7978.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
+        respawn-seconds: 300
+      reward: { wcoin: 360, tokens: 55 }
+      spawn-radius: 42
+      protect-radius: 136
+      leave-radius: 190
+
 dungeons:
+  static_safe_portal:
+    display-name: "Static Safe Dungeon"
+    type: DANGEROUS
+    world: world
+    entry: { x: -470.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+    encounter:
+      boss-id: "guardian_safe"
+      mobs:
+        - { type: HUSK, count: 8 }
+        - { type: SPIDER, count: 6 }
+
+  static_orange_portal:
+    display-name: "Static Orange Dungeon"
+    type: BLACK
+    world: world
+    entry: { x: -460.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+    encounter:
+      boss-id: "guardian_orange"
+      mobs:
+        - { type: HUSK, count: 10 }
+        - { type: CAVE_SPIDER, count: 8 }
+        - { type: PILLAGER, count: 6 }
+
+  static_red_portal:
+    display-name: "Static Red Dungeon"
+    type: CORRUPTED
+    world: world
+    entry: { x: -450.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+    encounter:
+      boss-id: "guardian_red"
+      mobs:
+        - { type: WITHER_SKELETON, count: 10 }
+        - { type: BLAZE, count: 7 }
+        - { type: VINDICATOR, count: 6 }
+
+  static_black_portal:
+    display-name: "Static Black Dungeon"
+    type: CORRUPTED
+    world: world
+    entry: { x: -440.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+    encounter:
+      boss-id: "guardian_black"
+      mobs:
+        - { type: WITHER_SKELETON, count: 12 }
+        - { type: BLAZE, count: 9 }
+        - { type: EVOKER, count: 4 }
+
   dungeon_contested_1:
     display-name: "The Hollow Crypt"
     type: CONTESTED
