@@ -1,0 +1,300 @@
+package walhalla.mmo.dungeons;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.dungeons.model.DungeonDefinition;
+import walhalla.mmo.dungeons.model.DungeonMobSpawn;
+import walhalla.mmo.dungeons.model.DungeonType;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+public final class Type2StaticDungeonManager {
+    private static final String ROOT = "type2.dungeons";
+    private static final Set<DungeonType> SUPPORTED = EnumSet.of(DungeonType.DANGEROUS, DungeonType.BLACK, DungeonType.CORRUPTED);
+
+    private final JavaPlugin plugin;
+    private final DungeonManager dungeonManager;
+    private final TokenManager tokenManager;
+    private final Map<String, State> byDungeon = new ConcurrentHashMap<>();
+    private final Map<UUID, String> playerDungeon = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> playerReturn = new ConcurrentHashMap<>();
+    private final Map<BlockKey, String> exitTriggers = new ConcurrentHashMap<>();
+    private int tickTaskId = -1;
+
+    public Type2StaticDungeonManager(JavaPlugin plugin, DungeonManager dungeonManager, TokenManager tokenManager) {
+        this.plugin = plugin;
+        this.dungeonManager = dungeonManager;
+        this.tokenManager = tokenManager;
+    }
+
+    public void reload(FileConfiguration config) {
+        shutdown();
+        byDungeon.clear();
+        exitTriggers.clear();
+
+        ConfigurationSection root = config.getConfigurationSection(ROOT);
+        if (root == null) return;
+
+        for (String dungeonId : root.getKeys(false)) {
+            DungeonDefinition def = dungeonManager.getDefinition(dungeonId);
+            if (def == null || !SUPPORTED.contains(def.getType())) continue;
+
+            ConfigurationSection section = root.getConfigurationSection(dungeonId);
+            if (section == null || !section.getBoolean("enabled", true)) continue;
+
+            World world = Bukkit.getWorld(section.getString("world", def.getWorldName()));
+            if (world == null) continue;
+
+            Location entry = readLocation(section.getConfigurationSection("entry"), world, def.createEntryLocation(world));
+            Location exit = readLocation(section.getConfigurationSection("exit"), world, entry);
+            Location bossSpawn = readLocation(section.getConfigurationSection("boss.spawn"), world, entry.clone().add(0.0, 0.0, 10.0));
+
+            String bossId = section.getString("boss.id", def.getBossId());
+            int rewardWcoin = Math.max(0, section.getInt("reward.wcoin", def.getType().baseWcoin));
+            int rewardTokens = Math.max(0, section.getInt("reward.tokens", def.getType().baseTokens));
+            int spawnRadius = Math.max(8, section.getInt("spawn-radius", 28));
+            long bossRespawnMs = Math.max(30, section.getInt("boss.respawn-seconds", 300)) * 1000L;
+            String zoneMode = section.getString("zone-mode", "safe_pve");
+            EntityType bossType = parseBossType(section.getString("boss.type", ""), fallbackBossType(def.getType()));
+
+            State state = new State(def, entry, bossSpawn, bossType, bossId, zoneMode, rewardWcoin, rewardTokens, spawnRadius, bossRespawnMs);
+            byDungeon.put(dungeonId, state);
+            registerExitTrigger(dungeonId, exit);
+        }
+
+        if (!byDungeon.isEmpty()) {
+            tickTaskId = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, this::tick, 20L, 40L);
+            plugin.getLogger().info("[WalhallaDungeons] Type2 static dungeons enabled: " + byDungeon.size());
+        }
+    }
+
+    public void shutdown() {
+        if (tickTaskId != -1) {
+            Bukkit.getScheduler().cancelTask(tickTaskId);
+            tickTaskId = -1;
+        }
+    }
+
+    public boolean isStaticDungeon(String dungeonId) {
+        return byDungeon.containsKey(dungeonId);
+    }
+
+    public boolean handlePortalEnter(Player player, String dungeonId) {
+        State state = byDungeon.get(dungeonId);
+        if (state == null || player == null) return false;
+        playerReturn.put(player.getUniqueId(), player.getLocation().clone());
+        playerDungeon.put(player.getUniqueId(), dungeonId);
+        player.teleport(state.entry.clone());
+        player.sendMessage("§aEntered static dungeon: §e" + state.definition.getDisplayName());
+        player.sendMessage("§7Mode: §f" + state.zoneMode);
+        return true;
+    }
+
+    public boolean handleExitInteract(Player player, Block clickedBlock) {
+        if (player == null || clickedBlock == null) return false;
+        String triggerDungeon = exitTriggers.get(BlockKey.of(clickedBlock.getLocation()));
+        if (triggerDungeon == null) return false;
+        if (!triggerDungeon.equals(playerDungeon.get(player.getUniqueId()))) {
+            player.sendMessage("§cThis exit portal is not linked to your current static dungeon.");
+            return true;
+        }
+        forceExit(player);
+        return true;
+    }
+
+    public boolean forceExit(Player player) {
+        if (player == null) return false;
+        UUID playerId = player.getUniqueId();
+        String dungeonId = playerDungeon.remove(playerId);
+        Location back = playerReturn.remove(playerId);
+        if (dungeonId == null) return false;
+        if (back != null && back.getWorld() != null) {
+            player.teleport(back);
+        }
+        player.sendMessage("§aYou left the static dungeon.");
+        return true;
+    }
+
+    public void clearPlayerState(UUID playerId) {
+        if (playerId == null) return;
+        playerDungeon.remove(playerId);
+        playerReturn.remove(playerId);
+    }
+
+    public void handleEntityDeath(LivingEntity entity) {
+        if (entity == null) return;
+        UUID dead = entity.getUniqueId();
+        for (State state : byDungeon.values()) {
+            if (state.mobEntities.remove(dead)) return;
+            if (!dead.equals(state.bossEntity)) continue;
+            state.bossEntity = null;
+            state.nextBossSpawnAt = System.currentTimeMillis() + state.bossRespawnMs;
+            Player killer = entity.getKiller();
+            if (killer != null && killer.isOnline()) {
+                tokenManager.rewardDirect(killer, state.rewardWcoin, state.rewardTokens, "static_boss:" + state.definition.getId());
+                killer.sendMessage("§6Static boss defeated!");
+            }
+            return;
+        }
+    }
+
+    private void tick() {
+        long now = System.currentTimeMillis();
+        for (State state : byDungeon.values()) {
+            state.mobEntities.removeIf(uuid -> {
+                var entity = Bukkit.getEntity(uuid);
+                return !(entity instanceof LivingEntity living) || living.isDead() || !living.isValid();
+            });
+            ensureCyclicMobs(state);
+            ensureBoss(state, now);
+        }
+    }
+
+    private void ensureCyclicMobs(State state) {
+        List<EntityType> targets = new ArrayList<>();
+        for (DungeonMobSpawn spawn : state.definition.getEncounterMobs()) {
+            for (int i = 0; i < spawn.count(); i++) targets.add(spawn.type());
+        }
+        if (targets.isEmpty()) return;
+
+        int missing = Math.max(0, targets.size() - state.mobEntities.size());
+        for (int i = 0; i < missing; i++) {
+            EntityType type = targets.get(ThreadLocalRandom.current().nextInt(targets.size()));
+            Location spawnLoc = randomSpawn(state.entry, state.spawnRadius);
+            LivingEntity mob = (LivingEntity) state.entry.getWorld().spawnEntity(spawnLoc, type);
+            mob.addScoreboardTag("walhalla_type2_static_mob");
+            state.mobEntities.add(mob.getUniqueId());
+        }
+    }
+
+    private void ensureBoss(State state, long now) {
+        if (state.bossEntity != null) {
+            var entity = Bukkit.getEntity(state.bossEntity);
+            if (entity instanceof LivingEntity living && living.isValid() && !living.isDead()) return;
+            state.bossEntity = null;
+            state.nextBossSpawnAt = Math.max(state.nextBossSpawnAt, now + state.bossRespawnMs);
+        }
+        if (now < state.nextBossSpawnAt) return;
+        LivingEntity boss = (LivingEntity) state.entry.getWorld().spawnEntity(state.bossSpawn, state.bossType);
+        String label = state.bossId == null || state.bossId.isBlank() ? state.definition.getDisplayName() + " Boss" : state.bossId;
+        boss.setCustomName("§5[Boss] " + label);
+        boss.setCustomNameVisible(true);
+        boss.addScoreboardTag("walhalla_type2_static_boss");
+        state.bossEntity = boss.getUniqueId();
+    }
+
+    private Location randomSpawn(Location center, int radius) {
+        World world = center.getWorld();
+        if (world == null) return center.clone();
+        for (int attempt = 0; attempt < 20; attempt++) {
+            int x = center.getBlockX() + ThreadLocalRandom.current().nextInt(-radius, radius + 1);
+            int z = center.getBlockZ() + ThreadLocalRandom.current().nextInt(-radius, radius + 1);
+            int y = world.getHighestBlockYAt(x, z) + 1;
+            Location probe = new Location(world, x + 0.5, y, z + 0.5, center.getYaw(), center.getPitch());
+            if (isSafe(probe)) return probe;
+        }
+        return center.clone();
+    }
+
+    private boolean isSafe(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        Material below = loc.clone().add(0.0, -1.0, 0.0).getBlock().getType();
+        return below.isSolid() && loc.getBlock().isPassable() && loc.clone().add(0.0, 1.0, 0.0).getBlock().isPassable();
+    }
+
+    private void registerExitTrigger(String dungeonId, Location exit) {
+        for (int x = -1; x <= 1; x++) {
+            for (int y = 0; y <= 3; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    exitTriggers.put(BlockKey.of(exit.clone().add(x, y, z)), dungeonId);
+                }
+            }
+        }
+    }
+
+    private Location readLocation(ConfigurationSection section, World world, Location fallback) {
+        if (section == null) return fallback.clone();
+        return new Location(
+            world,
+            section.getDouble("x", fallback.getX()),
+            section.getDouble("y", fallback.getY()),
+            section.getDouble("z", fallback.getZ()),
+            (float) section.getDouble("yaw", fallback.getYaw()),
+            (float) section.getDouble("pitch", fallback.getPitch())
+        );
+    }
+
+    private EntityType parseBossType(String raw, EntityType fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            EntityType parsed = EntityType.valueOf(raw.toUpperCase(Locale.ROOT));
+            return parsed.getEntityClass() != null && LivingEntity.class.isAssignableFrom(parsed.getEntityClass()) ? parsed : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private EntityType fallbackBossType(DungeonType type) {
+        return switch (type) {
+            case CONTESTED -> EntityType.HUSK;
+            case DANGEROUS -> EntityType.VINDICATOR;
+            case BLACK -> EntityType.WITHER_SKELETON;
+            case CORRUPTED -> EntityType.EVOKER;
+        };
+    }
+
+    private record BlockKey(UUID worldId, int x, int y, int z) {
+        private static BlockKey of(Location location) {
+            return new BlockKey(location.getWorld().getUID(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        }
+    }
+
+    private static final class State {
+        private final DungeonDefinition definition;
+        private final Location entry;
+        private final Location bossSpawn;
+        private final EntityType bossType;
+        private final String bossId;
+        private final String zoneMode;
+        private final int rewardWcoin;
+        private final int rewardTokens;
+        private final int spawnRadius;
+        private final long bossRespawnMs;
+        private final Set<UUID> mobEntities = new HashSet<>();
+        private UUID bossEntity;
+        private long nextBossSpawnAt = System.currentTimeMillis();
+
+        private State(
+            DungeonDefinition definition, Location entry, Location bossSpawn, EntityType bossType, String bossId,
+            String zoneMode, int rewardWcoin, int rewardTokens, int spawnRadius, long bossRespawnMs
+        ) {
+            this.definition = definition;
+            this.entry = entry;
+            this.bossSpawn = bossSpawn;
+            this.bossType = bossType;
+            this.bossId = bossId;
+            this.zoneMode = zoneMode;
+            this.rewardWcoin = rewardWcoin;
+            this.rewardTokens = rewardTokens;
+            this.spawnRadius = spawnRadius;
+            this.bossRespawnMs = bossRespawnMs;
+        }
+    }
+}
