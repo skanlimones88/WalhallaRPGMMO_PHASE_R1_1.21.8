@@ -1,5 +1,17 @@
 package walhalla.mmo.dungeons;
 
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.extent.clipboard.Clipboard;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardFormat;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardFormats;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardReader;
+import com.sk89q.worldedit.function.operation.Operation;
+import com.sk89q.worldedit.function.operation.Operations;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.util.SideEffectSet;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -25,6 +37,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.io.File;
+import java.io.FileInputStream;
 public final class Type2StaticDungeonManager {
     private static final String ROOT = "type2.dungeons";
     private static final Set<DungeonType> SUPPORTED = EnumSet.of(DungeonType.DANGEROUS, DungeonType.BLACK, DungeonType.CORRUPTED);
@@ -67,6 +81,7 @@ public final class Type2StaticDungeonManager {
             Location entry = readLocation(section.getConfigurationSection("entry"), world, def.createEntryLocation(world));
             Location exit = readLocation(section.getConfigurationSection("exit"), world, entry);
             Location bossSpawn = readLocation(section.getConfigurationSection("boss.spawn"), world, entry.clone().add(0.0, 0.0, 10.0));
+            pasteSchematicIfConfigured(section.getConfigurationSection("map"), world, dungeonId, entry);
 
             String bossId = section.getString("boss.id", def.getBossId());
             int rewardWcoin = Math.max(0, section.getInt("reward.wcoin", def.getType().baseWcoin));
@@ -365,6 +380,64 @@ public final class Type2StaticDungeonManager {
             world.getBlockAt(key.x, key.y, key.z).setType(Material.AIR, false);
             placedBlockOwner.remove(key);
         }
+    }
+
+    private void pasteSchematicIfConfigured(ConfigurationSection mapSection, World world, String dungeonId, Location fallbackOrigin) {
+        if (mapSection == null || world == null) return;
+        String schematicPath = mapSection.getString("schematic", "");
+        if (schematicPath == null || schematicPath.isBlank()) return;
+
+        File schematic = resolveFile(schematicPath);
+        if (schematic == null || !schematic.isFile()) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type2 map file missing for " + dungeonId + ": " + schematicPath);
+            return;
+        }
+
+        Location origin = readLocation(mapSection.getConfigurationSection("origin"), world, fallbackOrigin);
+        if (pasteSchematic(world, schematic, origin)) {
+            plugin.getLogger().info("[WalhallaDungeons] Type2 map pasted for " + dungeonId + ": " + schematic.getName());
+        } else {
+            plugin.getLogger().warning("[WalhallaDungeons] Type2 map paste failed for " + dungeonId + ": " + schematic.getName());
+        }
+    }
+
+    private boolean pasteSchematic(World world, File schematic, Location origin) {
+        try {
+            ClipboardFormat format = ClipboardFormats.findByFile(schematic);
+            if (format == null) return false;
+
+            Clipboard clipboard;
+            try (ClipboardReader reader = format.getReader(new FileInputStream(schematic))) {
+                clipboard = reader.read();
+            }
+            BlockVector3 min = clipboard.getRegion().getMinimumPoint();
+            int pasteX = origin.getBlockX() - min.getBlockX();
+            int pasteY = origin.getBlockY() - min.getBlockY();
+            int pasteZ = origin.getBlockZ() - min.getBlockZ();
+            BlockVector3 to = BlockVector3.at(pasteX, pasteY, pasteZ);
+
+            try (EditSession editSession = WorldEdit.getInstance().newEditSession(BukkitAdapter.adapt(world))) {
+                editSession.setFastMode(true);
+                editSession.setTrackingHistory(false);
+                editSession.setSideEffectApplier(SideEffectSet.none());
+                Operation operation = new ClipboardHolder(clipboard)
+                    .createPaste(editSession)
+                    .to(to)
+                    .ignoreAirBlocks(true)
+                    .build();
+                Operations.complete(operation);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private File resolveFile(String path) {
+        if (path == null || path.isBlank()) return null;
+        File configured = new File(path);
+        if (configured.isAbsolute()) return configured;
+        return new File(plugin.getDataFolder(), path);
     }
 
     private static final class State {

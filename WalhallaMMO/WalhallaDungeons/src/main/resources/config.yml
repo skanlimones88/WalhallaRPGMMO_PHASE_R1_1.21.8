@@ -39,6 +39,9 @@ type2:
       enabled: true
       zone-mode: safe_pve
       world: walhalla_dungeons_static
+      map:
+        schematic: "blueprints/type2/static_safe_portal.schem"
+        origin: { x: 7000.0, y: 72.0, z: 7000.0, yaw: 180.0, pitch: 0.0 }
       entry: { x: 7050.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       exit: { x: 7052.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       boss:
@@ -55,6 +58,9 @@ type2:
       enabled: true
       zone-mode: orange_pvp_no_loss
       world: walhalla_dungeons_static
+      map:
+        schematic: "blueprints/type2/static_orange_portal.schem"
+        origin: { x: 7300.0, y: 72.0, z: 7000.0, yaw: 180.0, pitch: 0.0 }
       entry: { x: 7350.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       exit: { x: 7352.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       boss:
@@ -71,6 +77,9 @@ type2:
       enabled: true
       zone-mode: red_pvp
       world: walhalla_dungeons_static
+      map:
+        schematic: "blueprints/type2/static_red_portal.schem"
+        origin: { x: 7600.0, y: 72.0, z: 7000.0, yaw: 180.0, pitch: 0.0 }
       entry: { x: 7650.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       exit: { x: 7652.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       boss:
@@ -87,6 +96,9 @@ type2:
       enabled: true
       zone-mode: black_pvp
       world: walhalla_dungeons_static
+      map:
+        schematic: "blueprints/type2/static_black_portal.schem"
+        origin: { x: 7900.0, y: 72.0, z: 7000.0, yaw: 180.0, pitch: 0.0 }
       entry: { x: 7950.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       exit: { x: 7952.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       boss:
