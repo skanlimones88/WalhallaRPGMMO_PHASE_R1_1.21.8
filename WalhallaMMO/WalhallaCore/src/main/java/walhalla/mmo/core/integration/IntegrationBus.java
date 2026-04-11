@@ -23,15 +23,24 @@ public final class IntegrationBus {
 
     /**
      * Publish a mob-kill integration event and return the post-listener state.
+     * {@code wcraftReward} seeds the WCRAFT loop for combat-branch players.
      */
     public static WalhallaMobKillEvent fireMobKill(Player killer, LivingEntity victim,
                                                    String weaponKey, Branch branch,
-                                                   long branchXpReward, long wcoinReward) {
+                                                   long branchXpReward, long wcoinReward,
+                                                   long wcraftReward) {
         WalhallaMobKillEvent event = new WalhallaMobKillEvent(
-            killer, victim, weaponKey, branch, branchXpReward, wcoinReward
+            killer, victim, weaponKey, branch, branchXpReward, wcoinReward, wcraftReward
         );
         Bukkit.getPluginManager().callEvent(event);
         return event;
+    }
+
+    /** Backward-compatible overload — wcraftReward defaults to 0. */
+    public static WalhallaMobKillEvent fireMobKill(Player killer, LivingEntity victim,
+                                                   String weaponKey, Branch branch,
+                                                   long branchXpReward, long wcoinReward) {
+        return fireMobKill(killer, victim, weaponKey, branch, branchXpReward, wcoinReward, 0L);
     }
 
     /**

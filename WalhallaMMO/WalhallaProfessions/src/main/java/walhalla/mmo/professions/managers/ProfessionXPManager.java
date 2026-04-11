@@ -2,6 +2,8 @@ package walhalla.mmo.professions.managers;
 
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
@@ -70,13 +72,26 @@ public class ProfessionXPManager {
             long xpGain = woodcuttingXpFor(broken, level);
             long wcraftGain = WCRAFT_LENYADOR + (level / 20L);
             grantXPAndCurrency(player, profile, Branch.LENYADOR, xpGain, wcraftGain);
+            // LENYADOR L25 — Visión del Bosque: Night Vision 3 s after each chop
+            if (TradeSkillRegistry.isUnlocked(Branch.LENYADOR, level, "len_vision_bosque")) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 60, 0, false, false));
+            }
         } else if (ORES.contains(broken) && profile.hasBranch(Branch.MINERO)) {
             int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.MINERO);
             long xpGain = miningXpFor(broken, level);
             long wcraftGain = WCRAFT_MINERO + (level / 15L) + (isHighTierOre(broken) ? 1L : 0L);
             grantXPAndCurrency(player, profile, Branch.MINERO, xpGain, wcraftGain);
+            // MINERO L25 — Visión Subterránea: Night Vision 3 s after each ore mined
+            if (TradeSkillRegistry.isUnlocked(Branch.MINERO, level, "min_vision_subterranea")) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 60, 0, false, false));
+            }
         } else if (HERBS.contains(broken) && profile.hasBranch(Branch.DON_HIERBAS)) {
             grantXPAndCurrency(player, profile, Branch.DON_HIERBAS, XP_BASE_ACTION, WCRAFT_HIERBAS);
+            // DON_HIERBAS L15 — Conocimiento Herbal: Regeneration I 3 s after each harvest
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.DON_HIERBAS);
+            if (TradeSkillRegistry.isUnlocked(Branch.DON_HIERBAS, level, "dh_conocimiento")) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 60, 0, false, false));
+            }
         }
     }
 

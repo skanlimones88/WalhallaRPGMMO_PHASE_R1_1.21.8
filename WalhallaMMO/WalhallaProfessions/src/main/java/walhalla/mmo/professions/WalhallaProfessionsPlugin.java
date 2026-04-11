@@ -29,7 +29,7 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
 
         ProfessionXPManager xpManager = new ProfessionXPManager();
         ProfessionResourceDropManager dropManager = new ProfessionResourceDropManager();
-        RepairManager repairManager = new RepairManager(xpManager, WalhallaAPI.get().getWeaponPath());
+        RepairManager repairManager = new RepairManager(xpManager);
         CraftingConfig craftingConfig = new CraftingConfig(this);
         craftingConfig.load();
         craftingService = new CraftingService(craftingConfig);

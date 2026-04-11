@@ -31,8 +31,11 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
     /** Mutable reward channels for downstream systems. */
     private long branchXpReward;
     private long wcoinReward;
+    /** WCRAFT granted to the killer on mob death — sources the second-currency loop for combat branches. */
+    private long wcraftReward;
     private final long baseBranchXpReward;
     private final long baseWcoinReward;
+    private final long baseWcraftReward;
 
     /** Optional zone context filled by zone modules (null until resolved). */
     private String zoneId;
@@ -43,6 +46,12 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
 
     public WalhallaMobKillEvent(Player killer, LivingEntity victim, String weaponKey,
                                 Branch branch, long branchXpReward, long wcoinReward) {
+        this(killer, victim, weaponKey, branch, branchXpReward, wcoinReward, 0L);
+    }
+
+    public WalhallaMobKillEvent(Player killer, LivingEntity victim, String weaponKey,
+                                Branch branch, long branchXpReward, long wcoinReward,
+                                long wcraftReward) {
         this.killer = killer;
         this.victim = victim;
         this.victimType = victim.getType();
@@ -51,8 +60,10 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
         this.branch = branch;
         this.branchXpReward = Math.max(0L, branchXpReward);
         this.wcoinReward = Math.max(0L, wcoinReward);
+        this.wcraftReward = Math.max(0L, wcraftReward);
         this.baseBranchXpReward = this.branchXpReward;
         this.baseWcoinReward = this.wcoinReward;
+        this.baseWcraftReward = this.wcraftReward;
     }
 
     public Player getKiller() {
@@ -105,6 +116,18 @@ public class WalhallaMobKillEvent extends Event implements Cancellable {
 
     public long getBaseWcoinReward() {
         return baseWcoinReward;
+    }
+
+    public long getWcraftReward() {
+        return wcraftReward;
+    }
+
+    public void setWcraftReward(long wcraftReward) {
+        this.wcraftReward = Math.max(0L, wcraftReward);
+    }
+
+    public long getBaseWcraftReward() {
+        return baseWcraftReward;
     }
 
     public String getZoneId() {

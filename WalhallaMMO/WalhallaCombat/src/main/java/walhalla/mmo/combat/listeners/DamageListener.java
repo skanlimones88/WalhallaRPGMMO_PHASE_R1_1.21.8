@@ -406,14 +406,17 @@ public class DamageListener implements Listener {
             .getWeaponKey(killer.getInventory().getItemInMainHand());
         Branch branch = weaponKeyToBranch(weaponKey);
 
+        long baseMobKillWcraftReward = mobWcraftReward(dead.getType());
         WalhallaMobKillEvent mobKill = IntegrationBus.fireMobKill(
-            killer, dead, weaponKey, branch, baseMobKillXpReward, baseMobKillWcoinReward
+            killer, dead, weaponKey, branch,
+            baseMobKillXpReward, baseMobKillWcoinReward, baseMobKillWcraftReward
         );
         if (mobKill.isCancelled()) return;
 
         Branch rewardBranch = mobKill.getBranch();
         long branchXpReward = mobKill.getBranchXpReward();
         long wcoinReward = mobKill.getWcoinReward();
+        long wcraftReward = mobKill.getWcraftReward();
 
         StringBuilder rewardText = new StringBuilder();
 
@@ -427,6 +430,12 @@ public class DamageListener implements Listener {
             WalhallaAPI.get().getEconomy().awardWcoin(killer, wcoinReward, "mob_kill");
             if (!rewardText.isEmpty()) rewardText.append(" §8| ");
             rewardText.append("§6+").append(wcoinReward).append(" WCOIN");
+        }
+
+        if (wcraftReward > 0) {
+            WalhallaAPI.get().getEconomy().depositWcraft(killer, wcraftReward);
+            if (!rewardText.isEmpty()) rewardText.append(" §8| ");
+            rewardText.append("§b+").append(wcraftReward).append(" WCRAFT");
         }
 
         boolean visualsEnabled = killer.getServer().getPluginManager().isPluginEnabled("WalhallaVisuals");
@@ -455,6 +464,32 @@ public class DamageListener implements Listener {
         } else {
             player.sendActionBar(Component.text(message));
         }
+    }
+
+    /**
+     * WCRAFT granted per mob kill based on mob tier.
+     * Sources the second-currency loop for combat-branch players (GUERRERO, CAZADOR, MAGO, TANQUE).
+     */
+    private static long mobWcraftReward(org.bukkit.entity.EntityType type) {
+        if (type == null) return 1L;
+        return switch (type) {
+            // T8 — world-ending bosses (handled by BossManager; fall-through as 0 here)
+            case ENDER_DRAGON, WITHER -> 0L;
+            // T7 — elite/guardian tier
+            case WARDEN -> 15L;
+            // T6 — raid/nether elites
+            case EVOKER, ELDER_GUARDIAN, PIGLIN_BRUTE -> 8L;
+            // T5 — nether mid-tier
+            case GHAST, GUARDIAN, PHANTOM, VINDICATOR -> 6L;
+            // T4 — nether / special
+            case BLAZE, WITHER_SKELETON, PIGLIN, WITCH -> 4L;
+            // T3 — mid-tier overworld
+            case ENDERMAN, DROWNED, CAVE_SPIDER, CREEPER -> 3L;
+            // T2 — basic overworld
+            case ZOMBIE, SKELETON, SPIDER, SLIME, RABBIT -> 2L;
+            // T1 — common passive mobs
+            default -> 1L;
+        };
     }
 
     private Branch weaponKeyToBranch(String key) {

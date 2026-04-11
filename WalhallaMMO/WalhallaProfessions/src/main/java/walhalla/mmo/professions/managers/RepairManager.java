@@ -8,7 +8,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
-import walhalla.mmo.core.managers.WeaponPathManager;
 
 /**
  * HERRERO repair system.
@@ -21,7 +20,6 @@ import walhalla.mmo.core.managers.WeaponPathManager;
 public class RepairManager {
 
     private final ProfessionXPManager xpManager;
-    private final WeaponPathManager weaponPathManager;
 
     // Base WCRAFT cost by material tier
     private static final int COST_T1 = 5;
@@ -31,12 +29,13 @@ public class RepairManager {
     private static final int COST_T5 = 250;
     private static final int COST_T6 = 600;
 
-    // HERRERO affinity discount per tier
-    private static final double[] HERRERO_DISCOUNT = {0.0, 0.05, 0.15, 0.25, 0.35, 0.50};
+    // HERRERO discount tiers by branch level (levels 0, 5, 15, 25, 40, 60)
+    // Aligns with TradeSkillRegistry milestones her_forja_basica … her_leyenda_yunque
+    private static final int[]    HERRERO_LEVEL_THRESHOLDS = {0, 5, 15, 25, 40, 60};
+    private static final double[] HERRERO_DISCOUNT         = {0.0, 0.05, 0.15, 0.25, 0.35, 0.50};
 
-    public RepairManager(ProfessionXPManager xpManager, WeaponPathManager weaponPathManager) {
+    public RepairManager(ProfessionXPManager xpManager) {
         this.xpManager = xpManager;
-        this.weaponPathManager = weaponPathManager;
     }
 
     public enum RepairResult {
@@ -76,6 +75,16 @@ public class RepairManager {
         item.setItemMeta(dmg);
 
         if (isHerrero) xpManager.onRepairAction(player);
+
+        // HERRERO L25 — Temperatura Perfecta: 10 % chance to fully restore durability
+        if (isHerrero) {
+            int heroLevel = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.HERRERO);
+            if (TradeSkillRegistry.isUnlocked(Branch.HERRERO, heroLevel, "her_temp_perfecta")
+                    && Math.random() < 0.10) {
+                dmg.setDamage(0);
+                item.setItemMeta(dmg);
+            }
+        }
         return RepairResult.SUCCESS;
     }
 
@@ -83,7 +92,12 @@ public class RepairManager {
         int base = baseCost(mat);
         if (!isHerrero) return base;
 
-        int tier = weaponPathManager.getAffinityTier(profile, "HAMMER"); // HERRERO uses hammer affinity
+        // Discount based on HERRERO branch level (TradeSkillRegistry milestones)
+        int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.HERRERO);
+        int tier = 0;
+        for (int i = HERRERO_LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
+            if (level >= HERRERO_LEVEL_THRESHOLDS[i]) { tier = i; break; }
+        }
         double discount = HERRERO_DISCOUNT[Math.min(tier, HERRERO_DISCOUNT.length - 1)];
         return Math.max(1, Math.round(base * (1.0 - discount)));
     }

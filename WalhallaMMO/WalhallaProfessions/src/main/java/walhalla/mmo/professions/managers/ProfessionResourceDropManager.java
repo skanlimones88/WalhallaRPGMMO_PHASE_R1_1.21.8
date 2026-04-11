@@ -10,7 +10,10 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 
+import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -73,43 +76,107 @@ public final class ProfessionResourceDropManager {
         if (isWoodBlock(broken)) {
             if (!profile.hasBranch(Branch.LENYADOR)) return;
             int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.LENYADOR);
-            if (!rollBonusDrop(LENYADOR_BONUS_BASE_CHANCE, level)) return;
+            // LENYADOR L40 — Madera Exótica: 1 % chance for a rare exotic log type
+            if (TradeSkillRegistry.isUnlocked(Branch.LENYADOR, level, "len_madera_exotica")
+                    && ThreadLocalRandom.current().nextDouble() < 0.01) {
+                drop(location, Material.CHERRY_LOG, 1);
+            }
+            double bonusChanceCap = TradeSkillRegistry.isUnlocked(Branch.LENYADOR, level, "len_maestria_madera")
+                ? 0.80 : BONUS_CHANCE_CAP;
+            if (!rollBonusDrop(LENYADOR_BONUS_BASE_CHANCE, level, bonusChanceCap)) return;
             Material bonus = bonusForBlock(broken);
             if (bonus == null) return;
-            int amount = bonusAmountForBlock(broken) + amountBonusFromLevel(level);
-            drop(location, bonus, amount);
+            int levelBonus = TradeSkillRegistry.isUnlocked(Branch.LENYADOR, level, "len_maestria_madera")
+                ? amountBonusFromLevel(level) + 2 : amountBonusFromLevel(level);
+            drop(location, bonus, bonusAmountForBlock(broken) + levelBonus);
             return;
         }
 
         if (isOreBlock(broken)) {
             if (!profile.hasBranch(Branch.MINERO)) return;
             int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.MINERO);
-            if (!rollBonusDrop(MINERO_BONUS_BASE_CHANCE, level)) return;
+            // MINERO L40 — Extracción Rara: rare secondary mineral from high-tier ores
+            if (TradeSkillRegistry.isUnlocked(Branch.MINERO, level, "min_extraccion_rara")
+                    && isHighTierOre(broken)
+                    && ThreadLocalRandom.current().nextDouble() < 0.05) {
+                drop(location, Material.AMETHYST_SHARD, 1);
+            }
+            double bonusChanceCap = TradeSkillRegistry.isUnlocked(Branch.MINERO, level, "min_maestro_minero")
+                ? 0.80 : BONUS_CHANCE_CAP;
+            if (!rollBonusDrop(MINERO_BONUS_BASE_CHANCE, level, bonusChanceCap)) return;
             Material bonus = bonusForBlock(broken);
             if (bonus == null) return;
-            int amount = bonusAmountForBlock(broken) + amountBonusFromLevel(level);
-            drop(location, bonus, amount);
+            int levelBonus = TradeSkillRegistry.isUnlocked(Branch.MINERO, level, "min_maestro_minero")
+                ? amountBonusFromLevel(level) + 2 : amountBonusFromLevel(level);
+            drop(location, bonus, bonusAmountForBlock(broken) + levelBonus);
             return;
         }
 
+        // Herbs
+        if (isHerb(broken) && profile.hasBranch(Branch.DON_HIERBAS)) {
+            int level = WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.DON_HIERBAS);
+            Material bonus = bonusForBlock(broken);
+            if (bonus == null) return;
+            // DON_HIERBAS L5 — Cosecha Verde: always drop 2 herbs
+            int baseAmount = TradeSkillRegistry.isUnlocked(Branch.DON_HIERBAS, level, "dh_cosecha_verde")
+                ? 2 : bonusAmountForBlock(broken);
+            // DON_HIERBAS L25 — Jardinero Élite: double drop chance
+            double herbChance = TradeSkillRegistry.isUnlocked(Branch.DON_HIERBAS, level, "dh_jardinero_elite")
+                ? 0.50 : 0.25;
+            if (ThreadLocalRandom.current().nextDouble() < herbChance) {
+                drop(location, bonus, baseAmount);
+            }
+            // DON_HIERBAS L40 — Alquimia Natural: rare alchemical ingredient
+            if (TradeSkillRegistry.isUnlocked(Branch.DON_HIERBAS, level, "dh_alquimia")
+                    && ThreadLocalRandom.current().nextDouble() < 0.05) {
+                Material ingredient = broken == Material.NETHER_WART
+                    ? Material.BLAZE_POWDER
+                    : Material.SPIDER_EYE;
+                drop(location, ingredient, 1);
+            }
+            return;
+        }
+
+        // Default: no branch or non-matching block
         Material bonus = bonusForBlock(broken);
         if (bonus == null) return;
-        int amount = bonusAmountForBlock(broken);
-        drop(location, bonus, amount);
+        drop(location, bonus, bonusAmountForBlock(broken));
     }
 
     public void onFishCatch(Player player, Location location) {
         if (player == null || location == null) return;
-        Material[] pool = {
-            Material.COD,
-            Material.SALMON,
-            Material.KELP,
-            Material.PRISMARINE_SHARD,
-            Material.GLOW_INK_SAC
-        };
-        Material rolled = pool[ThreadLocalRandom.current().nextInt(pool.length)];
-        int amount = rolled == Material.PRISMARINE_SHARD ? 1 : 2;
+        PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
+        int fishLevel = (profile != null && profile.hasBranch(Branch.PESCADOR))
+            ? WalhallaAPI.get().getXP().getBranchLevel(profile, Branch.PESCADOR) : 0;
+
+        // Base pool (always available)
+        List<Material> pool = new ArrayList<>(Arrays.asList(Material.COD, Material.SALMON, Material.KELP));
+
+        // PESCADOR L15 — Pesca Profunda: expanded pool
+        if (TradeSkillRegistry.isUnlocked(Branch.PESCADOR, fishLevel, "pes_pesca_profunda")) {
+            pool.add(Material.TROPICAL_FISH);
+            pool.add(Material.PUFFERFISH);
+        }
+        // PESCADOR L25 — Corriente Oculta: prismarine + ink sac
+        if (TradeSkillRegistry.isUnlocked(Branch.PESCADOR, fishLevel, "pes_corriente_oculta")) {
+            pool.add(Material.PRISMARINE_SHARD);
+            pool.add(Material.GLOW_INK_SAC);
+        }
+
+        Material rolled = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
+        // PESCADOR L5 — Anzuelo Afilado: always 2 fish
+        int amount = (TradeSkillRegistry.isUnlocked(Branch.PESCADOR, fishLevel, "pes_anzuelo_afilado") || rolled == Material.COD || rolled == Material.SALMON) ? 2 : 1;
         drop(location, rolled, amount);
+
+        // PESCADOR L40 — Pez Raro: 10 % nautilus shell bonus drop
+        if (TradeSkillRegistry.isUnlocked(Branch.PESCADOR, fishLevel, "pes_pez_raro")
+                && ThreadLocalRandom.current().nextDouble() < 0.10) {
+            drop(location, Material.NAUTILUS_SHELL, 1);
+        }
+        // PESCADOR L60 — Maestro Pescador: guaranteed nautilus shell
+        if (TradeSkillRegistry.isUnlocked(Branch.PESCADOR, fishLevel, "pes_maestro_pescador")) {
+            drop(location, Material.NAUTILUS_SHELL, 1);
+        }
     }
 
     public void onMobKill(Player killer, EntityType type, Location location) {
@@ -138,8 +205,18 @@ public final class ProfessionResourceDropManager {
     }
 
     private boolean rollBonusDrop(double baseChance, int branchLevel) {
-        double chance = Math.min(BONUS_CHANCE_CAP, baseChance + (Math.max(0, branchLevel) * BONUS_CHANCE_PER_LEVEL));
+        return rollBonusDrop(baseChance, branchLevel, BONUS_CHANCE_CAP);
+    }
+
+    private boolean rollBonusDrop(double baseChance, int branchLevel, double cap) {
+        double chance = Math.min(cap, baseChance + (Math.max(0, branchLevel) * BONUS_CHANCE_PER_LEVEL));
         return ThreadLocalRandom.current().nextDouble() <= chance;
+    }
+
+    private boolean isHighTierOre(Material material) {
+        return material == Material.ANCIENT_DEBRIS
+            || material.name().contains("DIAMOND")
+            || material.name().contains("EMERALD");
     }
 
     private int amountBonusFromLevel(int branchLevel) {
