@@ -95,7 +95,8 @@ public final class CraftingService {
             case FURNACE, BLAST_FURNACE, STONECUTTER -> "smelter";
             case SMOKER, CAMPFIRE, SOUL_CAMPFIRE -> "kitchen";
             case BREWING_STAND, CAULDRON, WATER_CAULDRON, LAVA_CAULDRON, POWDER_SNOW_CAULDRON -> "alchemy";
-            case CARTOGRAPHY_TABLE, LOOM, BARREL, CHEST -> "sawmill";
+            // Keep vanilla containers (CHEST/BARREL) usable as storage and never hijack them as stations.
+            case CARTOGRAPHY_TABLE, LOOM -> "sawmill";
             default -> null;
         };
         return stationId != null && config.getStations().containsKey(stationId) ? stationId : null;
