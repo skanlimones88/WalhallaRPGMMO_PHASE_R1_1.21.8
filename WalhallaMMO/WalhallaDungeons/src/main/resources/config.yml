@@ -40,7 +40,7 @@ type2:
       zone-mode: safe_pve
       world: walhalla_dungeons_static
       map:
-        schematic: "blueprints/type2/static_safe_portal.schem"
+        schematic: "blueprints/type2/raldbfar9210241.schematic"
         origin: { x: 7000.0, y: 72.0, z: 7000.0, yaw: 180.0, pitch: 0.0 }
       entry: { x: 7050.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
       exit: { x: 7052.5, y: 78.0, z: 7050.5, yaw: 180.0, pitch: 0.0 }
