@@ -1,11 +1,13 @@
 package walhalla.mmo.dungeons;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.dungeons.model.DungeonSession;
@@ -30,6 +32,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private final DungeonManager dungeonManager;
     private final TokenManager tokenManager;
     private final DungeonPortalManager portalManager;
+    private final Type2StaticDungeonManager staticDungeonManager;
+    private final JavaPlugin plugin;
     private final Map<UUID, PendingPartyStart> pendingPartyStartsByLeader = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> pendingPartyStartInviteToLeader = new ConcurrentHashMap<>();
 
@@ -57,13 +61,17 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     }
 
     public DungeonCommand(
+        JavaPlugin plugin,
         DungeonManager dungeonManager,
         TokenManager tokenManager,
-        DungeonPortalManager portalManager
+        DungeonPortalManager portalManager,
+        Type2StaticDungeonManager staticDungeonManager
     ) {
+        this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.tokenManager = tokenManager;
         this.portalManager = portalManager;
+        this.staticDungeonManager = staticDungeonManager;
     }
 
     @Override
@@ -101,6 +109,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "complete" -> cmdComplete(player);
             case "key" -> cmdKey(player, args);
             case "portal" -> cmdPortal(player, args);
+            case "static" -> cmdStatic(player, args);
             default -> sendHelp(player);
         }
         return true;
@@ -348,6 +357,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private void cmdExit(Player player) {
         if (dungeonManager.exitPlayer(player)) {
             player.sendMessage("\u00A7aYou left the dungeon.");
+        } else if (staticDungeonManager != null && staticDungeonManager.forceExit(player)) {
+            player.sendMessage("\u00A7aYou left the static dungeon.");
         } else {
             player.sendMessage("\u00A77You are not in an active dungeon.");
         }
@@ -458,6 +469,115 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         player.sendMessage("\u00A7aRebuilt \u00A7e" + count + "\u00A7a dungeon portals.");
     }
 
+    /**
+     * /dungeon static setboss <id> <boss_id> [boss_type]
+     * /dungeon static setreward <id> <wcoin> <tokens>
+     * /dungeon static setportal <id>
+     */
+    private void cmdStatic(Player player, String[] args) {
+        if (!player.hasPermission("walhalla.admin")) {
+            player.sendMessage("\u00A7cNo permission.");
+            return;
+        }
+        if (args.length < 2) {
+            player.sendMessage("\u00A7eUsage: /dungeon static <setboss|setreward|setportal> ...");
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "setboss" -> cmdStaticSetBoss(player, args);
+            case "setreward" -> cmdStaticSetReward(player, args);
+            case "setportal" -> cmdStaticSetPortal(player, args);
+            default -> player.sendMessage("\u00A7cUnknown static action. Use setboss, setreward, setportal.");
+        }
+    }
+
+    private void cmdStaticSetBoss(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setboss <id> <boss_id> [boss_type]");
+            return;
+        }
+        String dungeonId = args[2];
+        String bossId = args[3];
+        if (dungeonManager.getDefinition(dungeonId) == null) {
+            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            return;
+        }
+
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".boss.id", bossId);
+        if (args.length >= 5) {
+            plugin.getConfig().set("type2.dungeons." + dungeonId + ".boss.type", args[4].toUpperCase(Locale.ROOT));
+        }
+        plugin.saveConfig();
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        player.sendMessage("\u00A7aStatic boss updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetReward(Player player, String[] args) {
+        if (args.length < 5) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setreward <id> <wcoin> <tokens>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (dungeonManager.getDefinition(dungeonId) == null) {
+            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            return;
+        }
+        int wcoin;
+        int tokens;
+        try {
+            wcoin = Integer.parseInt(args[3]);
+            tokens = Integer.parseInt(args[4]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid numbers. Example: /dungeon static setreward " + dungeonId + " 250 40");
+            return;
+        }
+
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".reward.wcoin", Math.max(0, wcoin));
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".reward.tokens", Math.max(0, tokens));
+        plugin.saveConfig();
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        player.sendMessage("\u00A7aStatic rewards updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetPortal(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setportal <id>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (dungeonManager.getDefinition(dungeonId) == null) {
+            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            return;
+        }
+
+        Location loc = player.getLocation();
+        plugin.getConfig().set("dungeons." + dungeonId + ".world", loc.getWorld().getName());
+        plugin.getConfig().set("dungeons." + dungeonId + ".entry.x", loc.getX());
+        plugin.getConfig().set("dungeons." + dungeonId + ".entry.y", loc.getY());
+        plugin.getConfig().set("dungeons." + dungeonId + ".entry.z", loc.getZ());
+        plugin.getConfig().set("dungeons." + dungeonId + ".entry.yaw", loc.getYaw());
+        plugin.getConfig().set("dungeons." + dungeonId + ".entry.pitch", loc.getPitch());
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.saveConfig();
+
+        dungeonManager.loadDefinitions(plugin.getConfig());
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        if (portalManager.rebuildPortal(dungeonId)) {
+            player.sendMessage("\u00A7aPortal moved for \u00A7e" + dungeonId + "\u00A7a.");
+        } else {
+            player.sendMessage("\u00A7cPortal config saved, but rebuild failed. Verify world is loaded.");
+        }
+    }
+
     private char tierColor(DungeonType type) {
         return switch (type) {
             case CONTESTED -> 'a';
@@ -487,6 +607,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon complete          \u00A77- [OP] force-complete session");
             player.sendMessage("\u00A7e/dungeon key give <type> <id> [player] \u00A77- [OP] give key");
             player.sendMessage("\u00A7e/dungeon portal rebuild [id|all] \u00A77- [OP] rebuild cave portals");
+            player.sendMessage("\u00A7e/dungeon static setportal <id> \u00A77- [OP] set static portal at your location");
+            player.sendMessage("\u00A7e/dungeon static setboss <id> <boss_id> [boss_type] \u00A77- [OP] set static boss");
+            player.sendMessage("\u00A7e/dungeon static setreward <id> <wcoin> <tokens> \u00A77- [OP] set static rewards");
         }
     }
 
@@ -540,7 +663,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal");
+            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal", "static");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
@@ -554,6 +677,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("portal")) {
             return List.of("rebuild");
         }
+        if (args.length == 2 && args[0].equalsIgnoreCase("static")) {
+            return List.of("setboss", "setreward", "setportal");
+        }
         if (args.length == 3 && args[0].equalsIgnoreCase("key")) {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
         }
@@ -562,6 +688,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             ids.add("all");
             ids.addAll(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
             return ids;
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("static")) {
+            return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setboss")) {
+            return List.of("guardian_foso", "senor_tinieblas", "alma_maldita", "campeon_corrupto");
         }
         return Collections.emptyList();
     }

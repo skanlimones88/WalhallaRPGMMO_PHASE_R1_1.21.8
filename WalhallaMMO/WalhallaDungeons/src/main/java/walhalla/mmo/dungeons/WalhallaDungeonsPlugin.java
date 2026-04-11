@@ -53,7 +53,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         portalManager = new DungeonPortalManager(this, dungeonManager, staticDungeonManager);
         dungeonManager.setPortalManager(portalManager);
 
-        DungeonCommand dungeonCmd = new DungeonCommand(dungeonManager, tokenManager, portalManager);
+        DungeonCommand dungeonCmd = new DungeonCommand(this, dungeonManager, tokenManager, portalManager, staticDungeonManager);
         getCommand("dungeon").setExecutor(dungeonCmd);
         getCommand("dungeon").setTabCompleter(dungeonCmd);
 
