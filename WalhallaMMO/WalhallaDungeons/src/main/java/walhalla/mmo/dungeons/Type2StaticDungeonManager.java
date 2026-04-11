@@ -36,6 +36,8 @@ public final class Type2StaticDungeonManager {
     private final Map<UUID, String> playerDungeon = new ConcurrentHashMap<>();
     private final Map<UUID, Location> playerReturn = new ConcurrentHashMap<>();
     private final Map<BlockKey, String> exitTriggers = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<BlockKey>> playerPlacedBlocks = new ConcurrentHashMap<>();
+    private final Map<BlockKey, UUID> placedBlockOwner = new ConcurrentHashMap<>();
     private int tickTaskId = -1;
 
     public Type2StaticDungeonManager(JavaPlugin plugin, DungeonManager dungeonManager, TokenManager tokenManager) {
@@ -70,11 +72,27 @@ public final class Type2StaticDungeonManager {
             int rewardWcoin = Math.max(0, section.getInt("reward.wcoin", def.getType().baseWcoin));
             int rewardTokens = Math.max(0, section.getInt("reward.tokens", def.getType().baseTokens));
             int spawnRadius = Math.max(8, section.getInt("spawn-radius", 28));
+            int protectRadius = Math.max(20, section.getInt("protect-radius", 120));
+            int leaveRadius = Math.max(protectRadius, section.getInt("leave-radius", protectRadius + 48));
             long bossRespawnMs = Math.max(30, section.getInt("boss.respawn-seconds", 300)) * 1000L;
             String zoneMode = section.getString("zone-mode", "safe_pve");
             EntityType bossType = parseBossType(section.getString("boss.type", ""), fallbackBossType(def.getType()));
 
-            State state = new State(def, entry, bossSpawn, bossType, bossId, zoneMode, rewardWcoin, rewardTokens, spawnRadius, bossRespawnMs);
+            State state = new State(
+                dungeonId,
+                def,
+                entry,
+                bossSpawn,
+                bossType,
+                bossId,
+                zoneMode,
+                rewardWcoin,
+                rewardTokens,
+                spawnRadius,
+                protectRadius,
+                leaveRadius,
+                bossRespawnMs
+            );
             byDungeon.put(dungeonId, state);
             registerExitTrigger(dungeonId, exit);
         }
@@ -125,6 +143,7 @@ public final class Type2StaticDungeonManager {
         String dungeonId = playerDungeon.remove(playerId);
         Location back = playerReturn.remove(playerId);
         if (dungeonId == null) return false;
+        removePlacedBlocks(playerId);
         if (back != null && back.getWorld() != null) {
             player.teleport(back);
         }
@@ -136,6 +155,67 @@ public final class Type2StaticDungeonManager {
         if (playerId == null) return;
         playerDungeon.remove(playerId);
         playerReturn.remove(playerId);
+        removePlacedBlocks(playerId);
+    }
+
+    public void handlePlayerRelocation(Player player) {
+        if (player == null) return;
+        String dungeonId = playerDungeon.get(player.getUniqueId());
+        if (dungeonId == null) return;
+        State state = byDungeon.get(dungeonId);
+        if (state == null || !state.contains(player.getLocation(), state.leaveRadius)) {
+            clearPlayerState(player.getUniqueId());
+        }
+    }
+
+    public boolean handleBlockPlace(Player player, Block block, Block replaced) {
+        if (player == null || block == null) return false;
+        State state = stateAt(block.getLocation());
+        if (state == null) return false;
+
+        String currentDungeon = playerDungeon.get(player.getUniqueId());
+        if (!state.dungeonId.equals(currentDungeon)) return true;
+        if (replaced != null && !replaced.isPassable()) return true;
+
+        BlockKey key = BlockKey.of(block.getLocation());
+        placedBlockOwner.put(key, player.getUniqueId());
+        playerPlacedBlocks.computeIfAbsent(player.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet()).add(key);
+        return false;
+    }
+
+    public boolean handleBlockBreak(Player player, Block block) {
+        if (player == null || block == null) return false;
+        State state = stateAt(block.getLocation());
+        if (state == null) return false;
+
+        BlockKey key = BlockKey.of(block.getLocation());
+        UUID owner = placedBlockOwner.get(key);
+        if (owner == null) return true;
+        placedBlockOwner.remove(key);
+        Set<BlockKey> owned = playerPlacedBlocks.get(owner);
+        if (owned != null) {
+            owned.remove(key);
+            if (owned.isEmpty()) playerPlacedBlocks.remove(owner);
+        }
+        return false;
+    }
+
+    public void filterExplosion(List<Block> blocks) {
+        if (blocks == null || blocks.isEmpty()) return;
+        blocks.removeIf(block -> {
+            State state = stateAt(block.getLocation());
+            if (state == null) return false;
+            BlockKey key = BlockKey.of(block.getLocation());
+            return !placedBlockOwner.containsKey(key);
+        });
+    }
+
+    public boolean handleEntityChangeBlock(Block block) {
+        if (block == null) return false;
+        State state = stateAt(block.getLocation());
+        if (state == null) return false;
+        BlockKey key = BlockKey.of(block.getLocation());
+        return !placedBlockOwner.containsKey(key);
     }
 
     public void handleEntityDeath(LivingEntity entity) {
@@ -266,7 +346,29 @@ public final class Type2StaticDungeonManager {
         }
     }
 
+    private State stateAt(Location location) {
+        if (location == null || location.getWorld() == null) return null;
+        for (State state : byDungeon.values()) {
+            if (state.contains(location, state.protectRadius)) return state;
+        }
+        return null;
+    }
+
+    private void removePlacedBlocks(UUID playerId) {
+        Set<BlockKey> keys = playerPlacedBlocks.remove(playerId);
+        if (keys == null) return;
+        for (BlockKey key : keys) {
+            UUID owner = placedBlockOwner.get(key);
+            if (!playerId.equals(owner)) continue;
+            World world = Bukkit.getWorld(key.worldId);
+            if (world == null) continue;
+            world.getBlockAt(key.x, key.y, key.z).setType(Material.AIR, false);
+            placedBlockOwner.remove(key);
+        }
+    }
+
     private static final class State {
+        private final String dungeonId;
         private final DungeonDefinition definition;
         private final Location entry;
         private final Location bossSpawn;
@@ -276,15 +378,29 @@ public final class Type2StaticDungeonManager {
         private final int rewardWcoin;
         private final int rewardTokens;
         private final int spawnRadius;
+        private final int protectRadius;
+        private final int leaveRadius;
         private final long bossRespawnMs;
         private final Set<UUID> mobEntities = new HashSet<>();
         private UUID bossEntity;
         private long nextBossSpawnAt = System.currentTimeMillis();
 
         private State(
-            DungeonDefinition definition, Location entry, Location bossSpawn, EntityType bossType, String bossId,
-            String zoneMode, int rewardWcoin, int rewardTokens, int spawnRadius, long bossRespawnMs
+            String dungeonId,
+            DungeonDefinition definition,
+            Location entry,
+            Location bossSpawn,
+            EntityType bossType,
+            String bossId,
+            String zoneMode,
+            int rewardWcoin,
+            int rewardTokens,
+            int spawnRadius,
+            int protectRadius,
+            int leaveRadius,
+            long bossRespawnMs
         ) {
+            this.dungeonId = dungeonId;
             this.definition = definition;
             this.entry = entry;
             this.bossSpawn = bossSpawn;
@@ -294,7 +410,16 @@ public final class Type2StaticDungeonManager {
             this.rewardWcoin = rewardWcoin;
             this.rewardTokens = rewardTokens;
             this.spawnRadius = spawnRadius;
+            this.protectRadius = protectRadius;
+            this.leaveRadius = leaveRadius;
             this.bossRespawnMs = bossRespawnMs;
+        }
+
+        private boolean contains(Location location, int radius) {
+            if (location == null || location.getWorld() == null) return false;
+            if (entry.getWorld() == null) return false;
+            if (!entry.getWorld().getUID().equals(location.getWorld().getUID())) return false;
+            return entry.distanceSquared(location) <= (double) radius * radius;
         }
     }
 }

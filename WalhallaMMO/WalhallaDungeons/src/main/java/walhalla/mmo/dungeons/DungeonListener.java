@@ -5,6 +5,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -134,6 +139,43 @@ public class DungeonListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onPlayerTeleport(PlayerTeleportEvent event) {
+        if (staticDungeonManager != null) {
+            staticDungeonManager.handlePlayerRelocation(event.getPlayer());
+        }
         plugin.getServer().getScheduler().runTask(plugin, () -> dungeonManager.enforceInstanceIsolation(event.getPlayer()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (staticDungeonManager == null) return;
+        boolean cancel = staticDungeonManager.handleBlockPlace(event.getPlayer(), event.getBlockPlaced(), event.getBlockReplacedState().getBlock());
+        if (cancel) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (staticDungeonManager == null) return;
+        boolean cancel = staticDungeonManager.handleBlockBreak(event.getPlayer(), event.getBlock());
+        if (cancel) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        if (staticDungeonManager == null) return;
+        staticDungeonManager.filterExplosion(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        if (staticDungeonManager == null) return;
+        staticDungeonManager.filterExplosion(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (staticDungeonManager == null) return;
+        if (staticDungeonManager.handleEntityChangeBlock(event.getBlock())) {
+            event.setCancelled(true);
+        }
     }
 }
