@@ -6,6 +6,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
@@ -473,6 +474,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
      * /dungeon static setboss <id> <boss_id> [boss_type]
      * /dungeon static setreward <id> <wcoin> <tokens>
      * /dungeon static setportal <id>
+     * /dungeon static setmap <id> <map_key>
      */
     private void cmdStatic(Player player, String[] args) {
         if (!player.hasPermission("walhalla.admin")) {
@@ -480,7 +482,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("\u00A7eUsage: /dungeon static <setboss|setreward|setportal> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon static <setboss|setreward|setportal|setmap> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
@@ -488,7 +490,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "setboss" -> cmdStaticSetBoss(player, args);
             case "setreward" -> cmdStaticSetReward(player, args);
             case "setportal" -> cmdStaticSetPortal(player, args);
-            default -> player.sendMessage("\u00A7cUnknown static action. Use setboss, setreward, setportal.");
+            case "setmap" -> cmdStaticSetMap(player, args);
+            default -> player.sendMessage("\u00A7cUnknown static action. Use setboss, setreward, setportal, setmap.");
         }
     }
 
@@ -578,6 +581,41 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private void cmdStaticSetMap(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setmap <id> <map_key>");
+            player.sendMessage("\u00A77Available map keys: \u00A7f" + String.join(", ", staticMapKeys()));
+            return;
+        }
+        String dungeonId = args[2];
+        String mapKey = args[3];
+        if (dungeonManager.getDefinition(dungeonId) == null) {
+            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+            return;
+        }
+
+        String mapPath = plugin.getConfig().getString("type2.map-library." + mapKey + ".schematic", "");
+        if (mapPath == null || mapPath.isBlank()) {
+            player.sendMessage("\u00A7cUnknown map key: " + mapKey);
+            player.sendMessage("\u00A77Available map keys: \u00A7f" + String.join(", ", staticMapKeys()));
+            return;
+        }
+
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".map.schematic", mapPath);
+        plugin.saveConfig();
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        player.sendMessage("\u00A7aStatic map updated for \u00A7e" + dungeonId + "\u00A7a -> \u00A7b" + mapKey);
+    }
+
+    private List<String> staticMapKeys() {
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("type2.map-library");
+        if (section == null) return List.of();
+        return new ArrayList<>(section.getKeys(false));
+    }
+
     private char tierColor(DungeonType type) {
         return switch (type) {
             case CONTESTED -> 'a';
@@ -610,6 +648,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon static setportal <id> \u00A77- [OP] set static portal at your location");
             player.sendMessage("\u00A7e/dungeon static setboss <id> <boss_id> [boss_type] \u00A77- [OP] set static boss");
             player.sendMessage("\u00A7e/dungeon static setreward <id> <wcoin> <tokens> \u00A77- [OP] set static rewards");
+            player.sendMessage("\u00A7e/dungeon static setmap <id> <map_key> \u00A77- [OP] assign static map from library");
         }
     }
 
@@ -678,7 +717,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return List.of("rebuild");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("static")) {
-            return List.of("setboss", "setreward", "setportal");
+            return List.of("setboss", "setreward", "setportal", "setmap");
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("key")) {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
@@ -694,6 +733,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setboss")) {
             return List.of("guardian_foso", "senor_tinieblas", "alma_maldita", "campeon_corrupto");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setmap")) {
+            return staticMapKeys();
         }
         return Collections.emptyList();
     }
