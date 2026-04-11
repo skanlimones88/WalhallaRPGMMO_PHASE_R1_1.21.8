@@ -29,6 +29,18 @@ type1:
       folder: "blueprints/type1/map5_modular"
 
 type2:
+  # Library of Type2 map schematics selectable by admin command:
+  # /dungeon static setmap <id> <map-key>
+  map-library:
+    raldbfar_safe:
+      schematic: "blueprints/type2/raldbfar9210241.schematic"
+    dungeon_endlessxl:
+      schematic: "blueprints/type2/dungeon1-endlessxl.schem"
+    dungeon_e870:
+      schematic: "blueprints/type2/dungeon-e870.schem"
+    catacomb:
+      schematic: "blueprints/type2/catacomb.schem"
+
   # Type 2 static dungeons (shared world, non-instanced).
   # Use:
   # /dungeon static setportal <id>
