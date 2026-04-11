@@ -20,6 +20,7 @@ import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -52,6 +53,7 @@ public final class Type2StaticDungeonManager {
     private final Map<BlockKey, String> exitTriggers = new ConcurrentHashMap<>();
     private final Map<UUID, Set<BlockKey>> playerPlacedBlocks = new ConcurrentHashMap<>();
     private final Map<BlockKey, UUID> placedBlockOwner = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<UUID>> playerDroppedItems = new ConcurrentHashMap<>();
     private int tickTaskId = -1;
 
     public Type2StaticDungeonManager(JavaPlugin plugin, DungeonManager dungeonManager, TokenManager tokenManager) {
@@ -158,7 +160,7 @@ public final class Type2StaticDungeonManager {
         String dungeonId = playerDungeon.remove(playerId);
         Location back = playerReturn.remove(playerId);
         if (dungeonId == null) return false;
-        removePlacedBlocks(playerId);
+        clearPlayerArtifacts(playerId);
         if (back != null && back.getWorld() != null) {
             player.teleport(back);
         }
@@ -170,7 +172,7 @@ public final class Type2StaticDungeonManager {
         if (playerId == null) return;
         playerDungeon.remove(playerId);
         playerReturn.remove(playerId);
-        removePlacedBlocks(playerId);
+        clearPlayerArtifacts(playerId);
     }
 
     public void handlePlayerRelocation(Player player) {
@@ -181,6 +183,30 @@ public final class Type2StaticDungeonManager {
         if (state == null || !state.contains(player.getLocation(), state.leaveRadius)) {
             clearPlayerState(player.getUniqueId());
         }
+    }
+
+    public boolean shouldBlockPvp(Player attacker, Player victim) {
+        if (attacker == null || victim == null) return false;
+        State attackerState = stateForPlayer(attacker.getUniqueId());
+        State victimState = stateForPlayer(victim.getUniqueId());
+        return isSafePve(attackerState) || isSafePve(victimState);
+    }
+
+    public boolean shouldKeepInventoryOnDeath(Player player) {
+        if (player == null) return false;
+        State state = stateForPlayer(player.getUniqueId());
+        if (state == null) return false;
+        return isSafePve(state) || isOrangeNoLoss(state);
+    }
+
+    public void trackDroppedItem(Player player, Item item) {
+        if (player == null || item == null) return;
+        State state = stateForPlayer(player.getUniqueId());
+        if (state == null) return;
+        if (!state.contains(item.getLocation(), state.leaveRadius)) return;
+        playerDroppedItems
+            .computeIfAbsent(player.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet())
+            .add(item.getUniqueId());
     }
 
     public boolean handleBlockPlace(Player player, Block block, Block replaced) {
@@ -380,6 +406,37 @@ public final class Type2StaticDungeonManager {
             world.getBlockAt(key.x, key.y, key.z).setType(Material.AIR, false);
             placedBlockOwner.remove(key);
         }
+    }
+
+    private void removeDroppedItems(UUID playerId) {
+        Set<UUID> drops = playerDroppedItems.remove(playerId);
+        if (drops == null) return;
+        for (UUID entityId : drops) {
+            var entity = Bukkit.getEntity(entityId);
+            if (entity instanceof Item item && item.isValid() && !item.isDead()) {
+                item.remove();
+            }
+        }
+    }
+
+    private void clearPlayerArtifacts(UUID playerId) {
+        removePlacedBlocks(playerId);
+        removeDroppedItems(playerId);
+    }
+
+    private State stateForPlayer(UUID playerId) {
+        if (playerId == null) return null;
+        String dungeonId = playerDungeon.get(playerId);
+        if (dungeonId == null) return null;
+        return byDungeon.get(dungeonId);
+    }
+
+    private boolean isSafePve(State state) {
+        return state != null && "safe_pve".equalsIgnoreCase(state.zoneMode);
+    }
+
+    private boolean isOrangeNoLoss(State state) {
+        return state != null && "orange_pvp_no_loss".equalsIgnoreCase(state.zoneMode);
     }
 
     private void pasteSchematicIfConfigured(ConfigurationSection mapSection, World world, String dungeonId, Location fallbackOrigin) {
