@@ -10,10 +10,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.zones.api.Zone;
-import walhalla.mmo.zones.api.ZoneType;
 import walhalla.mmo.zones.managers.ZoneManager;
-import walhalla.mmo.zones.util.ProtectedHarvestRules;
 
 import java.util.Set;
 
@@ -22,18 +21,18 @@ public class ZoneBlockListener implements Listener {
     private static final String ADMIN_PERM = "walhalla.admin.build";
 
     private static final Set<Material> PRIVATE_INTERACTABLES = Set.of(
-            Material.CHEST, Material.TRAPPED_CHEST, Material.BARREL,
-            Material.FURNACE, Material.BLAST_FURNACE, Material.SMOKER,
-            Material.DISPENSER, Material.DROPPER, Material.HOPPER,
-            Material.ANVIL, Material.CHIPPED_ANVIL, Material.DAMAGED_ANVIL,
-            Material.ENCHANTING_TABLE, Material.BREWING_STAND,
-            Material.SHULKER_BOX,
-            Material.OAK_DOOR, Material.SPRUCE_DOOR, Material.BIRCH_DOOR,
-            Material.JUNGLE_DOOR, Material.ACACIA_DOOR, Material.DARK_OAK_DOOR,
-            Material.MANGROVE_DOOR, Material.CHERRY_DOOR, Material.BAMBOO_DOOR,
-            Material.CRIMSON_DOOR, Material.WARPED_DOOR, Material.IRON_DOOR,
-            Material.OAK_TRAPDOOR, Material.IRON_TRAPDOOR,
-            Material.LEVER, Material.STONE_BUTTON, Material.OAK_BUTTON
+        Material.CHEST, Material.TRAPPED_CHEST, Material.BARREL,
+        Material.FURNACE, Material.BLAST_FURNACE, Material.SMOKER,
+        Material.DISPENSER, Material.DROPPER, Material.HOPPER,
+        Material.ANVIL, Material.CHIPPED_ANVIL, Material.DAMAGED_ANVIL,
+        Material.ENCHANTING_TABLE, Material.BREWING_STAND,
+        Material.SHULKER_BOX,
+        Material.OAK_DOOR, Material.SPRUCE_DOOR, Material.BIRCH_DOOR,
+        Material.JUNGLE_DOOR, Material.ACACIA_DOOR, Material.DARK_OAK_DOOR,
+        Material.MANGROVE_DOOR, Material.CHERRY_DOOR, Material.BAMBOO_DOOR,
+        Material.CRIMSON_DOOR, Material.WARPED_DOOR, Material.IRON_DOOR,
+        Material.OAK_TRAPDOOR, Material.IRON_TRAPDOOR,
+        Material.LEVER, Material.STONE_BUTTON, Material.OAK_BUTTON
     );
 
     private final ZoneManager zoneManager;
@@ -70,20 +69,20 @@ public class ZoneBlockListener implements Listener {
         if (zone.isPropertyZone() && PRIVATE_INTERACTABLES.contains(clicked.getType())) {
             if (!zoneManager.canInteractPrivateProperty(player, zone)) {
                 event.setCancelled(true);
-                player.sendActionBar("§c✗ Propiedad privada.");
+                player.sendActionBar(GameplayI18n.text(player, "zones.private_property"));
                 return;
             }
         }
 
         if (!zoneManager.canInteractPublic(player, clicked.getLocation())) {
             event.setCancelled(true);
-            player.sendActionBar("§cNo puedes interactuar aquí.");
+            player.sendActionBar(GameplayI18n.text(player, "zones.interact_denied"));
         }
     }
 
     private boolean canBypass(Player player) {
         return player != null
-                && player.hasPermission(ADMIN_PERM)
-                && player.getGameMode() == GameMode.CREATIVE;
+            && player.hasPermission(ADMIN_PERM)
+            && player.getGameMode() == GameMode.CREATIVE;
     }
 }

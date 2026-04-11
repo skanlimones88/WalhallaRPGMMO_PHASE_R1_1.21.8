@@ -16,6 +16,7 @@ import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.StonecuttingRecipe;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 
@@ -128,23 +129,30 @@ public final class CraftingService {
 
     public CraftResult craft(Player player, CraftingRecipe recipe, int amount) {
         if (player == null || recipe == null) {
-            return new CraftResult(false, "Invalid craft request.", 0);
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.invalid_request"), 0);
         }
         int count = Math.max(1, amount);
 
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
         if (profile == null) {
-            return new CraftResult(false, "Your profile is not loaded yet.", 0);
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.profile_not_loaded"), 0);
         }
         if (!profile.hasBranch(recipe.getBranch())) {
             return new CraftResult(false,
-                "You need branch " + recipe.getBranch().getDisplayName() + " to craft this recipe.", 0);
+                GameplayI18n.text(player, "crafting.error.branch_required", recipe.getBranch().getDisplayName()), 0);
         }
         int unlocked = unlockedTier(profile, recipe.getBranch());
         if (unlocked < recipe.getTier()) {
             return new CraftResult(false,
-                "Tier locked. " + recipe.getBranch().getDisplayName() + " is T" + unlocked
-                    + " and recipe requires T" + recipe.getTier() + ".", 0);
+                GameplayI18n.text(
+                    player,
+                    "crafting.error.tier_locked",
+                    recipe.getBranch().getDisplayName(),
+                    unlocked,
+                    recipe.getTier()
+                ),
+                0
+            );
         }
 
         // ── Mastery bonus application ─────────────────────────────────────────
@@ -154,16 +162,16 @@ public final class CraftingService {
 
         int possibleByInputs = maxCraftsByInputs(player, recipe);
         if (possibleByInputs <= 0) {
-            return new CraftResult(false, "Not enough materials.", 0);
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_materials"), 0);
         }
         int possibleByWcraft = maxCraftsByWcraft(profile, recipe, costMult);
         int possibleByOutput = maxCraftsByOutputSpace(player, recipe);
         int craftable = Math.min(count, Math.min(possibleByInputs, Math.min(possibleByWcraft, possibleByOutput)));
         if (craftable <= 0) {
             if (possibleByOutput <= 0) {
-                return new CraftResult(false, "Not enough inventory space for crafted output.", 0);
+                return new CraftResult(false, GameplayI18n.text(player, "crafting.error.no_output_space"), 0);
             }
-            return new CraftResult(false, "Not enough WCRAFT.", 0);
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_wcraft"), 0);
         }
 
         ItemStack[] storageSnapshot = cloneStorage(player.getInventory().getStorageContents());
@@ -173,14 +181,14 @@ public final class CraftingService {
         if (totalCost > 0L) {
             if (!profile.withdrawWcraft(totalCost)) {
                 player.getInventory().setStorageContents(storageSnapshot);
-                return new CraftResult(false, "Not enough WCRAFT.", 0);
+                return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_wcraft"), 0);
             }
         }
 
         if (!giveOutput(player, recipe, craftable)) {
             player.getInventory().setStorageContents(storageSnapshot);
             profile.setWcraft(wcraftBefore);
-            return new CraftResult(false, "Craft cancelled: no inventory space for output.", 0);
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.cancelled_no_space"), 0);
         }
 
         // Mastery bonus output (bonus silently skipped if no space)
@@ -210,6 +218,22 @@ public final class CraftingService {
             + ". XP +" + (xpApplied ? totalXp : 0)
             + (totalReward > 0L ? " | WCRAFT +" + totalReward : "")
             + masteryNote;
+        String masteryNoteLocalized = newMastery > 0 && newMastery % 25 == 0
+            ? GameplayI18n.text(player, "crafting.success.mastery_note", newMastery)
+            : "";
+        String rewardSegment = totalReward > 0L
+            ? GameplayI18n.text(player, "crafting.success.reward_segment", totalReward)
+            : "";
+        message = GameplayI18n.text(
+            player,
+            "crafting.success.summary",
+            craftable,
+            prettyMaterial(recipe.getOutputMaterial()),
+            recipe.getStationId().toUpperCase(Locale.ROOT),
+            (xpApplied ? totalXp : 0),
+            rewardSegment,
+            masteryNoteLocalized
+        );
         return new CraftResult(true, message, craftable);
     }
 

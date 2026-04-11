@@ -10,6 +10,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.professions.crafting.CraftingService;
 import walhalla.mmo.professions.gui.CraftingGui;
 
@@ -47,7 +48,7 @@ public final class CraftingStationListener implements Listener {
         if (clicked == Material.CRAFTING_TABLE) {
             event.setCancelled(true);
             craftingGui.openStations(player, null, 0);
-            player.sendActionBar(Component.text("Sneak + Right Click to use vanilla crafting table"));
+            player.sendActionBar(Component.text(GameplayI18n.text(player, "crafting.station.vanilla_hint")));
             return;
         }
 
