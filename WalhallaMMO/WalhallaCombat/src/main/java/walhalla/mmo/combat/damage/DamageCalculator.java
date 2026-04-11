@@ -58,7 +58,8 @@ public class DamageCalculator {
         Map.entry("TRAMPA", 1.05D),
         Map.entry("FUEGO", 1.10D),
         Map.entry("HIELO", 1.05D),
-        Map.entry("RAYO", 1.08D)
+        Map.entry("RAYO", 1.08D),
+        Map.entry("VENENO", 1.08D)
     );
 
     private final WeaponPathManager   weaponPathManager;

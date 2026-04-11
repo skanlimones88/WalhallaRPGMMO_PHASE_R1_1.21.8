@@ -126,7 +126,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private void cmdKick(Player p, String[] args) {
         if (args.length < 2) { p.sendMessage("§eUsage: /guild kick <player>"); return; }
-        Guild g = requireGuildWithRole(p, GuildRole.OFFICER);
+        Guild g = requireGuildWithRole(p, GuildRole.CAPITAN);
         if (g == null) return;
 
         Player target = Bukkit.getPlayerExact(args[1]);
@@ -183,7 +183,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
     }
 
     private void cmdDisband(Player p) {
-        Guild g = requireGuildWithRole(p, GuildRole.LEADER);
+        Guild g = requireGuildWithRole(p, GuildRole.LIDER);
         if (g == null) return;
         String name = g.getName();
         broadcastToGuild(g.getId(), "§cGuild §e" + name + " §chas been disbanded.");
@@ -225,7 +225,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private void cmdWithdraw(Player p, String[] args) {
         if (args.length < 2) { p.sendMessage("§eUsage: /guild withdraw <amount>"); return; }
-        Guild g = requireGuildWithRole(p, GuildRole.OFFICER);
+        Guild g = requireGuildWithRole(p, GuildRole.CAPITAN);
         if (g == null) return;
 
         long amount = parseLong(args[1]);
@@ -246,7 +246,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private void cmdPromote(Player p, String[] args) {
         if (args.length < 2) { p.sendMessage("§eUsage: /guild promote <player>"); return; }
-        Guild g = requireGuildWithRole(p, GuildRole.LEADER);
+        Guild g = requireGuildWithRole(p, GuildRole.LIDER);
         if (g == null) return;
 
         UUID target = findMemberUuid(g, args[1]);
@@ -266,7 +266,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private void cmdTransfer(Player p, String[] args) {
         if (args.length < 2) { p.sendMessage("§eUsage: /guild transfer <player>"); return; }
-        Guild g = requireGuildWithRole(p, GuildRole.LEADER);
+        Guild g = requireGuildWithRole(p, GuildRole.LIDER);
         if (g == null) return;
 
         UUID target = findMemberUuid(g, args[1]);
@@ -341,7 +341,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
             }
             case "primetime" -> {
                 if (args.length < 3) { p.sendMessage("§eUsage: /guild territory primetime <0-23>"); return; }
-                Guild g = requireGuildWithRole(p, GuildRole.LEADER);
+                Guild g = requireGuildWithRole(p, GuildRole.LIDER);
                 if (g == null) return;
                 if (!g.holdsTerritory()) { p.sendMessage("§cYour guild does not own a territory."); return; }
                 int hour = parseInt(args[2], -1);
@@ -359,7 +359,7 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
             }
             case "conquer" -> {
                 if (args.length < 3) { p.sendMessage("§eUsage: /guild territory conquer <id>"); return; }
-                Guild g = requireGuildWithRole(p, GuildRole.LEADER);
+                Guild g = requireGuildWithRole(p, GuildRole.LIDER);
                 if (g == null) return;
                 runAsync(() -> {
                     TerritoryManager.ConquestResult result = territoryManager.conquer(args[2], g.getId());

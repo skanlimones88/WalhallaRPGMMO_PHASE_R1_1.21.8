@@ -16,7 +16,7 @@ import java.util.logging.Logger;
  *   AXE   → DEVASTADOR | IRACUNDO
  *   HAMMER→ GUARDIAN | ROMPEMUROS
  *   BOW   → FRANCOTIRADOR | TRAMPA
- *   STAFF → FUEGO | HIELO | RAYO
+ *   STAFF → FUEGO | HIELO | RAYO | VENENO
  */
 public class SubramaManager {
 
@@ -26,7 +26,7 @@ public class SubramaManager {
         "AXE",    new String[]{"DEVASTADOR",   "IRACUNDO"},
         "HAMMER", new String[]{"GUARDIAN",     "ROMPEMUROS"},
         "BOW",    new String[]{"FRANCOTIRADOR","TRAMPA"},
-        "STAFF",  new String[]{"FUEGO",        "HIELO", "RAYO"}
+        "STAFF",  new String[]{"FUEGO",        "HIELO", "RAYO", "VENENO"}
     );
 
     private final Connection connection;

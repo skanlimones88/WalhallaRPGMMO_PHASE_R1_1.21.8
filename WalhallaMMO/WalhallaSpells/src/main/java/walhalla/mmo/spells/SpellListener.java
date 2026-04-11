@@ -470,6 +470,8 @@ public class SpellListener implements Listener {
             case "FUEGO" -> walhalla.mmo.spells.model.SpellSchool.FUEGO;
             case "HIELO" -> walhalla.mmo.spells.model.SpellSchool.HIELO;
             case "RAYO"  -> walhalla.mmo.spells.model.SpellSchool.RAYO;
+            // VENENO has no dedicated spell school yet; keep passive routing valid via ARCANO fallback.
+            case "VENENO" -> walhalla.mmo.spells.model.SpellSchool.ARCANO;
             case "ARCANO" -> walhalla.mmo.spells.model.SpellSchool.ARCANO;
             default -> null;
         };
