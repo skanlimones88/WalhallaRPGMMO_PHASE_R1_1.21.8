@@ -5,6 +5,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
@@ -16,6 +17,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -33,19 +35,22 @@ public class DungeonListener implements Listener {
     private final KeyDropManager keyDropManager;
     private final DungeonPortalManager portalManager;
     private final Type2StaticDungeonManager staticDungeonManager;
+    private final Type3TowerManager towerManager;
 
     public DungeonListener(
         JavaPlugin plugin,
         DungeonManager dungeonManager,
         KeyDropManager keyDropManager,
         DungeonPortalManager portalManager,
-        Type2StaticDungeonManager staticDungeonManager
+        Type2StaticDungeonManager staticDungeonManager,
+        Type3TowerManager towerManager
     ) {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.keyDropManager = keyDropManager;
         this.portalManager = portalManager;
         this.staticDungeonManager = staticDungeonManager;
+        this.towerManager = towerManager;
     }
 
     /** Remove player from their active session when they disconnect. */
@@ -55,6 +60,9 @@ public class DungeonListener implements Listener {
         portalManager.clearPlayerState(event.getPlayer().getUniqueId());
         if (staticDungeonManager != null) {
             staticDungeonManager.clearPlayerState(event.getPlayer().getUniqueId());
+        }
+        if (towerManager != null) {
+            towerManager.clearPlayerState(event.getPlayer().getUniqueId());
         }
     }
 
@@ -71,8 +79,28 @@ public class DungeonListener implements Listener {
         if (staticDungeonManager != null) {
             staticDungeonManager.handleEntityDeath(le);
         }
+        if (towerManager != null) {
+            towerManager.handleEntityDeath(le);
+        }
         ItemStack key = keyDropManager.tryDropKey(le);
         if (key != null) event.getDrops().add(key);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlayerDamage(EntityDamageEvent event) {
+        if (towerManager == null) return;
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (towerManager.handlePotentialLethalDamage(player, event.getFinalDamage())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlayerInteractAtEntity(PlayerInteractAtEntityEvent event) {
+        if (towerManager == null) return;
+        if (towerManager.handleCorpseInteract(event.getPlayer(), event.getRightClicked())) {
+            event.setCancelled(true);
+        }
     }
 
     /**
@@ -214,8 +242,12 @@ public class DungeonListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
-        if (staticDungeonManager == null) return;
-        staticDungeonManager.clearPlayerState(event.getPlayer().getUniqueId());
+        if (staticDungeonManager != null) {
+            staticDungeonManager.clearPlayerState(event.getPlayer().getUniqueId());
+        }
+        if (towerManager != null) {
+            towerManager.clearPlayerState(event.getPlayer().getUniqueId());
+        }
     }
 
     private Player resolveDamager(org.bukkit.entity.Entity damager) {

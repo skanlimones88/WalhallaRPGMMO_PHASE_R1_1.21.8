@@ -123,7 +123,47 @@ type2:
       protect-radius: 136
       leave-radius: 190
 
+type3:
+  # Type 3 (Tower): single arena with progressive waves and a boss per round.
+  # Party size is 1-5 players. Rewards are WCOIN only.
+  towers:
+    city_tower:
+      enabled: true
+      dungeon-id: tower_city
+      world: world
+      entry: { x: -430.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+      arena-spawn: { x: -430.5, y: 69.0, z: 274.5, yaw: 180.0, pitch: 0.0 }
+      map:
+        schematic: "blueprints/type3/marduk5.schem"
+        origin: { x: -465.0, y: 60.0, z: 240.0, yaw: 180.0, pitch: 0.0 }
+      min-players: 1
+      max-players: 5
+      arena-radius: 24
+      zone-mode: safe_pve
+      corpse-duration-seconds: 1200
+      waves:
+        base-mobs: 10
+        mobs-per-wave: 3
+        max-mobs: 100
+      rewards:
+        base-wcoin: 60
+        wcoin-per-wave: 30
+      timers:
+        start-delay-seconds: 8
+        vote-seconds: 60
+
 dungeons:
+  tower_city:
+    display-name: "Tower of the City"
+    type: DANGEROUS
+    world: world
+    entry: { x: -430.5, y: 69.0, z: 258.5, yaw: 180.0, pitch: 0.0 }
+    encounter:
+      boss-id: "tower_guardian"
+      mobs:
+        - { type: HUSK, count: 8 }
+        - { type: SPIDER, count: 6 }
+
   static_safe_portal:
     display-name: "Static Safe Dungeon"
     type: DANGEROUS

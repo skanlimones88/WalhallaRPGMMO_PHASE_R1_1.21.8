@@ -17,6 +17,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     private KeyDropManager keyDropManager;
     private DungeonPortalManager portalManager;
     private Type2StaticDungeonManager staticDungeonManager;
+    private Type3TowerManager towerManager;
 
     @Override
     public void onEnable() {
@@ -49,16 +50,25 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         }
         staticDungeonManager = new Type2StaticDungeonManager(this, dungeonManager, tokenManager);
         staticDungeonManager.reload(getConfig());
+        towerManager = new Type3TowerManager(this, dungeonManager, tokenManager);
+        towerManager.reload(getConfig());
         keyDropManager = new KeyDropManager(dungeonManager);
-        portalManager = new DungeonPortalManager(this, dungeonManager, staticDungeonManager);
+        portalManager = new DungeonPortalManager(this, dungeonManager, staticDungeonManager, towerManager);
         dungeonManager.setPortalManager(portalManager);
 
-        DungeonCommand dungeonCmd = new DungeonCommand(this, dungeonManager, tokenManager, portalManager, staticDungeonManager);
+        DungeonCommand dungeonCmd = new DungeonCommand(
+            this,
+            dungeonManager,
+            tokenManager,
+            portalManager,
+            staticDungeonManager,
+            towerManager
+        );
         getCommand("dungeon").setExecutor(dungeonCmd);
         getCommand("dungeon").setTabCompleter(dungeonCmd);
 
         getServer().getPluginManager().registerEvents(
-            new DungeonListener(this, dungeonManager, keyDropManager, portalManager, staticDungeonManager), this);
+            new DungeonListener(this, dungeonManager, keyDropManager, portalManager, staticDungeonManager, towerManager), this);
 
         int builtPortals = portalManager.rebuildConfiguredPortals();
         getLogger().info("Dungeon portals rebuilt: " + builtPortals);
@@ -71,6 +81,9 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     public void onDisable() {
         if (staticDungeonManager != null) {
             staticDungeonManager.shutdown();
+        }
+        if (towerManager != null) {
+            towerManager.shutdown();
         }
         if (portalManager != null) {
             portalManager.shutdown();

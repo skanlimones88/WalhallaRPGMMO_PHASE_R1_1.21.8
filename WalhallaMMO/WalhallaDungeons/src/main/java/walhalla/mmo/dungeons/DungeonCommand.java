@@ -34,6 +34,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private final TokenManager tokenManager;
     private final DungeonPortalManager portalManager;
     private final Type2StaticDungeonManager staticDungeonManager;
+    private final Type3TowerManager towerManager;
     private final JavaPlugin plugin;
     private final Map<UUID, PendingPartyStart> pendingPartyStartsByLeader = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> pendingPartyStartInviteToLeader = new ConcurrentHashMap<>();
@@ -66,13 +67,15 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         DungeonManager dungeonManager,
         TokenManager tokenManager,
         DungeonPortalManager portalManager,
-        Type2StaticDungeonManager staticDungeonManager
+        Type2StaticDungeonManager staticDungeonManager,
+        Type3TowerManager towerManager
     ) {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.tokenManager = tokenManager;
         this.portalManager = portalManager;
         this.staticDungeonManager = staticDungeonManager;
+        this.towerManager = towerManager;
     }
 
     @Override
@@ -111,6 +114,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "key" -> cmdKey(player, args);
             case "portal" -> cmdPortal(player, args);
             case "static" -> cmdStatic(player, args);
+            case "tower" -> cmdTower(player, args);
             default -> sendHelp(player);
         }
         return true;
@@ -616,6 +620,37 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         return new ArrayList<>(section.getKeys(false));
     }
 
+    private void cmdTower(Player player, String[] args) {
+        if (towerManager == null) {
+            player.sendMessage("§cTower system is not available.");
+            return;
+        }
+        if (args.length < 2) {
+            player.sendMessage("§eUsage: /dungeon tower <vote|abandon> ...");
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "vote" -> {
+                if (args.length < 3) {
+                    player.sendMessage("§eUsage: /dungeon tower vote <continue|exit>");
+                    return;
+                }
+                boolean handled = towerManager.handleVote(player, args[2]);
+                if (!handled) {
+                    player.sendMessage("§cYou are not in a tower run.");
+                }
+            }
+            case "abandon" -> {
+                boolean handled = towerManager.handleAbandon(player);
+                if (!handled) {
+                    player.sendMessage("§cYou are not in a tower run.");
+                }
+            }
+            default -> player.sendMessage("§cUnknown tower action. Use vote or abandon.");
+        }
+    }
+
     private char tierColor(DungeonType type) {
         return switch (type) {
             case CONTESTED -> 'a';
@@ -639,6 +674,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         player.sendMessage("\u00A7e/dungeon status            \u00A77- show your active dungeon state");
         player.sendMessage("\u00A7e/dungeon exit              \u00A77- leave current dungeon run");
         player.sendMessage("\u00A7e/dungeon tokens [player]   \u00A77- check dungeon tokens");
+        player.sendMessage("\u00A7e/dungeon tower vote <continue|exit> \u00A77- vote after each tower boss");
+        player.sendMessage("\u00A7e/dungeon tower abandon     \u00A77- leave tower and forfeit accumulated WCOIN");
         if (player.hasPermission("walhalla.admin")) {
             player.sendMessage("\u00A77Admin bypass: \u00A7e/dungeon start \u00A77does not require a key.");
             player.sendMessage("\u00A7e/dungeon worldcheck        \u00A77- [OP] verify/load instance world");
@@ -702,7 +739,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal", "static");
+            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal", "static", "tower");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
@@ -718,6 +755,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("static")) {
             return List.of("setboss", "setreward", "setportal", "setmap");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("tower")) {
+            return List.of("vote", "abandon");
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("tower") && args[1].equalsIgnoreCase("vote")) {
+            return List.of("continue", "exit");
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("key")) {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
