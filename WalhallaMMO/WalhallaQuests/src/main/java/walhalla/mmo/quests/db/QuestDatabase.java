@@ -15,23 +15,27 @@ public class QuestDatabase {
     public record QuestRow(String questId, String status, int[] progress, long startedAt) {}
 
     private final Connection conn;
+    private final Logger log;
 
     public QuestDatabase(String path, Logger log) throws SQLException {
+        this.log = log;
         conn = DriverManager.getConnection("jdbc:sqlite:" + path);
         try (var _s = conn.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
         createTables();
     }
 
     private void createTables() throws SQLException {
-        conn.createStatement().execute("""
-            CREATE TABLE IF NOT EXISTS player_quests (
-                uuid       TEXT NOT NULL,
-                quest_id   TEXT NOT NULL,
-                status     TEXT NOT NULL DEFAULT 'ACTIVE',
-                progress   TEXT NOT NULL DEFAULT '',
-                started_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-                PRIMARY KEY (uuid, quest_id)
-            )""");
+        try (var _s = conn.createStatement()) {
+            _s.execute("""
+                CREATE TABLE IF NOT EXISTS player_quests (
+                    uuid       TEXT NOT NULL,
+                    quest_id   TEXT NOT NULL,
+                    status     TEXT NOT NULL DEFAULT 'ACTIVE',
+                    progress   TEXT NOT NULL DEFAULT '',
+                    started_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+                    PRIMARY KEY (uuid, quest_id)
+                )""");
+        }
     }
 
     public Optional<QuestRow> getQuest(UUID uuid, String questId) {
@@ -39,9 +43,10 @@ public class QuestDatabase {
                 "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=? AND quest_id=?")) {
             ps.setString(1, uuid.toString());
             ps.setString(2, questId);
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) return Optional.of(parseRow(rs));
-        } catch (SQLException e) { e.printStackTrace(); }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return Optional.of(parseRow(rs));
+            }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] getQuest: " + e.getMessage()); }
         return Optional.empty();
     }
 
@@ -50,9 +55,10 @@ public class QuestDatabase {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=? AND status='ACTIVE'")) {
             ps.setString(1, uuid.toString());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) list.add(parseRow(rs));
-        } catch (SQLException e) { e.printStackTrace(); }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) list.add(parseRow(rs));
+            }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] getActiveQuests: " + e.getMessage()); }
         return list;
     }
 
@@ -61,16 +67,14 @@ public class QuestDatabase {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT quest_id, status, progress, started_at FROM player_quests WHERE uuid=?")) {
             ps.setString(1, uuid.toString());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) list.add(parseRow(rs));
-        } catch (SQLException e) { e.printStackTrace(); }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) list.add(parseRow(rs));
+            }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] getAllQuests: " + e.getMessage()); }
         return list;
     }
 
     public void startQuest(UUID uuid, String questId, int objectiveCount) {
-        String emptyProgress = "0".repeat(objectiveCount).replace("", ",").replaceFirst(",","")
-            .substring(0, Math.max(0, objectiveCount * 2 - 1));
-        // Build "0,0,0..." for N objectives
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < objectiveCount; i++) { if (i > 0) sb.append(","); sb.append("0"); }
         try (PreparedStatement ps = conn.prepareStatement(
@@ -79,7 +83,7 @@ public class QuestDatabase {
             ps.setString(2, questId);
             ps.setString(3, sb.toString());
             ps.executeUpdate();
-        } catch (SQLException e) { e.printStackTrace(); }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] startQuest: " + e.getMessage()); }
     }
 
     public void updateProgress(UUID uuid, String questId, int[] progress) {
@@ -91,7 +95,7 @@ public class QuestDatabase {
             ps.setString(2, uuid.toString());
             ps.setString(3, questId);
             ps.executeUpdate();
-        } catch (SQLException e) { e.printStackTrace(); }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] updateProgress: " + e.getMessage()); }
     }
 
     public void setStatus(UUID uuid, String questId, String status) {
@@ -101,7 +105,7 @@ public class QuestDatabase {
             ps.setString(2, uuid.toString());
             ps.setString(3, questId);
             ps.executeUpdate();
-        } catch (SQLException e) { e.printStackTrace(); }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] setStatus: " + e.getMessage()); }
     }
 
     /**
@@ -116,7 +120,7 @@ public class QuestDatabase {
             ps.setString(1, questId);
             ps.setLong(2, cutoffEpochSeconds);
             return ps.executeUpdate();
-        } catch (SQLException e) { e.printStackTrace(); return 0; }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] expireTimedOut: " + e.getMessage()); return 0; }
     }
 
     /** For repeatable quests: delete old row so the quest can be started again. */
@@ -126,7 +130,7 @@ public class QuestDatabase {
             ps.setString(1, uuid.toString());
             ps.setString(2, questId);
             ps.executeUpdate();
-        } catch (SQLException e) { e.printStackTrace(); }
+        } catch (SQLException e) { log.warning("[WalhallaQuests] deleteQuest: " + e.getMessage()); }
     }
 
     private QuestRow parseRow(ResultSet rs) throws SQLException {
