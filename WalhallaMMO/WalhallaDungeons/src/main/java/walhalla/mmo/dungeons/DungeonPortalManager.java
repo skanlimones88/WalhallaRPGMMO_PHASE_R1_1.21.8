@@ -46,6 +46,7 @@ public class DungeonPortalManager {
 
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
+    private final Type2StaticDungeonManager staticDungeonManager;
 
     private final Map<BlockKey, String> triggerBlocks = new ConcurrentHashMap<>();
     private final Map<String, Location> portalCenters = new ConcurrentHashMap<>();
@@ -62,9 +63,10 @@ public class DungeonPortalManager {
     private int fxTaskId = -1;
     private long fxTicks = 0L;
 
-    public DungeonPortalManager(JavaPlugin plugin, DungeonManager dungeonManager) {
+    public DungeonPortalManager(JavaPlugin plugin, DungeonManager dungeonManager, Type2StaticDungeonManager staticDungeonManager) {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
+        this.staticDungeonManager = staticDungeonManager;
     }
 
     public int rebuildConfiguredPortals() {
@@ -107,6 +109,10 @@ public class DungeonPortalManager {
     }
 
     public boolean handleInteract(Player player, Block clickedBlock) {
+        if (staticDungeonManager != null && staticDungeonManager.handleExitInteract(player, clickedBlock)) {
+            return true;
+        }
+
         if (clickedBlock != null) {
             UUID exitSessionId = sessionExitTriggerBlocks.get(key(clickedBlock));
             if (exitSessionId != null) {
@@ -130,6 +136,22 @@ public class DungeonPortalManager {
         }
         if (dungeonId == null) {
             return false;
+        }
+
+        if (staticDungeonManager != null && staticDungeonManager.isStaticDungeon(dungeonId)) {
+            if (isCoolingDown(player.getUniqueId())) {
+                player.sendActionBar(Component.text("Portal charging...", NamedTextColor.GRAY));
+                return true;
+            }
+            setCooldown(player.getUniqueId());
+            player.sendActionBar(Component.text("Entering " + dungeonId + "...", NamedTextColor.AQUA));
+            player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.8f, 1.2f);
+            if (staticDungeonManager.handlePortalEnter(player, dungeonId)) {
+                player.playSound(player.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.0f);
+            } else {
+                player.sendMessage("§cCould not enter this static dungeon right now.");
+            }
+            return true;
         }
 
         if (isCoolingDown(player.getUniqueId())) {

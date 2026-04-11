@@ -21,17 +21,20 @@ public class DungeonListener implements Listener {
     private final DungeonManager dungeonManager;
     private final KeyDropManager keyDropManager;
     private final DungeonPortalManager portalManager;
+    private final Type2StaticDungeonManager staticDungeonManager;
 
     public DungeonListener(
         JavaPlugin plugin,
         DungeonManager dungeonManager,
         KeyDropManager keyDropManager,
-        DungeonPortalManager portalManager
+        DungeonPortalManager portalManager,
+        Type2StaticDungeonManager staticDungeonManager
     ) {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.keyDropManager = keyDropManager;
         this.portalManager = portalManager;
+        this.staticDungeonManager = staticDungeonManager;
     }
 
     /** Remove player from their active session when they disconnect. */
@@ -39,6 +42,9 @@ public class DungeonListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         dungeonManager.removePlayerFromSession(event.getPlayer().getUniqueId());
         portalManager.clearPlayerState(event.getPlayer().getUniqueId());
+        if (staticDungeonManager != null) {
+            staticDungeonManager.clearPlayerState(event.getPlayer().getUniqueId());
+        }
     }
 
     @EventHandler
@@ -51,6 +57,9 @@ public class DungeonListener implements Listener {
     public void onEntityDeath(EntityDeathEvent event) {
         if (!(event.getEntity() instanceof org.bukkit.entity.LivingEntity le)) return;
         dungeonManager.handleEncounterMobDeath(le);
+        if (staticDungeonManager != null) {
+            staticDungeonManager.handleEntityDeath(le);
+        }
         ItemStack key = keyDropManager.tryDropKey(le);
         if (key != null) event.getDrops().add(key);
     }

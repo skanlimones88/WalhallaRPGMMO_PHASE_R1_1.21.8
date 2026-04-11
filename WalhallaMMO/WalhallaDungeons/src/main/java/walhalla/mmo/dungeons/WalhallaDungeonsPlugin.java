@@ -16,6 +16,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
     private TokenManager tokenManager;
     private KeyDropManager keyDropManager;
     private DungeonPortalManager portalManager;
+    private Type2StaticDungeonManager staticDungeonManager;
 
     @Override
     public void onEnable() {
@@ -46,8 +47,10 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         if (!dungeonManager.warmupInstanceWorld()) {
             getLogger().warning("Instance world is not available yet. Dungeon entry may fail until it can be loaded.");
         }
+        staticDungeonManager = new Type2StaticDungeonManager(this, dungeonManager, tokenManager);
+        staticDungeonManager.reload(getConfig());
         keyDropManager = new KeyDropManager(dungeonManager);
-        portalManager = new DungeonPortalManager(this, dungeonManager);
+        portalManager = new DungeonPortalManager(this, dungeonManager, staticDungeonManager);
         dungeonManager.setPortalManager(portalManager);
 
         DungeonCommand dungeonCmd = new DungeonCommand(dungeonManager, tokenManager, portalManager);
@@ -55,7 +58,7 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         getCommand("dungeon").setTabCompleter(dungeonCmd);
 
         getServer().getPluginManager().registerEvents(
-            new DungeonListener(this, dungeonManager, keyDropManager, portalManager), this);
+            new DungeonListener(this, dungeonManager, keyDropManager, portalManager, staticDungeonManager), this);
 
         int builtPortals = portalManager.rebuildConfiguredPortals();
         getLogger().info("Dungeon portals rebuilt: " + builtPortals);
@@ -66,6 +69,9 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (staticDungeonManager != null) {
+            staticDungeonManager.shutdown();
+        }
         if (portalManager != null) {
             portalManager.shutdown();
         }

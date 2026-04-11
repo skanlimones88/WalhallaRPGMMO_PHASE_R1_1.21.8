@@ -37,6 +37,25 @@ public class TokenManager {
         });
     }
 
+    public void rewardDirect(Player player, int wcoin, int tokens, String reason) {
+        if (player == null) return;
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            db.addTokens(player.getUniqueId(), Math.max(0, tokens));
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                if (wcoin > 0) {
+                    WalhallaAPI.get().getEconomy().awardWcoin(player, wcoin, reason == null ? "dungeon_reward" : reason);
+                }
+                if (tokens > 0) {
+                    player.sendMessage("§b+" + tokens + " dungeon tokens");
+                }
+                if (wcoin > 0) {
+                    player.sendMessage("§e+" + wcoin + " WCOIN");
+                }
+            });
+        });
+    }
+
     /**
      * Called when a dungeon session is cleared.
      * Rewards each participant.
