@@ -17,7 +17,7 @@ public class ModDatabase {
     private final Logger log;
 
     public ModDatabase(String path, Logger log) throws SQLException {
-        this.log = log;
+        this.log = log != null ? log : Logger.getLogger(ModDatabase.class.getName());
         conn = DriverManager.getConnection("jdbc:sqlite:" + path);
         try (var _s = conn.createStatement()) { _s.execute("PRAGMA journal_mode=WAL"); }
         createTables();
