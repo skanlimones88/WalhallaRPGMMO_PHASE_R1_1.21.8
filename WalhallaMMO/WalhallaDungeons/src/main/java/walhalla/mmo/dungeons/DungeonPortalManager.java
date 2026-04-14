@@ -10,16 +10,20 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -63,6 +67,11 @@ public class DungeonPortalManager {
 
     private int fxTaskId = -1;
     private long fxTicks = 0L;
+    private volatile boolean zoneReflectionInitialized = false;
+    private volatile Plugin zonesPlugin;
+    private volatile Method zonesGetZoneManagerMethod;
+    private volatile Method zoneManagerGetZoneMethod;
+    private volatile Method zoneGetTypeMethod;
 
     public DungeonPortalManager(
         JavaPlugin plugin,
@@ -212,7 +221,7 @@ public class DungeonPortalManager {
         }
         if (findNearestContestedPortal(player.getLocation(), HINT_DISTANCE_SQ) != null) {
             player.sendActionBar(Component.text(
-                "Contested Dungeon: click portal to reserve and enter",
+                "Open World Dungeon: click portal to reserve and enter",
                 NamedTextColor.GRAY
             ));
             return;
@@ -482,8 +491,8 @@ public class DungeonPortalManager {
     }
 
     private void spawnContestedPortalsIfNeeded() {
-        List<DungeonDefinition> contestedDefinitions = dungeonManager.getDefinitionsByType(DungeonType.CONTESTED);
-        if (contestedDefinitions.isEmpty()) {
+        Map<DungeonType, List<DungeonDefinition>> definitionsByType = collectType1Definitions();
+        if (definitionsByType.isEmpty()) {
             return;
         }
 
@@ -492,6 +501,7 @@ public class DungeonPortalManager {
             if (!online.isOnline()) continue;
             if (online.getWorld() == null) continue;
             if (dungeonManager.isDungeonInstanceWorld(online.getWorld())) continue;
+            if (isLocationProtectedCityZone(online.getLocation())) continue;
             onlinePlayers.add(online);
         }
         if (onlinePlayers.isEmpty()) {
@@ -506,22 +516,44 @@ public class DungeonPortalManager {
 
         int attempts = Math.max(4, target * 3);
         while (contestedPortals.size() < target && attempts-- > 0) {
-            if (!trySpawnContestedPortal(contestedDefinitions, onlinePlayers)) {
+            if (!trySpawnContestedPortal(definitionsByType, onlinePlayers)) {
                 continue;
             }
         }
     }
 
-    private boolean trySpawnContestedPortal(List<DungeonDefinition> contestedDefinitions, List<Player> onlinePlayers) {
-        if (contestedDefinitions.isEmpty() || onlinePlayers.isEmpty()) {
+    private Map<DungeonType, List<DungeonDefinition>> collectType1Definitions() {
+        Map<DungeonType, List<DungeonDefinition>> byType = new EnumMap<>(DungeonType.class);
+        for (DungeonType type : DungeonType.values()) {
+            List<DungeonDefinition> defs = dungeonManager.getDefinitionsByType(type);
+            if (!defs.isEmpty()) {
+                byType.put(type, defs);
+            }
+        }
+        return byType;
+    }
+
+    private boolean trySpawnContestedPortal(Map<DungeonType, List<DungeonDefinition>> definitionsByType, List<Player> onlinePlayers) {
+        if (definitionsByType.isEmpty() || onlinePlayers.isEmpty()) {
             return false;
         }
-        DungeonDefinition definition = contestedDefinitions.get(ThreadLocalRandom.current().nextInt(contestedDefinitions.size()));
         Player anchor = onlinePlayers.get(ThreadLocalRandom.current().nextInt(onlinePlayers.size()));
         Location spawnLocation = pickContestedSpawnLocation(anchor);
         if (spawnLocation == null) {
             return false;
         }
+        DungeonType spawnType = resolveType1DungeonType(spawnLocation);
+        if (spawnType == null) {
+            return false;
+        }
+        List<DungeonDefinition> candidates = definitionsByType.get(spawnType);
+        if ((candidates == null || candidates.isEmpty()) && spawnType != DungeonType.CONTESTED) {
+            candidates = definitionsByType.get(DungeonType.CONTESTED);
+        }
+        if (candidates == null || candidates.isEmpty()) {
+            return false;
+        }
+        DungeonDefinition definition = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
 
         UUID portalId = UUID.randomUUID();
         ContestedWorldPortal portal = new ContestedWorldPortal(
@@ -573,12 +605,92 @@ public class DungeonPortalManager {
             if (!hasNearbyPlayerInAdjacentChunks(candidate, CONTESTED_NEARBY_CHUNK_RADIUS)) {
                 continue;
             }
+            if (isLocationProtectedCityZone(candidate)) {
+                continue;
+            }
             if (isPortalTooClose(candidate)) {
                 continue;
             }
             return candidate;
         }
         return null;
+    }
+
+    private DungeonType resolveType1DungeonType(Location location) {
+        String zoneType = resolveZoneTypeName(location);
+        if (zoneType == null || zoneType.isBlank()) {
+            return DungeonType.CONTESTED;
+        }
+        return switch (zoneType) {
+            case "INTRAMUROS", "SAFE" -> null;
+            case "CONTESTED" -> DungeonType.CONTESTED;
+            case "DANGEROUS" -> DungeonType.DANGEROUS;
+            case "BLACK" -> DungeonType.BLACK;
+            default -> DungeonType.CONTESTED;
+        };
+    }
+
+    private boolean isLocationProtectedCityZone(Location location) {
+        String zoneType = resolveZoneTypeName(location);
+        if (zoneType == null) {
+            return false;
+        }
+        return "INTRAMUROS".equals(zoneType) || "SAFE".equals(zoneType);
+    }
+
+    private String resolveZoneTypeName(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return null;
+        }
+        if (!ensureZoneReflection()) {
+            return null;
+        }
+        try {
+            Object zoneManager = zonesGetZoneManagerMethod.invoke(zonesPlugin);
+            if (zoneManager == null) {
+                return null;
+            }
+            Object zone = zoneManagerGetZoneMethod.invoke(zoneManager, location);
+            if (zone == null) {
+                return null;
+            }
+            Object zoneType = zoneGetTypeMethod.invoke(zone);
+            if (zoneType == null) {
+                return null;
+            }
+            return zoneType.toString().toUpperCase(Locale.ROOT);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean ensureZoneReflection() {
+        if (zoneReflectionInitialized) {
+            return zonesPlugin != null && zonesGetZoneManagerMethod != null
+                && zoneManagerGetZoneMethod != null && zoneGetTypeMethod != null;
+        }
+        zoneReflectionInitialized = true;
+        try {
+            Plugin pluginRef = Bukkit.getPluginManager().getPlugin("WalhallaZones");
+            if (pluginRef == null || !pluginRef.isEnabled()) {
+                return false;
+            }
+            Method getZoneManager = pluginRef.getClass().getMethod("getZoneManager");
+            Object zoneManager = getZoneManager.invoke(pluginRef);
+            if (zoneManager == null) {
+                return false;
+            }
+            Method getZone = zoneManager.getClass().getMethod("getZone", Location.class);
+            Method getType = getZone.getReturnType().getMethod("getType");
+
+            zonesPlugin = pluginRef;
+            zonesGetZoneManagerMethod = getZoneManager;
+            zoneManagerGetZoneMethod = getZone;
+            zoneGetTypeMethod = getType;
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private boolean isSpawnLocationSafe(Location location) {
