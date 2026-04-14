@@ -14,6 +14,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.professions.crafting.CraftingRecipe;
@@ -29,11 +30,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class CraftingGui implements Listener {
-
-    private static final String TITLE_TREE = c("&0* &e&lCrafting Tree");
-    private static final String TITLE_STATIONS = c("&0* &6&lStations");
-    private static final String TITLE_RECIPES_PREFIX = c("&0* &f&l");
-    private static final String TITLE_CONFIRM = c("&0* &a&lCraft Confirm");
 
     private static final int[] GRID_21 = {
         10, 11, 12, 13, 14, 15, 16,
@@ -51,17 +47,17 @@ public final class CraftingGui implements Listener {
 
     public void openTree(Player player) {
         TreeHolder holder = new TreeHolder();
-        Inventory inv = Bukkit.createInventory(holder, 54, TITLE_TREE);
+        Inventory inv = Bukkit.createInventory(holder, 54, titleTree(player));
         holder.setInventory(inv);
         paint(inv);
 
         inv.setItem(4, button(
             Material.KNOWLEDGE_BOOK,
-            "&6&lAlbion Crafting",
+            tr(player, "&6&lAlbion Crafting", "&6&lCrafteo Albion", "&6&lCraft Albion"),
             List.of(
-                "&7Gather -> refine -> craft -> sell.",
-                "&7Use station tables in the world.",
-                "&8Sneak + Right Click = vanilla table."
+                tr(player, "&7Gather -> refine -> craft -> sell.", "&7Recolecta -> refina -> craftea -> vende.", "&7Recolte -> affine -> craft -> vends."),
+                tr(player, "&7Use station tables in the world.", "&7Usa las mesas de estacion del mundo.", "&7Utilise les tables de station dans le monde."),
+                tr(player, "&8Sneak + Right Click = vanilla table.", "&8Agacharse + clic derecho = mesa vanilla.", "&8Sneak + clic droit = table vanilla.")
             )
         ));
 
@@ -73,22 +69,34 @@ public final class CraftingGui implements Listener {
             int unlocked = profile == null ? 1 : craftingService.unlockedTier(profile, branch);
             boolean owned = profile != null && profile.hasBranch(branch);
             List<String> lore = new ArrayList<>();
-            lore.add("&7Type: &fTrade branch");
-            lore.add("&7Unlocked tier: &fT" + unlocked);
-            lore.add("&7Status: " + (owned ? "&aUnlocked" : "&cLocked"));
+            lore.add(tr(player, "&7Type: &fTrade branch", "&7Tipo: &fRama de comercio", "&7Type: &fBranche de commerce"));
+            lore.add(tr(player, "&7Unlocked tier: &fT", "&7Tier desbloqueado: &fT", "&7Tier debloque: &fT") + unlocked);
+            lore.add(tr(player, "&7Status: ", "&7Estado: ", "&7Statut: ") + (owned
+                ? tr(player, "&aUnlocked", "&aDesbloqueada", "&aDebloquee")
+                : tr(player, "&cLocked", "&cBloqueada", "&cVerrouillee")));
             lore.add("&8--------------------");
-            lore.add(owned ? "&aClick to open branch stations" : "&cYou need this branch first");
+            lore.add(owned
+                ? tr(player, "&aClick to open branch stations", "&aClic para abrir estaciones de rama", "&aClique pour ouvrir les stations de branche")
+                : tr(player, "&cYou need this branch first", "&cNecesitas esta rama primero", "&cTu as besoin de cette branche d'abord"));
             inv.setItem(slots[i], branchItem(branch, owned, unlocked, lore));
         }
 
-        inv.setItem(49, button(Material.CRAFTING_TABLE, "&bOpen All Stations", List.of("&7Browse all stations available.")));
-        inv.setItem(53, button(Material.BARRIER, "&cClose", List.of("&7Exit crafting menu.")));
+        inv.setItem(49, button(
+            Material.CRAFTING_TABLE,
+            tr(player, "&bOpen All Stations", "&bAbrir todas las estaciones", "&bOuvrir toutes les stations"),
+            List.of(tr(player, "&7Browse all stations available.", "&7Explora todas las estaciones disponibles.", "&7Parcourir toutes les stations disponibles."))
+        ));
+        inv.setItem(53, button(
+            Material.BARRIER,
+            tr(player, "&cClose", "&cCerrar", "&cFermer"),
+            List.of(tr(player, "&7Exit crafting menu.", "&7Salir del menu de crafteo.", "&7Quitter le menu de craft."))
+        ));
         player.openInventory(inv);
     }
 
     public void openStations(Player player, Branch filter, int page) {
         StationsHolder holder = new StationsHolder(filter, page);
-        Inventory inv = Bukkit.createInventory(holder, 54, TITLE_STATIONS);
+        Inventory inv = Bukkit.createInventory(holder, 54, titleStations(player));
         holder.setInventory(inv);
         paint(inv);
 
@@ -105,11 +113,12 @@ public final class CraftingGui implements Listener {
 
         inv.setItem(4, button(
             Material.SMITHING_TABLE,
-            "&6Station Directory",
+            tr(player, "&6Station Directory", "&6Directorio de estaciones", "&6Repertoire des stations"),
             List.of(
-                "&7Filter: &f" + (filter == null ? "All branches" : filter.getDisplayName()),
-                "&7Page: &f" + (safePage + 1) + "&7/&f" + totalPages,
-                "&7Stations found: &f" + stations.size()
+                tr(player, "&7Filter: &f", "&7Filtro: &f", "&7Filtre: &f")
+                    + (filter == null ? tr(player, "All branches", "Todas las ramas", "Toutes les branches") : filter.getDisplayName()),
+                tr(player, "&7Page: &f", "&7Pagina: &f", "&7Page: &f") + (safePage + 1) + "&7/&f" + totalPages,
+                tr(player, "&7Stations found: &f", "&7Estaciones encontradas: &f", "&7Stations trouvees: &f") + stations.size()
             )
         ));
 
@@ -126,11 +135,13 @@ public final class CraftingGui implements Listener {
                 : craftingService.getAccessibleRecipes(profile, station.getId()).size();
 
             List<String> lore = new ArrayList<>();
-            lore.add("&7Branch: &f" + station.getBranch().getDisplayName());
-            lore.add("&7Unlocked tier: &fT" + unlocked);
-            lore.add("&7Recipes: &f" + unlockedCount + "&8/&f" + recipeCount);
+            lore.add(tr(player, "&7Branch: &f", "&7Rama: &f", "&7Branche: &f") + station.getBranch().getDisplayName());
+            lore.add(tr(player, "&7Unlocked tier: &fT", "&7Tier desbloqueado: &fT", "&7Tier debloque: &fT") + unlocked);
+            lore.add(tr(player, "&7Recipes: &f", "&7Recetas: &f", "&7Recettes: &f") + unlockedCount + "&8/&f" + recipeCount);
             lore.add("&8--------------------");
-            lore.add(owned ? "&aClick to open recipes" : "&cBranch required");
+            lore.add(owned
+                ? tr(player, "&aClick to open recipes", "&aClic para abrir recetas", "&aClique pour ouvrir les recettes")
+                : tr(player, "&cBranch required", "&cRama requerida", "&cBranche requise"));
 
             inv.setItem(slot, button(
                 stationIcon(station.getId()),
@@ -140,23 +151,35 @@ public final class CraftingGui implements Listener {
             holder.slotToStation.put(slot, station.getId());
         }
 
-        inv.setItem(45, button(Material.ARROW, "&7Back", List.of("&7Return to crafting tree.")));
-        inv.setItem(48, button(Material.YELLOW_DYE, "&ePrev Page", List.of("&7Go to previous page.")));
-        inv.setItem(50, button(Material.YELLOW_DYE, "&eNext Page", List.of("&7Go to next page.")));
-        inv.setItem(53, button(Material.BARRIER, "&cClose", List.of("&7Exit crafting menu.")));
+        inv.setItem(45, button(Material.ARROW,
+            tr(player, "&7Back", "&7Atras", "&7Retour"),
+            List.of(tr(player, "&7Return to crafting tree.", "&7Volver al arbol de crafteo.", "&7Retourner a l'arbre de craft."))
+        ));
+        inv.setItem(48, button(Material.YELLOW_DYE,
+            tr(player, "&ePrev Page", "&ePagina anterior", "&ePage precedente"),
+            List.of(tr(player, "&7Go to previous page.", "&7Ir a la pagina anterior.", "&7Aller a la page precedente."))
+        ));
+        inv.setItem(50, button(Material.YELLOW_DYE,
+            tr(player, "&eNext Page", "&ePagina siguiente", "&ePage suivante"),
+            List.of(tr(player, "&7Go to next page.", "&7Ir a la pagina siguiente.", "&7Aller a la page suivante."))
+        ));
+        inv.setItem(53, button(Material.BARRIER,
+            tr(player, "&cClose", "&cCerrar", "&cFermer"),
+            List.of(tr(player, "&7Exit crafting menu.", "&7Salir del menu de crafteo.", "&7Quitter le menu de craft."))
+        ));
         player.openInventory(inv);
     }
 
     public void openRecipes(Player player, String stationId, int page) {
         CraftingStation station = craftingService.getStation(stationId);
         if (station == null) {
-            player.sendMessage(c("&cUnknown station: &f" + stationId));
+            player.sendMessage(c(tr(player, "&cUnknown station: &f", "&cEstacion desconocida: &f", "&cStation inconnue: &f") + stationId));
             openStations(player, null, 0);
             return;
         }
 
         RecipesHolder holder = new RecipesHolder(station.getId(), page);
-        Inventory inv = Bukkit.createInventory(holder, 54, TITLE_RECIPES_PREFIX + station.getDisplayName());
+        Inventory inv = Bukkit.createInventory(holder, 54, titleRecipes(player, station.getDisplayName()));
         holder.setInventory(inv);
         paint(inv);
 
@@ -175,10 +198,12 @@ public final class CraftingGui implements Listener {
             stationIcon(station.getId()),
             "&f" + station.getDisplayName(),
             List.of(
-                "&7Branch: &f" + station.getBranch().getDisplayName(),
-                "&7Unlocked tier: &fT" + unlockedTier,
-                "&7Status: " + (owned ? "&aUnlocked" : "&cLocked"),
-                "&7Page: &f" + (safePage + 1) + "&7/&f" + totalPages
+                tr(player, "&7Branch: &f", "&7Rama: &f", "&7Branche: &f") + station.getBranch().getDisplayName(),
+                tr(player, "&7Unlocked tier: &fT", "&7Tier desbloqueado: &fT", "&7Tier debloque: &fT") + unlockedTier,
+                tr(player, "&7Status: ", "&7Estado: ", "&7Statut: ") + (owned
+                    ? tr(player, "&aUnlocked", "&aDesbloqueada", "&aDebloquee")
+                    : tr(player, "&cLocked", "&cBloqueada", "&cVerrouillee")),
+                tr(player, "&7Page: &f", "&7Pagina: &f", "&7Page: &f") + (safePage + 1) + "&7/&f" + totalPages
             )
         ));
 
@@ -193,18 +218,20 @@ public final class CraftingGui implements Listener {
             int craftable = Math.max(0, Math.min(maxByInputs, maxByWcraft));
 
             List<String> lore = new ArrayList<>();
-            lore.add("&7Recipe: &f" + recipe.getId());
-            lore.add("&7Tier required: &fT" + recipe.getTier());
-            lore.add("&7Output: &f" + recipe.getOutputAmount() + "x " + craftingService.prettyMaterial(recipe.getOutputMaterial()));
-            lore.add("&7WCRAFT cost: &f" + recipe.getWcraftCost());
-            lore.add("&7Craftable now: &f" + craftable);
+            lore.add(tr(player, "&7Recipe: &f", "&7Receta: &f", "&7Recette: &f") + recipe.getId());
+            lore.add(tr(player, "&7Tier required: &fT", "&7Tier requerido: &fT", "&7Tier requis: &fT") + recipe.getTier());
+            lore.add(tr(player, "&7Output: &f", "&7Resultado: &f", "&7Resultat: &f") + recipe.getOutputAmount() + "x " + craftingService.prettyMaterial(recipe.getOutputMaterial()));
+            lore.add(tr(player, "&7WCRAFT cost: &f", "&7Costo WCRAFT: &f", "&7Cout WCRAFT: &f") + recipe.getWcraftCost());
+            lore.add(tr(player, "&7Craftable now: &f", "&7Fabricable ahora: &f", "&7Craftable maintenant: &f") + craftable);
             lore.add("&8--------------------");
-            lore.add("&7Inputs:");
+            lore.add(tr(player, "&7Inputs:", "&7Materiales:", "&7Materiaux:"));
             for (Map.Entry<Material, Integer> req : recipe.getInputs().entrySet()) {
                 lore.add("  &8- &f" + req.getValue() + "x " + craftingService.prettyMaterial(req.getKey()));
             }
             lore.add("&8--------------------");
-            lore.add(canCraft ? "&aClick to choose amount" : "&cLocked by branch/tier");
+            lore.add(canCraft
+                ? tr(player, "&aClick to choose amount", "&aClic para elegir cantidad", "&aClique pour choisir la quantite")
+                : tr(player, "&cLocked by branch/tier", "&cBloqueada por rama/tier", "&cVerrouillee par branche/tier"));
 
             ItemStack icon = new ItemStack(recipe.getOutputMaterial(), Math.min(64, Math.max(1, recipe.getOutputAmount())));
             ItemMeta meta = icon.getItemMeta();
@@ -220,16 +247,28 @@ public final class CraftingGui implements Listener {
             holder.slotToRecipe.put(slot, recipe.getId());
         }
 
-        inv.setItem(45, button(Material.ARROW, "&7Back", List.of("&7Return to station list.")));
-        inv.setItem(48, button(Material.YELLOW_DYE, "&ePrev Page", List.of("&7Go to previous page.")));
-        inv.setItem(50, button(Material.YELLOW_DYE, "&eNext Page", List.of("&7Go to next page.")));
-        inv.setItem(53, button(Material.BARRIER, "&cClose", List.of("&7Exit crafting menu.")));
+        inv.setItem(45, button(Material.ARROW,
+            tr(player, "&7Back", "&7Atras", "&7Retour"),
+            List.of(tr(player, "&7Return to station list.", "&7Volver a lista de estaciones.", "&7Retourner a la liste des stations."))
+        ));
+        inv.setItem(48, button(Material.YELLOW_DYE,
+            tr(player, "&ePrev Page", "&ePagina anterior", "&ePage precedente"),
+            List.of(tr(player, "&7Go to previous page.", "&7Ir a la pagina anterior.", "&7Aller a la page precedente."))
+        ));
+        inv.setItem(50, button(Material.YELLOW_DYE,
+            tr(player, "&eNext Page", "&ePagina siguiente", "&ePage suivante"),
+            List.of(tr(player, "&7Go to next page.", "&7Ir a la pagina siguiente.", "&7Aller a la page suivante."))
+        ));
+        inv.setItem(53, button(Material.BARRIER,
+            tr(player, "&cClose", "&cCerrar", "&cFermer"),
+            List.of(tr(player, "&7Exit crafting menu.", "&7Salir del menu de crafteo.", "&7Quitter le menu de craft."))
+        ));
         player.openInventory(inv);
     }
 
     private void openConfirm(Player player, String stationId, int returnPage, CraftingRecipe recipe) {
         ConfirmHolder holder = new ConfirmHolder(stationId, returnPage, recipe.getId());
-        Inventory inv = Bukkit.createInventory(holder, 27, TITLE_CONFIRM);
+        Inventory inv = Bukkit.createInventory(holder, 27, titleConfirm(player));
         holder.setInventory(inv);
         paint(inv);
 
@@ -239,36 +278,42 @@ public final class CraftingGui implements Listener {
         int maxCraftable = Math.max(0, Math.min(maxByInputs, maxByWcraft));
 
         List<String> lore = new ArrayList<>();
-        lore.add("&7Recipe: &f" + recipe.getId());
-        lore.add("&7Output: &f" + recipe.getOutputAmount() + "x " + craftingService.prettyMaterial(recipe.getOutputMaterial()));
-        lore.add("&7Tier required: &fT" + recipe.getTier());
-        lore.add("&7WCRAFT per craft: &f" + recipe.getWcraftCost());
-        lore.add("&7Max craftable now: &f" + maxCraftable);
+        lore.add(tr(player, "&7Recipe: &f", "&7Receta: &f", "&7Recette: &f") + recipe.getId());
+        lore.add(tr(player, "&7Output: &f", "&7Resultado: &f", "&7Resultat: &f") + recipe.getOutputAmount() + "x " + craftingService.prettyMaterial(recipe.getOutputMaterial()));
+        lore.add(tr(player, "&7Tier required: &fT", "&7Tier requerido: &fT", "&7Tier requis: &fT") + recipe.getTier());
+        lore.add(tr(player, "&7WCRAFT per craft: &f", "&7WCRAFT por craft: &f", "&7WCRAFT par craft: &f") + recipe.getWcraftCost());
+        lore.add(tr(player, "&7Max craftable now: &f", "&7Maximo fabricable ahora: &f", "&7Maximum craftable maintenant: &f") + maxCraftable);
         lore.add("&8--------------------");
-        lore.add("&7Inputs:");
+        lore.add(tr(player, "&7Inputs:", "&7Materiales:", "&7Materiaux:"));
         for (Map.Entry<Material, Integer> req : recipe.getInputs().entrySet()) {
             lore.add("  &8- &f" + req.getValue() + "x " + craftingService.prettyMaterial(req.getKey()));
         }
-        inv.setItem(13, button(recipe.getOutputMaterial(), "&fCraft " + craftingService.prettyMaterial(recipe.getOutputMaterial()), lore));
+        inv.setItem(13, button(recipe.getOutputMaterial(),
+            tr(player, "&fCraft ", "&fCraftear ", "&fCrafter ") + craftingService.prettyMaterial(recipe.getOutputMaterial()),
+            lore
+        ));
 
-        inv.setItem(10, amountButton("&aCraft x1", 1, maxCraftable));
-        inv.setItem(11, amountButton("&aCraft x5", 5, maxCraftable));
-        inv.setItem(12, amountButton("&aCraft x10", 10, maxCraftable));
-        inv.setItem(14, amountButton("&aCraft x32", 32, maxCraftable));
-        inv.setItem(15, amountButton("&aCraft MAX", Math.max(1, maxCraftable), maxCraftable));
-        inv.setItem(16, button(Material.ARROW, "&7Back", List.of("&7Return to station recipes.")));
+        inv.setItem(10, amountButton(player, tr(player, "&aCraft x1", "&aCraftear x1", "&aCrafter x1"), 1, maxCraftable));
+        inv.setItem(11, amountButton(player, tr(player, "&aCraft x5", "&aCraftear x5", "&aCrafter x5"), 5, maxCraftable));
+        inv.setItem(12, amountButton(player, tr(player, "&aCraft x10", "&aCraftear x10", "&aCrafter x10"), 10, maxCraftable));
+        inv.setItem(14, amountButton(player, tr(player, "&aCraft x32", "&aCraftear x32", "&aCrafter x32"), 32, maxCraftable));
+        inv.setItem(15, amountButton(player, tr(player, "&aCraft MAX", "&aCraftear MAX", "&aCrafter MAX"), Math.max(1, maxCraftable), maxCraftable));
+        inv.setItem(16, button(Material.ARROW,
+            tr(player, "&7Back", "&7Atras", "&7Retour"),
+            List.of(tr(player, "&7Return to station recipes.", "&7Volver a recetas de estacion.", "&7Retourner aux recettes de station."))
+        ));
         player.openInventory(inv);
     }
 
-    private ItemStack amountButton(String name, int amount, int maxCraftable) {
+    private ItemStack amountButton(Player player, String name, int amount, int maxCraftable) {
         List<String> lore = new ArrayList<>();
-        lore.add("&7Requested amount: &f" + amount);
-        lore.add("&7Max available now: &f" + maxCraftable);
+        lore.add(tr(player, "&7Requested amount: &f", "&7Cantidad solicitada: &f", "&7Quantite demandee: &f") + amount);
+        lore.add(tr(player, "&7Max available now: &f", "&7Max disponible ahora: &f", "&7Max disponible maintenant: &f") + maxCraftable);
         lore.add("&8--------------------");
         if (maxCraftable <= 0) {
-            lore.add("&cNot craftable right now");
+            lore.add(tr(player, "&cNot craftable right now", "&cNo se puede craftear ahora", "&cImpossible a crafter maintenant"));
         } else {
-            lore.add("&aClick to craft");
+            lore.add(tr(player, "&aClick to craft", "&aClic para craftear", "&aClique pour crafter"));
         }
         ItemStack item = button(Material.LIME_DYE, name, lore);
         ItemMeta meta = item.getItemMeta();
@@ -324,7 +369,12 @@ public final class CraftingGui implements Listener {
 
             PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
             if (profile == null || !profile.hasBranch(branch)) {
-                player.sendMessage(c("&cYou do not have this branch unlocked."));
+                player.sendMessage(c(tr(
+                    player,
+                    "&cYou do not have this branch unlocked.",
+                    "&cNo tienes esta rama desbloqueada.",
+                    "&cTu n'as pas cette branche debloquee."
+                )));
                 return;
             }
             openStations(player, branch, 0);
@@ -360,7 +410,7 @@ public final class CraftingGui implements Listener {
 
             PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
             if (profile == null || !profile.hasBranch(station.getBranch())) {
-                player.sendMessage(c("&cBranch required: &f" + station.getBranch().getDisplayName()));
+                player.sendMessage(c(tr(player, "&cBranch required: &f", "&cRama requerida: &f", "&cBranche requise: &f") + station.getBranch().getDisplayName()));
                 return;
             }
             openRecipes(player, stationId, 0);
@@ -397,11 +447,16 @@ public final class CraftingGui implements Listener {
 
             PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
             if (profile == null || !profile.hasBranch(recipe.getBranch())) {
-                player.sendMessage(c("&cBranch required: &f" + recipe.getBranch().getDisplayName()));
+                player.sendMessage(c(tr(player, "&cBranch required: &f", "&cRama requerida: &f", "&cBranche requise: &f") + recipe.getBranch().getDisplayName()));
                 return;
             }
             if (craftingService.unlockedTier(profile, recipe.getBranch()) < recipe.getTier()) {
-                player.sendMessage(c("&cTier locked for this recipe."));
+                player.sendMessage(c(tr(
+                    player,
+                    "&cTier locked for this recipe.",
+                    "&cTier bloqueado para esta receta.",
+                    "&cTier verrouille pour cette recette."
+                )));
                 return;
             }
             openConfirm(player, recipesHolder.stationId, recipesHolder.page, recipe);
@@ -419,7 +474,12 @@ public final class CraftingGui implements Listener {
 
             CraftingRecipe recipe = craftingService.findRecipe(confirmHolder.recipeId);
             if (recipe == null) {
-                player.sendMessage(c("&cRecipe no longer exists."));
+                player.sendMessage(c(tr(
+                    player,
+                    "&cRecipe no longer exists.",
+                    "&cLa receta ya no existe.",
+                    "&cLa recette n'existe plus."
+                )));
                 openRecipes(player, confirmHolder.stationId, confirmHolder.returnPage);
                 return;
             }
@@ -500,6 +560,31 @@ public final class CraftingGui implements Listener {
 
     private static String c(String text) {
         return text.replace('&', '\u00A7');
+    }
+
+    private String titleTree(Player player) {
+        return c(tr(player, "&0* &e&lCrafting Tree", "&0* &e&lArbol de Crafteo", "&0* &e&lArbre de Craft"));
+    }
+
+    private String titleStations(Player player) {
+        return c(tr(player, "&0* &6&lStations", "&0* &6&lEstaciones", "&0* &6&lStations"));
+    }
+
+    private String titleRecipes(Player player, String stationDisplayName) {
+        return c(tr(player, "&0* &f&l", "&0* &f&l", "&0* &f&l") + stationDisplayName);
+    }
+
+    private String titleConfirm(Player player) {
+        return c(tr(player, "&0* &a&lCraft Confirm", "&0* &a&lConfirmar Crafteo", "&0* &a&lConfirmer Craft"));
+    }
+
+    private String tr(Player player, String en, String es, String fr) {
+        String lang = GameplayI18n.languageFor(player);
+        return switch (lang) {
+            case "es" -> es;
+            case "fr" -> fr;
+            default -> en;
+        };
     }
 
     private abstract static class BaseHolder implements InventoryHolder {
