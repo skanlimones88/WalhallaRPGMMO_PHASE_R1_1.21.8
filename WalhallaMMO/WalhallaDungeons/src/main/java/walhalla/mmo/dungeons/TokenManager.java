@@ -3,6 +3,7 @@ package walhalla.mmo.dungeons;
 import walhalla.mmo.dungeons.db.DungeonDatabase;
 import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.zones.api.ZoneType;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -63,18 +64,21 @@ public class TokenManager {
     public void rewardClear(DungeonSession session) {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             var def  = session.getDef();
-            int baseWcoin  = def.getType().baseWcoin;
-            int baseTokens = def.getType().baseTokens;
+            ZoneType originZone = session.getOriginZone();
+            double lootMult = (originZone != null) ? originZone.getLootMultiplier() : 1.0;
+
+            int baseWcoin  = (int) Math.round(def.getType().baseWcoin  * lootMult);
+            int baseTokens = (int) Math.round(def.getType().baseTokens * lootMult);
 
             List<RewardResult> results = new ArrayList<>();
             for (UUID uuid : session.getPlayers()) {
                 boolean firstClearThisWeek = db.recordWeeklyClear(uuid, def.getId());
-                int tokenReward = firstClearThisWeek && def.getType().weeklyBonus
+                int tokenReward = (firstClearThisWeek && def.getType().weeklyBonus)
                     ? baseTokens * 2
                     : (firstClearThisWeek ? (int) (baseTokens * 1.5) : baseTokens);
 
                 db.addTokens(uuid, tokenReward);
-                results.add(new RewardResult(uuid, baseWcoin, tokenReward, firstClearThisWeek));
+                results.add(new RewardResult(uuid, baseWcoin, tokenReward, firstClearThisWeek, originZone));
             }
 
             plugin.getServer().getScheduler().runTask(plugin, () -> {
@@ -87,13 +91,14 @@ public class TokenManager {
                         result.baseWcoin(),
                         "dungeon_clear:" + session.getDef().getId()
                     );
+                    String zoneSuffix = result.originZone() != null ? " §7[" + result.originZone().name() + "]" : "";
                     String bonusMsg = result.firstClearThisWeek() ? " §6(+first-clear bonus!)" : "";
                     online.sendMessage("§aDungeon Clear! §e+" + result.baseWcoin()
-                        + " WCOIN §7| §b+" + result.tokenReward() + " tokens" + bonusMsg);
+                        + " WCOIN §7| §b+" + result.tokenReward() + " tokens" + bonusMsg + zoneSuffix);
                 }
             });
         });
     }
 
-    private record RewardResult(UUID uuid, int baseWcoin, int tokenReward, boolean firstClearThisWeek) {}
+    private record RewardResult(UUID uuid, int baseWcoin, int tokenReward, boolean firstClearThisWeek, ZoneType originZone) {}
 }

@@ -24,6 +24,7 @@ import walhalla.mmo.dungeons.model.DungeonMobSpawn;
 import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
 import walhalla.mmo.dungeons.world.VoidDungeonChunkGenerator;
+import walhalla.mmo.zones.api.ZoneType;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -357,7 +358,7 @@ public class DungeonManager {
         return startInstancedSession(initiator, dungeonId, party, bypassKeyRequirement);
     }
 
-    public PendingSessionResult createPendingWorldSession(String dungeonId, List<Player> party) {
+    public PendingSessionResult createPendingWorldSession(String dungeonId, List<Player> party, ZoneType originZone) {
         DungeonDefinition baseDef = definitions.get(dungeonId);
         if (baseDef == null) return new PendingSessionResult(StartResult.DUNGEON_NOT_FOUND, null);
 
@@ -373,7 +374,7 @@ public class DungeonManager {
         }
 
         List<UUID> expected = party.stream().map(Player::getUniqueId).toList();
-        DungeonSession session = createPortalSession(baseDef, instanceWorld, expected, false);
+        DungeonSession session = createPortalSession(baseDef, instanceWorld, expected, false, originZone);
         session.setManualExitOnly(true);
         activeSessions.put(session.getSessionId(), session);
 
@@ -478,7 +479,7 @@ public class DungeonManager {
         if (!bypassKeyRequirement && !consumeKey(initiator, dungeonId)) return StartResult.NO_KEY;
 
         List<UUID> uuids = party.stream().map(Player::getUniqueId).toList();
-        DungeonSession session = createPortalSession(baseDef, instanceWorld, uuids, true);
+        DungeonSession session = createPortalSession(baseDef, instanceWorld, uuids, true, null);
         for (Player member : party) {
             Location returnAnchor = member.getLocation();
             session.setReturnLocation(member.getUniqueId(), findSafeReturnLocation(returnAnchor));
@@ -1727,7 +1728,8 @@ public class DungeonManager {
         DungeonDefinition baseDef,
         World instanceWorld,
         List<UUID> players,
-        boolean joinImmediately
+        boolean joinImmediately,
+        ZoneType originZone
     ) {
         int slot = allocateFreeSlot();
         purgeSlotEntities(instanceWorld, slot);
@@ -1751,7 +1753,7 @@ public class DungeonManager {
             baseDef.getEncounterMobs(),
             baseDef.getBossId()
         );
-        DungeonSession session = new DungeonSession(runtimeDef, players, joinImmediately);
+        DungeonSession session = new DungeonSession(runtimeDef, players, joinImmediately, originZone);
         session.setSpawnRadius(preparedSlot.spawnRadius);
         sessionSlot.put(session.getSessionId(), slot);
         slotSession.put(slot, session.getSessionId());

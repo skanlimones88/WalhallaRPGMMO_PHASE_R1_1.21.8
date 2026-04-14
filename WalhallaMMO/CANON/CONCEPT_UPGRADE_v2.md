@@ -108,18 +108,36 @@ Afinidad 100% → Pasiva se activa + mejora todas las habilidades
 
 ### Estructura general
 
-3 tipos de dungeon mapeados a las zonas PvP:
+**Tipo 1 — Instancia privada (implementado)**
 
-| Dungeon | Zona origen | Tier gear | Jugadores | Mecánica especial |
-|---------|-------------|-----------|-----------|-------------------|
-| **Dungeon Contested** | Contested | T3-T4 | 1-3 | Normal |
-| **Dungeon Dangerous** | Dangerous | T5-T6 | 1-5 | Boss con fase |
-| **Dungeon Black** | Black | T7-T8 | 1-5 | Mecánica de raid |
-| **Dungeon Corrupted** | Black | T7-T8 | Solo 1v1 | PvP + PvE |
+- El jugador encuentra un portal en el mundo abierto (cualquier zona excepto INTRAMUROS)
+- El portal genera una instancia privada exclusiva para el jugador o su grupo
+- Las reglas de riesgo/recompensa se determinan por la **zona de origen del portal**, no por el tipo de mazmorra:
+
+| Zona donde aparece el portal | Reglas de muerte | Multiplicador de loot |
+|-----------------------------|-----------------|----------------------|
+| **Safe** | Sin pérdida de nada | ×1.0 |
+| **Contested** | Solo pérdida de durabilidad (15%) | ×1.5 |
+| **Dangerous** | Drops de inventario + durabilidad (30%) | ×2.5 |
+| **Black** | Drops de inventario + durabilidad (45%) | ×3.5 |
+
+- La mazmorra base es siempre la misma (tier CONTESTED) — la zona escala las consecuencias
+- Portales NO aparecen dentro de INTRAMUROS (ciudad protegida)
+- Primera clear semanal: tokens ×2
+
+**Tipo 4 — Las Nieblas (futuro, no implementado)**
+
+Equivalente a las Corrupted Dungeons de Albion Online:
+- Entras solo, instancia privada
+- Mobs normales + posibilidad de ser invadido por otro jugador
+- Si el invasor te mata: se lleva 50% de los tokens acumulados
+- Si matas al invasor: te quedas con sus tokens
+- Full loot de inventario al morir (independiente de zona)
+- Solo disponible en Dangerous/Black
 
 ### Acceso
 
-- **Llave de dungeon**: droppea de mobs élite en la zona correspondiente (1-5% drop rate)
+- **Llave de dungeon**: droppea de mobs élite (1-5% drop rate)
 - Los herreros pueden craftear llaves a cambio de materiales raros
 - Llave consumida al entrar — si mueres adentro, pierdes la llave
 - Sin llave = sin acceso (no hay pay-to-enter NPC)
@@ -128,28 +146,19 @@ Afinidad 100% → Pasiva se activa + mejora todas las habilidades
 
 ```
 Completar dungeon → recibe:
-├─ Tokens de Dungeon (x5-20 según dificultad)
+├─ Tokens de Dungeon (base × multiplicador de zona)
+├─ WCOIN (base × multiplicador de zona)
 ├─ Fragmentos de equipo (chance de gear T apropiado)
 └─ Bonus de primera clear semanal:
-   └─ Tokens x2 + 1 Reliquia aleatoria (cosmético o bonus temporal)
+   └─ Tokens ×2
 ```
 
 **Mercader de Dungeon** (en ciudad Safe):
 ```
-20 tokens  → Receta de gear T3-T4 (Dungeon Contested)
-40 tokens  → Receta de gear T5-T6 (Dungeon Dangerous)
-80 tokens  → Receta de gear T7-T8 (Dungeon Black)
+20 tokens  → Receta de gear T3-T4
+40 tokens  → Receta de gear T5-T6
+80 tokens  → Receta de gear T7-T8
 ```
-
-### Dungeon Corrupted (especial)
-
-Inspirado en Albion Online Corrupted Dungeons:
-- Entras solo, zona es instanciada
-- Mobs normales adentro + posibilidad de ser invadido por otro jugador
-- Si el invasor te mata: se lleva 50% de los tokens que acumulaste
-- Si matas al invasor: te quedas con sus tokens también
-- Full loot de inventario al morir dentro (como zona Black)
-- Sin dungeon corrupted disponible en Contested — solo en Dangerous/Black
 
 ### Diseño de bosses de dungeon
 

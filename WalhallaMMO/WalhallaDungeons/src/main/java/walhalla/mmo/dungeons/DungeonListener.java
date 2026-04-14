@@ -26,7 +26,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.dungeons.model.DungeonSession;
+import walhalla.mmo.zones.api.ZoneType;
 
 public class DungeonListener implements Listener {
 
@@ -232,12 +235,56 @@ public class DungeonListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
-        if (staticDungeonManager == null) return;
-        if (!staticDungeonManager.shouldKeepInventoryOnDeath(event.getEntity())) return;
-        event.setKeepInventory(true);
-        event.setKeepLevel(true);
-        event.setDroppedExp(0);
-        event.getDrops().clear();
+        Player victim = event.getEntity();
+
+        // Static dungeons (Type 2/3): always keep inventory
+        if (staticDungeonManager != null && staticDungeonManager.shouldKeepInventoryOnDeath(victim)) {
+            event.setKeepInventory(true);
+            event.setKeepLevel(true);
+            event.setDroppedExp(0);
+            event.getDrops().clear();
+            return;
+        }
+
+        // Open-world dungeon sessions (Type 1): zone-based death rules
+        DungeonSession session = dungeonManager.getSessionOf(victim.getUniqueId());
+        if (session == null) return;
+
+        ZoneType zone = session.getOriginZone();
+        if (zone == null || zone == ZoneType.SAFE || zone == ZoneType.INTRAMUROS) {
+            // Safe zone: no loss
+            event.setKeepInventory(true);
+            event.setKeepLevel(true);
+            event.setDroppedExp(0);
+            event.getDrops().clear();
+        } else if (zone == ZoneType.CONTESTED) {
+            // Contested: durability loss only, no drops
+            event.setKeepInventory(true);
+            event.setKeepLevel(true);
+            event.setDroppedExp(0);
+            event.getDrops().clear();
+            applyDurabilityLoss(victim, zone.getDurabilityLossOnDeath());
+        }
+        // DANGEROUS / BLACK: vanilla death (drops + durability) — no override needed
+    }
+
+    private void applyDurabilityLoss(Player player, double fraction) {
+        if (fraction <= 0) return;
+        for (ItemStack item : player.getInventory().getArmorContents()) {
+            applyDurabilityToItem(item, fraction);
+        }
+        applyDurabilityToItem(player.getInventory().getItemInMainHand(), fraction);
+        applyDurabilityToItem(player.getInventory().getItemInOffHand(), fraction);
+    }
+
+    private void applyDurabilityToItem(ItemStack item, double fraction) {
+        if (item == null || item.getType().isAir()) return;
+        short max = item.getType().getMaxDurability();
+        if (max <= 0) return;
+        if (!(item.getItemMeta() instanceof Damageable meta)) return;
+        int newDamage = Math.min(max - 1, meta.getDamage() + (int) (max * fraction));
+        meta.setDamage(newDamage);
+        item.setItemMeta(meta);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

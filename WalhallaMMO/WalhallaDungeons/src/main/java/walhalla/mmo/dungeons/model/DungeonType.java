@@ -1,17 +1,16 @@
 package walhalla.mmo.dungeons.model;
 
 /**
- * Dungeon tiers — aligned with zone types.
- * CONTESTED: solo-friendly, normal loot.
- * DANGEROUS: medium group, better loot.
- * BLACK: full group, best loot.
- * CORRUPTED: weekly special, max rewards.
+ * Dungeon instance types.
+ * CONTESTED: Type 1 open-world portal — same dungeon for all zones; zone determines loot/death rules.
+ * DANGEROUS, BLACK: reserved for future static/tower dungeon tiers.
+ * CORRUPTED: reserved for Type 4 "Las Nieblas" (Mists equivalent) — not yet implemented.
  */
 public enum DungeonType {
     CONTESTED (1, 4,  100, 15, false),
     DANGEROUS (2, 10, 300, 35, false),
     BLACK     (3, 20, 700, 75, false),
-    CORRUPTED (4, 25, 1500,150, true);
+    CORRUPTED (1, 1, 1500,150, true); // placeholder — solo invasion dungeon, not yet active
 
     /** Minimum players required. */
     public final int minPlayers;

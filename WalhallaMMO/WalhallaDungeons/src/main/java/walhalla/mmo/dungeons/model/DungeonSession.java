@@ -1,6 +1,7 @@
 package walhalla.mmo.dungeons.model;
 
 import org.bukkit.Location;
+import walhalla.mmo.zones.api.ZoneType;
 
 import java.util.*;
 
@@ -11,6 +12,7 @@ public class DungeonSession {
 
     private final UUID sessionId = UUID.randomUUID();
     private final DungeonDefinition definition;
+    private final ZoneType originZone; // nullable; zone where the portal spawned (Type 1 only)
     private final Set<UUID> expectedPlayers = new LinkedHashSet<>();
     private final Set<UUID> players = new LinkedHashSet<>();
     private final Set<UUID> encounterMobs = new LinkedHashSet<>();
@@ -26,11 +28,16 @@ public class DungeonSession {
     private long lastProgressAt = startedAt;
 
     public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers) {
-        this(definition, initialPlayers, true);
+        this(definition, initialPlayers, true, null);
     }
 
     public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers, boolean joinImmediately) {
+        this(definition, initialPlayers, joinImmediately, null);
+    }
+
+    public DungeonSession(DungeonDefinition definition, Collection<UUID> initialPlayers, boolean joinImmediately, ZoneType originZone) {
         this.definition = definition;
+        this.originZone = originZone;
         this.expectedPlayers.addAll(initialPlayers);
         if (joinImmediately) {
             this.players.addAll(initialPlayers);
@@ -39,6 +46,7 @@ public class DungeonSession {
 
     public UUID getSessionId()          { return sessionId; }
     public DungeonDefinition getDef()   { return definition; }
+    public ZoneType getOriginZone()     { return originZone; }
     public Set<UUID> getExpectedPlayers() { return Collections.unmodifiableSet(expectedPlayers); }
     public Set<UUID> getPlayers()       { return Collections.unmodifiableSet(players); }
     public long getStartedAt()          { return startedAt; }

@@ -551,12 +551,14 @@ public class DungeonPortalManager {
         DungeonDefinition definition = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
 
         UUID portalId = UUID.randomUUID();
+        ZoneType originZone = resolveZoneType(spawnLocation);
         ContestedWorldPortal portal = new ContestedWorldPortal(
             portalId,
             definition.getId(),
             spawnLocation,
             System.currentTimeMillis(),
-            System.currentTimeMillis() + CONTESTED_PORTAL_LIFETIME_MS
+            System.currentTimeMillis() + CONTESTED_PORTAL_LIFETIME_MS,
+            originZone
         );
         if (!buildContestedPortal(portal)) {
             removeContestedPortal(portalId, true);
@@ -613,14 +615,10 @@ public class DungeonPortalManager {
 
     private DungeonType resolveType1DungeonType(Location location) {
         ZoneType zoneType = resolveZoneType(location);
-        if (zoneType == null) {
-            return DungeonType.CONTESTED;
-        }
+        if (zoneType == null) return DungeonType.CONTESTED;
         return switch (zoneType) {
-            case INTRAMUROS -> null; // no portals inside city
-            case SAFE, CONTESTED -> DungeonType.CONTESTED;
-            case DANGEROUS -> DungeonType.DANGEROUS;
-            case BLACK -> DungeonType.BLACK;
+            case INTRAMUROS -> null; // no portals inside protected city
+            default -> DungeonType.CONTESTED; // same dungeon for all zones; zone determines loot/death rules
         };
     }
 
@@ -757,7 +755,7 @@ public class DungeonPortalManager {
 
         if (portal.reservedSessionId == null) {
             List<Player> party = dungeonManager.resolvePartyMembers(player);
-            DungeonManager.PendingSessionResult created = dungeonManager.createPendingWorldSession(portal.dungeonId, party);
+            DungeonManager.PendingSessionResult created = dungeonManager.createPendingWorldSession(portal.dungeonId, party, portal.originZone);
             if (created.result() != DungeonManager.StartResult.OK || created.sessionId() == null) {
                 switch (created.result()) {
                     case DUNGEON_NOT_FOUND -> player.sendMessage("\u00A7cUnknown dungeon: " + portal.dungeonId);
@@ -1194,17 +1192,19 @@ public class DungeonPortalManager {
         private final Location center;
         private final long createdAt;
         private final long expiresAt;
+        private final ZoneType originZone; // zone where this portal spawned — determines loot/death rules
         private final Set<UUID> allowedPlayers = new HashSet<>();
         private UUID reservedSessionId;
         private long countdownStartedAt = -1L;
         private int lastCountdownSecond = Integer.MIN_VALUE;
 
-        private ContestedWorldPortal(UUID portalId, String dungeonId, Location center, long createdAt, long expiresAt) {
+        private ContestedWorldPortal(UUID portalId, String dungeonId, Location center, long createdAt, long expiresAt, ZoneType originZone) {
             this.portalId = portalId;
             this.dungeonId = dungeonId;
             this.center = center;
             this.createdAt = createdAt;
             this.expiresAt = expiresAt;
+            this.originZone = originZone;
         }
     }
 
