@@ -126,6 +126,12 @@ type2:
 type3:
   # Type 3 (Tower): single arena with progressive waves and a boss per round.
   # Party size is 1-5 players. Rewards are WCOIN only.
+  # Library for admin command:
+  # /dungeon tower setmap <tower_id> <map_key>
+  map-library:
+    marduk5:
+      schematic: "blueprints/type3/marduk5.schem"
+
   towers:
     city_tower:
       enabled: true

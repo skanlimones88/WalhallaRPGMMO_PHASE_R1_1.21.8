@@ -26,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * /dungeon list|info|start|accept|deny|status|exit|worldcheck|tokens|complete|key|portal
+ * /dungeon list|info|start|accept|deny|status|exit|worldcheck|tokens|complete|key|portal|static|tower
  */
 public class DungeonCommand implements CommandExecutor, TabCompleter {
 
@@ -622,33 +622,402 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
     private void cmdTower(Player player, String[] args) {
         if (towerManager == null) {
-            player.sendMessage("§cTower system is not available.");
+            player.sendMessage("\u00A7cTower system is not available.");
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("§eUsage: /dungeon tower <vote|abandon> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|install|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|enable|reload> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
+        if (switch (action) {
+            case "install", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
+                 "setrewards", "settimers", "setradius", "setzone", "enable", "reload" -> true;
+            default -> false;
+        }) {
+            if (!player.hasPermission("walhalla.admin")) {
+                player.sendMessage("\u00A7cNo permission.");
+                return;
+            }
+            switch (action) {
+                case "install" -> cmdTowerInstall(player, args);
+                case "setentry" -> cmdTowerSetEntry(player, args);
+                case "setarena" -> cmdTowerSetArena(player, args);
+                case "setorigin" -> cmdTowerSetOrigin(player, args);
+                case "setmap" -> cmdTowerSetMap(player, args);
+                case "setplayers" -> cmdTowerSetPlayers(player, args);
+                case "setwaves" -> cmdTowerSetWaves(player, args);
+                case "setrewards" -> cmdTowerSetRewards(player, args);
+                case "settimers" -> cmdTowerSetTimers(player, args);
+                case "setradius" -> cmdTowerSetRadius(player, args);
+                case "setzone" -> cmdTowerSetZone(player, args);
+                case "enable" -> cmdTowerEnable(player, args);
+                case "reload" -> cmdTowerReload(player);
+                default -> player.sendMessage("\u00A7cUnknown tower action.");
+            }
+            return;
+        }
+
         switch (action) {
             case "vote" -> {
                 if (args.length < 3) {
-                    player.sendMessage("§eUsage: /dungeon tower vote <continue|exit>");
+                    player.sendMessage("\u00A7eUsage: /dungeon tower vote <continue|exit>");
                     return;
                 }
                 boolean handled = towerManager.handleVote(player, args[2]);
                 if (!handled) {
-                    player.sendMessage("§cYou are not in a tower run.");
+                    player.sendMessage("\u00A7cYou are not in a tower run.");
                 }
             }
             case "abandon" -> {
                 boolean handled = towerManager.handleAbandon(player);
                 if (!handled) {
-                    player.sendMessage("§cYou are not in a tower run.");
+                    player.sendMessage("\u00A7cYou are not in a tower run.");
                 }
             }
-            default -> player.sendMessage("§cUnknown tower action. Use vote or abandon.");
+            default -> player.sendMessage("\u00A7cUnknown tower action.");
         }
+    }
+
+    private void cmdTowerInstall(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower install <tower_id> <dungeon_id> [map_key_or_path]");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String dungeonId = args[3];
+        Location entry = player.getLocation();
+        Location arena = entry.clone().add(0.0, 0.0, 8.0);
+        Location origin = entry.clone().add(-24.0, -8.0, -24.0);
+
+        String towerRoot = "type3.towers." + towerId;
+        plugin.getConfig().set(towerRoot + ".enabled", true);
+        plugin.getConfig().set(towerRoot + ".dungeon-id", dungeonId);
+        plugin.getConfig().set(towerRoot + ".world", entry.getWorld().getName());
+        writeLocation(towerRoot + ".entry", entry);
+        writeLocation(towerRoot + ".arena-spawn", arena);
+        writeLocation(towerRoot + ".map.origin", origin);
+        plugin.getConfig().set(towerRoot + ".min-players", 1);
+        plugin.getConfig().set(towerRoot + ".max-players", 5);
+        plugin.getConfig().set(towerRoot + ".arena-radius", 24);
+        plugin.getConfig().set(towerRoot + ".zone-mode", "safe_pve");
+        plugin.getConfig().set(towerRoot + ".corpse-duration-seconds", 1200);
+        plugin.getConfig().set(towerRoot + ".waves.base-mobs", 10);
+        plugin.getConfig().set(towerRoot + ".waves.mobs-per-wave", 3);
+        plugin.getConfig().set(towerRoot + ".waves.max-mobs", 100);
+        plugin.getConfig().set(towerRoot + ".rewards.base-wcoin", 60);
+        plugin.getConfig().set(towerRoot + ".rewards.wcoin-per-wave", 30);
+        plugin.getConfig().set(towerRoot + ".timers.start-delay-seconds", 8);
+        plugin.getConfig().set(towerRoot + ".timers.vote-seconds", 60);
+        if (args.length >= 5) {
+            plugin.getConfig().set(towerRoot + ".map.schematic", resolveTowerMapPath(args[4]));
+        } else {
+            plugin.getConfig().set(towerRoot + ".map.schematic", "blueprints/type3/marduk5.schem");
+        }
+
+        String dungeonRoot = "dungeons." + dungeonId;
+        plugin.getConfig().set(dungeonRoot + ".display-name", "Tower " + towerId.replace('_', ' '));
+        plugin.getConfig().set(dungeonRoot + ".type", "DANGEROUS");
+        plugin.getConfig().set(dungeonRoot + ".world", entry.getWorld().getName());
+        writeLocation(dungeonRoot + ".entry", entry);
+        plugin.getConfig().set(dungeonRoot + ".encounter.boss-id", "tower_guardian");
+        plugin.getConfig().set(dungeonRoot + ".encounter.mobs", List.of(
+            Map.of("type", "HUSK", "count", 8),
+            Map.of("type", "SPIDER", "count", 6)
+        ));
+
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower installed: \u00A7e" + towerId + "\u00A7a -> dungeon \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetEntry(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setentry <tower_id>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        Location loc = player.getLocation();
+        plugin.getConfig().set(towerRoot + ".world", loc.getWorld().getName());
+        writeLocation(towerRoot + ".entry", loc);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        plugin.getConfig().set("dungeons." + dungeonId + ".world", loc.getWorld().getName());
+        writeLocation("dungeons." + dungeonId + ".entry", loc);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower entry updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetArena(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setarena <tower_id>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        Location loc = player.getLocation();
+        plugin.getConfig().set(towerRoot + ".world", loc.getWorld().getName());
+        writeLocation(towerRoot + ".arena-spawn", loc);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower arena spawn updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetOrigin(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setorigin <tower_id>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        Location loc = player.getLocation();
+        plugin.getConfig().set(towerRoot + ".world", loc.getWorld().getName());
+        writeLocation(towerRoot + ".map.origin", loc);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower map origin updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetMap(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setmap <tower_id> <map_key_or_path>");
+            player.sendMessage("\u00A77Available map keys: \u00A7f" + String.join(", ", towerMapKeys()));
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".map.schematic", resolveTowerMapPath(args[3]));
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower map updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetPlayers(Player player, String[] args) {
+        if (args.length < 5) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setplayers <tower_id> <min> <max>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        int min;
+        int max;
+        try {
+            min = Integer.parseInt(args[3]);
+            max = Integer.parseInt(args[4]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid numbers.");
+            return;
+        }
+        min = Math.max(1, Math.min(5, min));
+        max = Math.max(min, Math.min(5, max));
+        plugin.getConfig().set(towerRoot + ".min-players", min);
+        plugin.getConfig().set(towerRoot + ".max-players", max);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower players updated for \u00A7e" + towerId + "\u00A7a: \u00A7f" + min + "-" + max);
+    }
+
+    private void cmdTowerSetWaves(Player player, String[] args) {
+        if (args.length < 6) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setwaves <tower_id> <base> <per_wave> <max>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        int base;
+        int perWave;
+        int max;
+        try {
+            base = Integer.parseInt(args[3]);
+            perWave = Integer.parseInt(args[4]);
+            max = Integer.parseInt(args[5]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid numbers.");
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".waves.base-mobs", Math.max(4, base));
+        plugin.getConfig().set(towerRoot + ".waves.mobs-per-wave", Math.max(1, perWave));
+        plugin.getConfig().set(towerRoot + ".waves.max-mobs", Math.max(10, max));
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower wave settings updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetRewards(Player player, String[] args) {
+        if (args.length < 5) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setrewards <tower_id> <base_wcoin> <per_wave_wcoin>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        int base;
+        int perWave;
+        try {
+            base = Integer.parseInt(args[3]);
+            perWave = Integer.parseInt(args[4]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid numbers.");
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".rewards.base-wcoin", Math.max(0, base));
+        plugin.getConfig().set(towerRoot + ".rewards.wcoin-per-wave", Math.max(0, perWave));
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower rewards updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetTimers(Player player, String[] args) {
+        if (args.length < 5) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower settimers <tower_id> <start_delay_seconds> <vote_seconds>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        int startDelay;
+        int voteSeconds;
+        try {
+            startDelay = Integer.parseInt(args[3]);
+            voteSeconds = Integer.parseInt(args[4]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid numbers.");
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".timers.start-delay-seconds", Math.max(2, startDelay));
+        plugin.getConfig().set(towerRoot + ".timers.vote-seconds", Math.max(10, voteSeconds));
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower timers updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetRadius(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setradius <tower_id> <radius>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        int radius;
+        try {
+            radius = Integer.parseInt(args[3]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid radius.");
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".arena-radius", Math.max(8, radius));
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower radius updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerSetZone(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower setzone <tower_id> <safe_pve|orange_pvp_no_loss|red_pvp|black_pvp>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        String zone = args[3].toLowerCase(Locale.ROOT);
+        if (!List.of("safe_pve", "orange_pvp_no_loss", "red_pvp", "black_pvp").contains(zone)) {
+            player.sendMessage("\u00A7cInvalid zone mode.");
+            return;
+        }
+        plugin.getConfig().set(towerRoot + ".zone-mode", zone);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, "\u00A7aTower zone updated for \u00A7e" + towerId + "\u00A7a.");
+    }
+
+    private void cmdTowerEnable(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower enable <tower_id> <true|false>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        boolean enabled = Boolean.parseBoolean(args[3]);
+        plugin.getConfig().set(towerRoot + ".enabled", enabled);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId, enabled
+            ? "\u00A7aTower enabled: \u00A7e" + towerId
+            : "\u00A7eTower disabled: \u00A7e" + towerId);
+    }
+
+    private void cmdTowerReload(Player player) {
+        plugin.reloadConfig();
+        dungeonManager.loadDefinitions(plugin.getConfig());
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        if (towerManager != null) {
+            towerManager.reload(plugin.getConfig());
+        }
+        player.sendMessage("\u00A7aDungeon and tower configuration reloaded.");
+    }
+
+    private void writeLocation(String rootPath, Location location) {
+        plugin.getConfig().set(rootPath + ".x", location.getX());
+        plugin.getConfig().set(rootPath + ".y", location.getY());
+        plugin.getConfig().set(rootPath + ".z", location.getZ());
+        plugin.getConfig().set(rootPath + ".yaw", location.getYaw());
+        plugin.getConfig().set(rootPath + ".pitch", location.getPitch());
+    }
+
+    private void saveAndReloadTower(Player player, String dungeonId, String message) {
+        plugin.saveConfig();
+        dungeonManager.loadDefinitions(plugin.getConfig());
+        if (staticDungeonManager != null) {
+            staticDungeonManager.reload(plugin.getConfig());
+        }
+        if (towerManager != null) {
+            towerManager.reload(plugin.getConfig());
+        }
+        if (dungeonId != null && !dungeonId.isBlank()) {
+            portalManager.rebuildPortal(dungeonId);
+        }
+        player.sendMessage(message);
+    }
+
+    private String resolveTowerMapPath(String mapKeyOrPath) {
+        String keyPath = plugin.getConfig().getString("type3.map-library." + mapKeyOrPath + ".schematic");
+        return (keyPath == null || keyPath.isBlank()) ? mapKeyOrPath : keyPath;
+    }
+
+    private List<String> towerMapKeys() {
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("type3.map-library");
+        if (section == null) return List.of();
+        return new ArrayList<>(section.getKeys(false));
     }
 
     private char tierColor(DungeonType type) {
@@ -686,6 +1055,11 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon static setboss <id> <boss_id> [boss_type] \u00A77- [OP] set static boss");
             player.sendMessage("\u00A7e/dungeon static setreward <id> <wcoin> <tokens> \u00A77- [OP] set static rewards");
             player.sendMessage("\u00A7e/dungeon static setmap <id> <map_key> \u00A77- [OP] assign static map from library");
+            player.sendMessage("\u00A7e/dungeon tower install <tower_id> <dungeon_id> [map] \u00A77- [OP] create Type3 tower");
+            player.sendMessage("\u00A7e/dungeon tower setentry|setarena|setorigin <tower_id> \u00A77- [OP] save your location");
+            player.sendMessage("\u00A7e/dungeon tower setmap <tower_id> <map_key_or_path> \u00A77- [OP] set Type3 map");
+            player.sendMessage("\u00A7e/dungeon tower setplayers|setwaves|setrewards|settimers|setradius|setzone ...");
+            player.sendMessage("\u00A7e/dungeon tower enable <tower_id> <true|false> \u00A77- [OP] enable/disable tower");
         }
     }
 
@@ -757,10 +1131,30 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return List.of("setboss", "setreward", "setportal", "setmap");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("tower")) {
+            if (sender.hasPermission("walhalla.admin")) {
+                return List.of("vote", "abandon", "install", "setentry", "setarena", "setorigin", "setmap", "setplayers",
+                    "setwaves", "setrewards", "settimers", "setradius", "setzone", "enable", "reload");
+            }
             return List.of("vote", "abandon");
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("tower") && args[1].equalsIgnoreCase("vote")) {
             return List.of("continue", "exit");
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("tower")
+            && List.of("setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
+            "setrewards", "settimers", "setradius", "setzone", "enable").contains(args[1].toLowerCase(Locale.ROOT))) {
+            ConfigurationSection section = plugin.getConfig().getConfigurationSection("type3.towers");
+            if (section == null) return List.of();
+            return new ArrayList<>(section.getKeys(false));
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("tower") && args[1].equalsIgnoreCase("setmap")) {
+            return towerMapKeys();
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("tower") && args[1].equalsIgnoreCase("setzone")) {
+            return List.of("safe_pve", "orange_pvp_no_loss", "red_pvp", "black_pvp");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("tower") && args[1].equalsIgnoreCase("enable")) {
+            return List.of("true", "false");
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("key")) {
             return List.of("CONTESTED", "DANGEROUS", "BLACK", "CORRUPTED");
