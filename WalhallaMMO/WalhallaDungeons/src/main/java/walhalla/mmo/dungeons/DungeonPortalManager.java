@@ -618,7 +618,9 @@ public class DungeonPortalManager {
         if (zoneType == null) return DungeonType.CONTESTED;
         return switch (zoneType) {
             case INTRAMUROS -> null; // no portals inside protected city
-            default -> DungeonType.CONTESTED; // same dungeon for all zones; zone determines loot/death rules
+            case SAFE, CONTESTED -> DungeonType.CONTESTED;
+            case DANGEROUS -> DungeonType.DANGEROUS;
+            case BLACK -> DungeonType.BLACK;
         };
     }
 

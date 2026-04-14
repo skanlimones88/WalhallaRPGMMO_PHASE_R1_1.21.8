@@ -7,6 +7,7 @@ import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import walhalla.mmo.core.api.WalhallaAPI;
@@ -20,6 +21,8 @@ import walhalla.mmo.zones.util.ProtectedHarvestRules;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -40,6 +43,9 @@ public class ZoneManager {
     private final List<Zone> zones = new ArrayList<>();
     private Zone overworldDefaultZone;
     private WorldGuardZoneResolver worldGuardResolver;
+    private Object dungeonManager;
+    private Method dungeonGetSessionOf;
+    private Method dungeonSessionGetOriginZone;
 
     private final Map<UUID, Zone> playerZoneCache = new ConcurrentHashMap<>();
 
@@ -201,7 +207,7 @@ public class ZoneManager {
     public void startDetector() {
         detectTask = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : plugin.getServer().getOnlinePlayers()) {
-                Zone current = getZone(player.getLocation());
+                Zone current = resolveZoneForPlayer(player);
                 Zone prev = playerZoneCache.put(player.getUniqueId(), current);
                 if (prev == null || !prev.getId().equals(current.getId())) {
                     ZoneChangeEvent event = new ZoneChangeEvent(player, prev, current);
@@ -382,7 +388,10 @@ public class ZoneManager {
     }
 
     public Zone getPlayerZone(Player player) {
-        return playerZoneCache.getOrDefault(player.getUniqueId(), getZone(player.getLocation()));
+        if (player == null) {
+            return overworldDefaultZone;
+        }
+        return playerZoneCache.getOrDefault(player.getUniqueId(), resolveZoneForPlayer(player));
     }
 
     public void invalidatePlayer(UUID uuid) {
@@ -391,6 +400,92 @@ public class ZoneManager {
 
     public ZoneType getZoneType(Player player) {
         return getPlayerZone(player).getType();
+    }
+
+    private Zone resolveZoneForPlayer(Player player) {
+        if (player == null) {
+            return overworldDefaultZone;
+        }
+        Zone dungeonZone = resolveDungeonSessionZone(player);
+        if (dungeonZone != null) {
+            return dungeonZone;
+        }
+        return getZone(player.getLocation());
+    }
+
+    private Zone resolveDungeonSessionZone(Player player) {
+        if (player == null || player.getWorld() == null) {
+            return null;
+        }
+        String worldName = player.getWorld().getName().toLowerCase(Locale.ROOT);
+        if (!worldName.startsWith("walhalla_dungeons")) {
+            return null;
+        }
+        if (!resolveDungeonIntegrationIfNeeded()) {
+            return null;
+        }
+        try {
+            Object session = dungeonGetSessionOf.invoke(dungeonManager, player.getUniqueId());
+            if (session == null) {
+                return null;
+            }
+            if (dungeonSessionGetOriginZone == null) {
+                dungeonSessionGetOriginZone = session.getClass().getMethod("getOriginZone");
+            }
+            Object rawZone = dungeonSessionGetOriginZone.invoke(session);
+            if (rawZone instanceof ZoneType zoneType) {
+                return dungeonVirtualZone(zoneType);
+            }
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    private boolean resolveDungeonIntegrationIfNeeded() {
+        if (dungeonManager != null && dungeonGetSessionOf != null) {
+            return true;
+        }
+        Plugin dungeons = plugin.getServer().getPluginManager().getPlugin("WalhallaDungeons");
+        if (dungeons == null || !dungeons.isEnabled()) {
+            return false;
+        }
+        Object manager = null;
+        try {
+            manager = dungeons.getClass().getMethod("getDungeonManager").invoke(dungeons);
+        } catch (ReflectiveOperationException ignored) {
+        }
+        if (manager == null) {
+            try {
+                Field field = dungeons.getClass().getDeclaredField("dungeonManager");
+                field.setAccessible(true);
+                manager = field.get(dungeons);
+            } catch (ReflectiveOperationException ignored) {
+                return false;
+            }
+        }
+        if (manager == null) {
+            return false;
+        }
+        try {
+            Method getSessionOf = manager.getClass().getMethod("getSessionOf", UUID.class);
+            dungeonManager = manager;
+            dungeonGetSessionOf = getSessionOf;
+            return true;
+        } catch (ReflectiveOperationException ignored) {
+            return false;
+        }
+    }
+
+    private Zone dungeonVirtualZone(ZoneType type) {
+        String zoneName = switch (type) {
+            case INTRAMUROS -> "Dungeon Intramuros";
+            case SAFE -> "Dungeon Safe";
+            case CONTESTED -> "Dungeon Contested";
+            case DANGEROUS -> "Dungeon Dangerous";
+            case BLACK -> "Dungeon Black";
+        };
+        return new Zone("dungeon_origin_" + type.name().toLowerCase(Locale.ROOT), zoneName, type);
     }
 
     public int getZoneCount() { return zones.size(); }
