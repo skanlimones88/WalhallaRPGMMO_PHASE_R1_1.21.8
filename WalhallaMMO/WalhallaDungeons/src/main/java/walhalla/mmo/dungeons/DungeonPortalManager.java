@@ -10,20 +10,19 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
+import walhalla.mmo.zones.WalhallaZonesPlugin;
+import walhalla.mmo.zones.api.ZoneType;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -67,11 +66,6 @@ public class DungeonPortalManager {
 
     private int fxTaskId = -1;
     private long fxTicks = 0L;
-    private volatile boolean zoneReflectionInitialized = false;
-    private volatile Plugin zonesPlugin;
-    private volatile Method zonesGetZoneManagerMethod;
-    private volatile Method zoneManagerGetZoneMethod;
-    private volatile Method zoneGetTypeMethod;
 
     public DungeonPortalManager(
         JavaPlugin plugin,
@@ -525,6 +519,7 @@ public class DungeonPortalManager {
     private Map<DungeonType, List<DungeonDefinition>> collectType1Definitions() {
         Map<DungeonType, List<DungeonDefinition>> byType = new EnumMap<>(DungeonType.class);
         for (DungeonType type : DungeonType.values()) {
+            if (type == DungeonType.CORRUPTED) continue; // CORRUPTED is not an open-world portal type
             List<DungeonDefinition> defs = dungeonManager.getDefinitionsByType(type);
             if (!defs.isEmpty()) {
                 byType.put(type, defs);
@@ -617,80 +612,33 @@ public class DungeonPortalManager {
     }
 
     private DungeonType resolveType1DungeonType(Location location) {
-        String zoneType = resolveZoneTypeName(location);
-        if (zoneType == null || zoneType.isBlank()) {
+        ZoneType zoneType = resolveZoneType(location);
+        if (zoneType == null) {
             return DungeonType.CONTESTED;
         }
         return switch (zoneType) {
-            case "INTRAMUROS", "SAFE" -> null;
-            case "CONTESTED" -> DungeonType.CONTESTED;
-            case "DANGEROUS" -> DungeonType.DANGEROUS;
-            case "BLACK" -> DungeonType.BLACK;
-            default -> DungeonType.CONTESTED;
+            case INTRAMUROS -> null; // no portals inside city
+            case SAFE, CONTESTED -> DungeonType.CONTESTED;
+            case DANGEROUS -> DungeonType.DANGEROUS;
+            case BLACK -> DungeonType.BLACK;
         };
     }
 
     private boolean isLocationProtectedCityZone(Location location) {
-        String zoneType = resolveZoneTypeName(location);
-        if (zoneType == null) {
-            return false;
-        }
-        return "INTRAMUROS".equals(zoneType) || "SAFE".equals(zoneType);
+        ZoneType zoneType = resolveZoneType(location);
+        return zoneType == ZoneType.INTRAMUROS;
     }
 
-    private String resolveZoneTypeName(Location location) {
+    private ZoneType resolveZoneType(Location location) {
         if (location == null || location.getWorld() == null) {
             return null;
         }
-        if (!ensureZoneReflection()) {
+        WalhallaZonesPlugin zonesPlugin = (WalhallaZonesPlugin) Bukkit.getPluginManager().getPlugin("WalhallaZones");
+        if (zonesPlugin == null || !zonesPlugin.isEnabled()) {
             return null;
         }
-        try {
-            Object zoneManager = zonesGetZoneManagerMethod.invoke(zonesPlugin);
-            if (zoneManager == null) {
-                return null;
-            }
-            Object zone = zoneManagerGetZoneMethod.invoke(zoneManager, location);
-            if (zone == null) {
-                return null;
-            }
-            Object zoneType = zoneGetTypeMethod.invoke(zone);
-            if (zoneType == null) {
-                return null;
-            }
-            return zoneType.toString().toUpperCase(Locale.ROOT);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private boolean ensureZoneReflection() {
-        if (zoneReflectionInitialized) {
-            return zonesPlugin != null && zonesGetZoneManagerMethod != null
-                && zoneManagerGetZoneMethod != null && zoneGetTypeMethod != null;
-        }
-        zoneReflectionInitialized = true;
-        try {
-            Plugin pluginRef = Bukkit.getPluginManager().getPlugin("WalhallaZones");
-            if (pluginRef == null || !pluginRef.isEnabled()) {
-                return false;
-            }
-            Method getZoneManager = pluginRef.getClass().getMethod("getZoneManager");
-            Object zoneManager = getZoneManager.invoke(pluginRef);
-            if (zoneManager == null) {
-                return false;
-            }
-            Method getZone = zoneManager.getClass().getMethod("getZone", Location.class);
-            Method getType = getZone.getReturnType().getMethod("getType");
-
-            zonesPlugin = pluginRef;
-            zonesGetZoneManagerMethod = getZoneManager;
-            zoneManagerGetZoneMethod = getZone;
-            zoneGetTypeMethod = getType;
-            return true;
-        } catch (Exception ex) {
-            return false;
-        }
+        var zone = zonesPlugin.getZoneManager().getZone(location);
+        return zone != null ? zone.getType() : null;
     }
 
     private boolean isSpawnLocationSafe(Location location) {
