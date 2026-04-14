@@ -8,10 +8,17 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.zones.api.Zone;
+import walhalla.mmo.zones.api.ZoneType;
 import walhalla.mmo.zones.managers.ZoneManager;
 
 import java.util.Set;
@@ -58,6 +65,57 @@ public class ZoneBlockListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onIgnite(BlockIgniteEvent event) {
+        if (!isProtectedZone(event.getBlock().getLocation())) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (player != null && canBypass(player)) {
+            return;
+        }
+        event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBurn(BlockBurnEvent event) {
+        if (isProtectedZone(event.getBlock().getLocation())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSpread(BlockSpreadEvent event) {
+        Material newType = event.getNewState().getType();
+        if (newType != Material.FIRE && newType != Material.SOUL_FIRE) {
+            return;
+        }
+        if (isProtectedZone(event.getBlock().getLocation())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFlow(BlockFromToEvent event) {
+        Material source = event.getBlock().getType();
+        if (source != Material.LAVA && source != Material.WATER) {
+            return;
+        }
+        if (isProtectedZone(event.getToBlock().getLocation())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(block -> isProtectedZone(block.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(block -> isProtectedZone(block.getLocation()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInteract(PlayerInteractEvent event) {
         Block clicked = event.getClickedBlock();
         Player player = event.getPlayer();
@@ -84,5 +142,14 @@ public class ZoneBlockListener implements Listener {
         return player != null
             && player.hasPermission(ADMIN_PERM)
             && player.getGameMode() == GameMode.CREATIVE;
+    }
+
+    private boolean isProtectedZone(org.bukkit.Location location) {
+        Zone zone = zoneManager.getZone(location);
+        if (zone == null) {
+            return false;
+        }
+        ZoneType type = zone.getType();
+        return type == ZoneType.INTRAMUROS || type == ZoneType.SAFE;
     }
 }
