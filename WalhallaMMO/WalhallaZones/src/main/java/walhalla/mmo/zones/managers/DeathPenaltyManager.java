@@ -40,7 +40,9 @@ public class DeathPenaltyManager {
      */
     public void applyPenalties(Player player, Location deathLocation) {
         ZoneType zone = zoneManager.getZoneType(player);
-        if (zone.isProtectedCityZone()) return;
+        // Intramuros is the only city-core protected area.
+        // SAFE still has no-loss behavior via zone tuning (0 durability loss, no inventory drop).
+        if (zone == ZoneType.INTRAMUROS) return;
 
         // 1. Durability loss on equipped gear
         applyDurabilityLoss(player, zone.getDurabilityLossOnDeath());

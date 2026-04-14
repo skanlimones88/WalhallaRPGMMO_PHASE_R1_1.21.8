@@ -40,7 +40,13 @@ public enum ZoneType {
     public double getLootMultiplier() { return lootMultiplier; }
     public boolean isPvpPossible() { return pvpForced || pvpOptIn; }
 
+    /**
+     * City-core protection.
+     *
+     * <p>Only INTRAMUROS is considered "city protected".
+     * SAFE is a non-PvP/non-loss region, but not the inner city.</p>
+     */
     public boolean isProtectedCityZone() {
-        return this == INTRAMUROS || this == SAFE;
+        return this == INTRAMUROS;
     }
 }

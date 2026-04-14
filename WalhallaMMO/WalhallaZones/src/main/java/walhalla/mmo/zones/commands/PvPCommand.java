@@ -24,8 +24,13 @@ public class PvPCommand implements CommandExecutor {
 
         ZoneType zone = zoneManager.getZoneType(player);
         if (!zone.isPvpOptIn()) {
-            if (zone.isProtectedCityZone()) sender.sendMessage("§c[Walhalla] PvP is not available in protected city zones.");
-            else sender.sendMessage("§c[Walhalla] PvP is already forced active in " + zone + " zone.");
+            if (zone == ZoneType.INTRAMUROS) {
+                sender.sendMessage("§c[Walhalla] PvP no está disponible en intramuros.");
+            } else if (!zone.isPvpPossible()) {
+                sender.sendMessage("§c[Walhalla] PvP no está disponible en zona " + zone + ".");
+            } else {
+                sender.sendMessage("§c[Walhalla] PvP is already forced active in " + zone + " zone.");
+            }
             return true;
         }
 

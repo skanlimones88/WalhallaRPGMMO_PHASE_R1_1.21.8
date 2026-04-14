@@ -150,6 +150,7 @@ public class ZoneBlockListener implements Listener {
             return false;
         }
         ZoneType type = zone.getType();
-        return type == ZoneType.INTRAMUROS || type == ZoneType.SAFE;
+        // City hard-protection applies only to intramuros.
+        return type == ZoneType.INTRAMUROS;
     }
 }
