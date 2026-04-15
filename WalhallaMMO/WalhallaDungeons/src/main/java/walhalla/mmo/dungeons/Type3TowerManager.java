@@ -36,6 +36,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -58,6 +59,21 @@ public final class Type3TowerManager {
     private static final String EXIT_MENU_TITLE = "§0Tower Exit";
     private static final int EXIT_MENU_CONFIRM_SLOT = 2;
     private static final int EXIT_MENU_CANCEL_SLOT = 6;
+
+    public record TowerAdminStatus(
+        String towerId,
+        String dungeonId,
+        String world,
+        boolean active,
+        String runId,
+        String phase,
+        int players,
+        int alivePlayers,
+        long secondsToNextPhase,
+        double entryX,
+        double entryY,
+        double entryZ
+    ) {}
 
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
@@ -177,6 +193,39 @@ public final class Type3TowerManager {
 
     public boolean isTowerDungeon(String dungeonId) {
         return towersByDungeon.containsKey(dungeonId);
+    }
+
+    public List<TowerAdminStatus> getTowerAdminStatuses() {
+        long now = System.currentTimeMillis();
+        List<TowerAdminStatus> statuses = new ArrayList<>();
+        for (TowerConfig tower : towersByDungeon.values()) {
+            TowerRun run = tower.activeRunId == null ? null : runs.get(tower.activeRunId);
+            boolean active = run != null;
+            String runId = active ? run.runId.toString() : "-";
+            String phase = active ? run.phase.name() : "IDLE";
+            int players = active ? run.players.size() : 0;
+            int alive = active ? run.alivePlayers.size() : 0;
+            long seconds = active && run.nextPhaseAt > 0L
+                ? Math.max(0L, (run.nextPhaseAt - now + 999L) / 1000L)
+                : 0L;
+            String worldName = tower.entry.getWorld() == null ? "?" : tower.entry.getWorld().getName();
+            statuses.add(new TowerAdminStatus(
+                tower.id,
+                tower.dungeonId,
+                worldName,
+                active,
+                runId,
+                phase,
+                players,
+                alive,
+                seconds,
+                tower.entry.getX(),
+                tower.entry.getY(),
+                tower.entry.getZ()
+            ));
+        }
+        statuses.sort(Comparator.comparing(TowerAdminStatus::towerId));
+        return statuses;
     }
 
     public int forceResetTower(String towerId) {
