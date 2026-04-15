@@ -43,13 +43,23 @@ type2:
 
   # Type 2 static dungeons (shared world, non-instanced).
   # Use:
+  # /dungeon static install <id> [zone_mode] [map_key]
   # /dungeon static setportal <id>
+  # /dungeon static setentry <id>
+  # /dungeon static setexit <id>
+  # /dungeon static setbossspawn <id>
+  # /dungeon static setspawnradius <id> <radius>
+  # /dungeon static setzone <id> <safe_pve|orange_pvp_no_loss|red_pvp|black_pvp>
+  # /dungeon static setdifficulty <id> <easy|normal|hard|elite>
   # /dungeon static setboss <id> <boss_id> [boss_type]
   # /dungeon static setreward <id> <wcoin> <tokens>
+  # /dungeon static mobspawn <add|list|remove|clear> <id> [index]
+  # /dungeon static chest <save|list|remove|clear> <id> [index]
   dungeons:
     static_safe_portal:
       enabled: true
       zone-mode: safe_pve
+      difficulty: normal
       world: walhalla_dungeons_static
       map:
         schematic: "blueprints/type2/raldbfar9210241.schematic"
@@ -69,6 +79,7 @@ type2:
     static_orange_portal:
       enabled: true
       zone-mode: orange_pvp_no_loss
+      difficulty: hard
       world: walhalla_dungeons_static
       map:
         schematic: "blueprints/type2/static_orange_portal.schem"
@@ -88,6 +99,7 @@ type2:
     static_red_portal:
       enabled: true
       zone-mode: red_pvp
+      difficulty: hard
       world: walhalla_dungeons_static
       map:
         schematic: "blueprints/type2/static_red_portal.schem"
@@ -107,6 +119,7 @@ type2:
     static_black_portal:
       enabled: true
       zone-mode: black_pvp
+      difficulty: elite
       world: walhalla_dungeons_static
       map:
         schematic: "blueprints/type2/static_black_portal.schem"

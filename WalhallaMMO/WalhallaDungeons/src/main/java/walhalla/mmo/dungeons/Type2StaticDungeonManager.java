@@ -16,13 +16,18 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonMobSpawn;
@@ -31,6 +36,7 @@ import walhalla.mmo.dungeons.model.DungeonType;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -97,7 +103,10 @@ public final class Type2StaticDungeonManager {
             int leaveRadius = Math.max(protectRadius, section.getInt("leave-radius", protectRadius + 48));
             long bossRespawnMs = Math.max(30, section.getInt("boss.respawn-seconds", 300)) * 1000L;
             String zoneMode = section.getString("zone-mode", "safe_pve");
+            DifficultyProfile difficulty = DifficultyProfile.fromKey(section.getString("difficulty", "normal"));
             EntityType bossType = parseBossType(section.getString("boss.type", ""), fallbackBossType(def.getType()));
+            List<Location> manualMobSpawns = readMobSpawns(section.getMapList("mob-spawns"), world);
+            List<ChestTemplate> chestTemplates = readChestTemplates(section.getMapList("chests"), world);
 
             State state = new State(
                 dungeonId,
@@ -112,7 +121,10 @@ public final class Type2StaticDungeonManager {
                 spawnRadius,
                 protectRadius,
                 leaveRadius,
-                bossRespawnMs
+                bossRespawnMs,
+                difficulty,
+                manualMobSpawns,
+                chestTemplates
             );
             byDungeon.put(dungeonId, state);
             registerExitTrigger(dungeonId, exit);
@@ -289,6 +301,7 @@ public final class Type2StaticDungeonManager {
             });
             ensureCyclicMobs(state);
             ensureBoss(state, now);
+            ensureConfiguredChests(state);
         }
     }
 
@@ -299,12 +312,14 @@ public final class Type2StaticDungeonManager {
         }
         if (targets.isEmpty()) return;
 
-        int missing = Math.max(0, targets.size() - state.mobEntities.size());
+        int desiredCount = Math.max(1, (int) Math.round(targets.size() * state.difficulty.mobCountMultiplier));
+        int missing = Math.max(0, desiredCount - state.mobEntities.size());
         for (int i = 0; i < missing; i++) {
             EntityType type = targets.get(ThreadLocalRandom.current().nextInt(targets.size()));
-            Location spawnLoc = randomSpawn(state.entry, state.spawnRadius);
+            Location spawnLoc = nextMobSpawn(state);
             LivingEntity mob = (LivingEntity) state.entry.getWorld().spawnEntity(spawnLoc, type);
             mob.addScoreboardTag("walhalla_type2_static_mob");
+            applyDifficultyAttributes(mob, state.difficulty, false);
             state.mobEntities.add(mob.getUniqueId());
         }
     }
@@ -322,7 +337,20 @@ public final class Type2StaticDungeonManager {
         boss.setCustomName("§5[Boss] " + label);
         boss.setCustomNameVisible(true);
         boss.addScoreboardTag("walhalla_type2_static_boss");
+        applyDifficultyAttributes(boss, state.difficulty, true);
         state.bossEntity = boss.getUniqueId();
+    }
+
+    private Location nextMobSpawn(State state) {
+        if (state.manualMobSpawns.isEmpty()) {
+            return randomSpawn(state.entry, state.spawnRadius);
+        }
+        int idx = ThreadLocalRandom.current().nextInt(state.manualMobSpawns.size());
+        Location base = state.manualMobSpawns.get(idx).clone();
+        if (isSafe(base)) {
+            return base;
+        }
+        return randomSpawn(base, Math.max(2, Math.min(8, state.spawnRadius / 3)));
     }
 
     private Location randomSpawn(Location center, int radius) {
@@ -443,6 +471,124 @@ public final class Type2StaticDungeonManager {
         return state != null && "orange_pvp_no_loss".equalsIgnoreCase(state.zoneMode);
     }
 
+    private void applyDifficultyAttributes(LivingEntity entity, DifficultyProfile difficulty, boolean boss) {
+        if (entity == null || difficulty == null) return;
+        double healthMultiplier = boss ? difficulty.bossHealthMultiplier : difficulty.mobHealthMultiplier;
+        double damageMultiplier = boss ? difficulty.bossDamageMultiplier : difficulty.mobDamageMultiplier;
+        scaleAttribute(entity, Attribute.MAX_HEALTH, healthMultiplier, true);
+        scaleAttribute(entity, Attribute.ATTACK_DAMAGE, damageMultiplier, false);
+        scaleAttribute(entity, Attribute.ARMOR, Math.max(1.0, healthMultiplier * 0.85), false);
+    }
+
+    private void scaleAttribute(LivingEntity entity, Attribute attribute, double multiplier, boolean refillHealth) {
+        if (multiplier <= 0.0) return;
+        AttributeInstance instance = entity.getAttribute(attribute);
+        if (instance == null) return;
+
+        double base = instance.getBaseValue();
+        double scaled = Math.max(1.0D, base * multiplier);
+        instance.setBaseValue(scaled);
+        if (refillHealth && attribute == Attribute.MAX_HEALTH) {
+            double max = instance.getValue();
+            entity.setHealth(Math.max(1.0D, max));
+        }
+    }
+
+    private void ensureConfiguredChests(State state) {
+        if (state.chestTemplates.isEmpty()) return;
+        for (ChestTemplate template : state.chestTemplates) {
+            World world = Bukkit.getWorld(template.location.getWorld().getUID());
+            if (world == null) continue;
+            Block block = world.getBlockAt(
+                template.location.getBlockX(),
+                template.location.getBlockY(),
+                template.location.getBlockZ()
+            );
+            if (!(block.getState() instanceof Container container)) continue;
+            Inventory inv = container.getInventory();
+            ItemStack[] desired = new ItemStack[inv.getSize()];
+            for (Map.Entry<Integer, ItemStack> row : template.itemsBySlot.entrySet()) {
+                int slot = row.getKey();
+                if (slot < 0 || slot >= desired.length) continue;
+                desired[slot] = row.getValue() == null ? null : row.getValue().clone();
+            }
+            if (!inventoryDiffers(inv.getContents(), desired)) continue;
+            inv.setContents(desired);
+            container.update(true, false);
+        }
+    }
+
+    private boolean inventoryDiffers(ItemStack[] current, ItemStack[] desired) {
+        int size = Math.max(current == null ? 0 : current.length, desired == null ? 0 : desired.length);
+        for (int i = 0; i < size; i++) {
+            ItemStack a = (current != null && i < current.length) ? current[i] : null;
+            ItemStack b = (desired != null && i < desired.length) ? desired[i] : null;
+            if (!itemEquals(a, b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean itemEquals(ItemStack a, ItemStack b) {
+        if (a == null || a.getType().isAir()) return b == null || b.getType().isAir();
+        if (b == null || b.getType().isAir()) return false;
+        return a.isSimilar(b) && a.getAmount() == b.getAmount();
+    }
+
+    private List<Location> readMobSpawns(List<Map<?, ?>> rows, World world) {
+        if (rows == null || rows.isEmpty()) return List.of();
+        List<Location> result = new ArrayList<>();
+        for (Map<?, ?> row : rows) {
+            double x = readMapDouble(row, "x", Double.NaN);
+            double y = readMapDouble(row, "y", Double.NaN);
+            double z = readMapDouble(row, "z", Double.NaN);
+            if (Double.isNaN(x) || Double.isNaN(y) || Double.isNaN(z)) continue;
+            float yaw = (float) readMapDouble(row, "yaw", 0.0);
+            float pitch = (float) readMapDouble(row, "pitch", 0.0);
+            result.add(new Location(world, x, y, z, yaw, pitch));
+        }
+        return result;
+    }
+
+    private List<ChestTemplate> readChestTemplates(List<Map<?, ?>> rows, World world) {
+        if (rows == null || rows.isEmpty()) return List.of();
+        List<ChestTemplate> result = new ArrayList<>();
+        for (Map<?, ?> row : rows) {
+            double x = readMapDouble(row, "x", Double.NaN);
+            double y = readMapDouble(row, "y", Double.NaN);
+            double z = readMapDouble(row, "z", Double.NaN);
+            if (Double.isNaN(x) || Double.isNaN(y) || Double.isNaN(z)) continue;
+            float yaw = (float) readMapDouble(row, "yaw", 0.0);
+            float pitch = (float) readMapDouble(row, "pitch", 0.0);
+            Location loc = new Location(world, x, y, z, yaw, pitch);
+
+            Map<Integer, ItemStack> itemsBySlot = new LinkedHashMap<>();
+            Object rawItems = row.get("items");
+            if (rawItems instanceof List<?> list) {
+                for (Object raw : list) {
+                    if (!(raw instanceof Map<?, ?> itemRow)) continue;
+                    int slot = (int) Math.floor(readMapDouble(itemRow, "slot", -1));
+                    Object itemObj = itemRow.get("item");
+                    if (slot < 0 || !(itemObj instanceof ItemStack item)) continue;
+                    itemsBySlot.put(slot, item.clone());
+                }
+            }
+            result.add(new ChestTemplate(loc, itemsBySlot));
+        }
+        return result;
+    }
+
+    private double readMapDouble(Map<?, ?> row, String key, double fallback) {
+        Object raw = row.get(key);
+        if (raw instanceof Number number) return number.doubleValue();
+        try {
+            return raw == null ? fallback : Double.parseDouble(String.valueOf(raw));
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
     private void pasteSchematicIfConfigured(ConfigurationSection mapSection, World world, String dungeonId, Location fallbackOrigin) {
         if (mapSection == null || world == null) return;
         String schematicPath = mapSection.getString("schematic", "");
@@ -530,6 +676,9 @@ public final class Type2StaticDungeonManager {
         private final int protectRadius;
         private final int leaveRadius;
         private final long bossRespawnMs;
+        private final DifficultyProfile difficulty;
+        private final List<Location> manualMobSpawns;
+        private final List<ChestTemplate> chestTemplates;
         private final Set<UUID> mobEntities = new HashSet<>();
         private UUID bossEntity;
         private long nextBossSpawnAt = System.currentTimeMillis();
@@ -547,7 +696,10 @@ public final class Type2StaticDungeonManager {
             int spawnRadius,
             int protectRadius,
             int leaveRadius,
-            long bossRespawnMs
+            long bossRespawnMs,
+            DifficultyProfile difficulty,
+            List<Location> manualMobSpawns,
+            List<ChestTemplate> chestTemplates
         ) {
             this.dungeonId = dungeonId;
             this.definition = definition;
@@ -562,6 +714,9 @@ public final class Type2StaticDungeonManager {
             this.protectRadius = protectRadius;
             this.leaveRadius = leaveRadius;
             this.bossRespawnMs = bossRespawnMs;
+            this.difficulty = difficulty == null ? DifficultyProfile.NORMAL : difficulty;
+            this.manualMobSpawns = List.copyOf(manualMobSpawns == null ? List.of() : manualMobSpawns);
+            this.chestTemplates = List.copyOf(chestTemplates == null ? List.of() : chestTemplates);
         }
 
         private boolean contains(Location location, int radius) {
@@ -569,6 +724,63 @@ public final class Type2StaticDungeonManager {
             if (entry.getWorld() == null) return false;
             if (!entry.getWorld().getUID().equals(location.getWorld().getUID())) return false;
             return entry.distanceSquared(location) <= (double) radius * radius;
+        }
+    }
+
+    private static final class ChestTemplate {
+        private final Location location;
+        private final Map<Integer, ItemStack> itemsBySlot;
+
+        private ChestTemplate(Location location, Map<Integer, ItemStack> itemsBySlot) {
+            this.location = location;
+            this.itemsBySlot = Map.copyOf(itemsBySlot == null ? Map.of() : itemsBySlot);
+        }
+    }
+
+    private enum DifficultyProfile {
+        EASY("easy", 0.80, 0.90, 0.90, 0.90, 0.90),
+        NORMAL("normal", 1.00, 1.00, 1.00, 1.00, 1.00),
+        HARD("hard", 1.35, 1.20, 1.20, 1.45, 1.30),
+        ELITE("elite", 1.80, 1.35, 1.35, 2.00, 1.60);
+
+        private final String key;
+        private final double mobCountMultiplier;
+        private final double mobHealthMultiplier;
+        private final double mobDamageMultiplier;
+        private final double bossHealthMultiplier;
+        private final double bossDamageMultiplier;
+
+        DifficultyProfile(
+            String key,
+            double mobCountMultiplier,
+            double mobHealthMultiplier,
+            double mobDamageMultiplier,
+            double bossHealthMultiplier,
+            double bossDamageMultiplier
+        ) {
+            this.key = key;
+            this.mobCountMultiplier = mobCountMultiplier;
+            this.mobHealthMultiplier = mobHealthMultiplier;
+            this.mobDamageMultiplier = mobDamageMultiplier;
+            this.bossHealthMultiplier = bossHealthMultiplier;
+            this.bossDamageMultiplier = bossDamageMultiplier;
+        }
+
+        private static DifficultyProfile fromKey(String raw) {
+            if (raw == null || raw.isBlank()) return NORMAL;
+            String normalized = raw.toLowerCase(Locale.ROOT);
+            for (DifficultyProfile profile : values()) {
+                if (profile.key.equals(normalized)) {
+                    return profile;
+                }
+            }
+            return switch (normalized) {
+                case "facil", "f\u00E1cil", "easy" -> EASY;
+                case "normal", "medium", "medio" -> NORMAL;
+                case "hard", "dificil", "dif\u00EDcil" -> HARD;
+                case "elite", "extreme", "extremo" -> ELITE;
+                default -> NORMAL;
+            };
         }
     }
 }
