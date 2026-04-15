@@ -14,9 +14,11 @@ import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.util.SideEffectSet;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.ArmorStand;
@@ -24,7 +26,11 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -49,6 +55,9 @@ import java.nio.file.StandardCopyOption;
 public final class Type3TowerManager {
 
     private static final String ROOT = "type3.towers";
+    private static final String EXIT_MENU_TITLE = "§0Tower Exit";
+    private static final int EXIT_MENU_CONFIRM_SLOT = 2;
+    private static final int EXIT_MENU_CANCEL_SLOT = 6;
 
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
@@ -60,6 +69,9 @@ public final class Type3TowerManager {
     private final Map<UUID, Location> playerReturn = new ConcurrentHashMap<>();
     private final Map<UUID, CorpseData> corpseByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, CorpseData> corpseByEntity = new ConcurrentHashMap<>();
+    private final Map<UUID, TowerExitPrompt> exitPromptByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<BlockKey>> runExitTriggers = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<BlockKey, Material>> runExitOriginalBlocks = new ConcurrentHashMap<>();
 
     private int tickTaskId = -1;
 
@@ -155,6 +167,9 @@ public final class Type3TowerManager {
         runs.clear();
         playerRun.clear();
         playerReturn.clear();
+        exitPromptByPlayer.clear();
+        runExitTriggers.clear();
+        runExitOriginalBlocks.clear();
         for (TowerConfig tower : towersByDungeon.values()) {
             tower.activeRunId = null;
         }
@@ -162,6 +177,27 @@ public final class Type3TowerManager {
 
     public boolean isTowerDungeon(String dungeonId) {
         return towersByDungeon.containsKey(dungeonId);
+    }
+
+    public int forceResetTower(String towerId) {
+        if (towerId == null || towerId.isBlank()) {
+            return 0;
+        }
+        String normalized = towerId.toLowerCase(Locale.ROOT);
+        int closed = 0;
+        for (TowerRun run : new ArrayList<>(runs.values())) {
+            if (!run.tower.id.equalsIgnoreCase(normalized) && !run.tower.dungeonId.equalsIgnoreCase(normalized)) {
+                continue;
+            }
+            closeRun(run, true, "§eTower reset by admin.");
+            closed++;
+        }
+        for (TowerConfig tower : towersByDungeon.values()) {
+            if (tower.id.equalsIgnoreCase(normalized) || tower.dungeonId.equalsIgnoreCase(normalized)) {
+                tower.activeRunId = null;
+            }
+        }
+        return closed;
     }
 
     public boolean handlePortalEnter(Player player, String dungeonId) {
@@ -191,6 +227,7 @@ public final class Type3TowerManager {
         TowerRun run = new TowerRun(tower);
         runs.put(run.runId, run);
         tower.activeRunId = run.runId;
+        buildRunExitPortal(run);
 
         for (Player member : party) {
             UUID playerId = member.getUniqueId();
@@ -206,7 +243,84 @@ public final class Type3TowerManager {
         run.phase = Phase.PREPARING;
         run.nextPhaseAt = System.currentTimeMillis() + tower.startDelayMs;
         broadcast(run, "§7First wave starts in " + (tower.startDelayMs / 1000L) + " seconds.");
+        broadcast(run, "§7Touch the portal to open the exit menu. Confirm to abandon or vote exit.");
         return true;
+    }
+
+    public boolean handleRunPortalInteract(Player player, Block clickedBlock) {
+        if (player == null || clickedBlock == null) {
+            return false;
+        }
+        TowerRun run = runFor(player.getUniqueId());
+        if (run == null) {
+            return false;
+        }
+        Set<BlockKey> triggers = runExitTriggers.get(run.runId);
+        if (triggers == null || !triggers.contains(BlockKey.of(clickedBlock))) {
+            return false;
+        }
+        openExitPrompt(player, run);
+        return true;
+    }
+
+    public boolean handleExitMenuClick(InventoryClickEvent event) {
+        if (event == null || !(event.getWhoClicked() instanceof Player player)) {
+            return false;
+        }
+        TowerExitPrompt prompt = exitPromptByPlayer.get(player.getUniqueId());
+        if (prompt == null) {
+            return false;
+        }
+        if (!EXIT_MENU_TITLE.equals(event.getView().getTitle())) {
+            return false;
+        }
+
+        event.setCancelled(true);
+        int slot = event.getRawSlot();
+        if (slot == EXIT_MENU_CANCEL_SLOT) {
+            exitPromptByPlayer.remove(player.getUniqueId());
+            player.closeInventory();
+            player.sendMessage("\u00A77Exit cancelled. You remain in the tower.");
+            return true;
+        }
+        if (slot != EXIT_MENU_CONFIRM_SLOT) {
+            return true;
+        }
+
+        exitPromptByPlayer.remove(player.getUniqueId());
+        TowerRun run = runs.get(prompt.runId);
+        if (run == null) {
+            player.closeInventory();
+            player.sendMessage("\u00A7cThis tower run is no longer active.");
+            return true;
+        }
+
+        if (prompt.mode == ExitMode.VOTE_EXIT) {
+            if (run.phase != Phase.VOTING) {
+                player.closeInventory();
+                player.sendMessage("\u00A7cVoting phase has ended.");
+                return true;
+            }
+            run.votedExit.add(player.getUniqueId());
+            player.closeInventory();
+            player.sendMessage("\u00A7eVote registered: EXIT");
+            return true;
+        }
+
+        run.wcoinBank.put(player.getUniqueId(), 0);
+        player.closeInventory();
+        removePlayerFromRun(run, player.getUniqueId(), false, "\u00A7cYou abandoned the tower and lost your accumulated WCOIN.");
+        return true;
+    }
+
+    public void handleExitMenuClose(InventoryCloseEvent event) {
+        if (event == null || !(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        if (!EXIT_MENU_TITLE.equals(event.getView().getTitle())) {
+            return;
+        }
+        exitPromptByPlayer.remove(player.getUniqueId());
     }
 
     public boolean handleVote(Player player, String vote) {
@@ -362,6 +476,7 @@ public final class Type3TowerManager {
         if (playerId == null) {
             return;
         }
+        exitPromptByPlayer.remove(playerId);
         CorpseData corpse = corpseByPlayer.remove(playerId);
         if (corpse != null) {
             cleanupCorpse(corpse, false);
@@ -533,6 +648,7 @@ public final class Type3TowerManager {
 
         Location back = playerReturn.remove(playerId);
         playerRun.remove(playerId);
+        exitPromptByPlayer.remove(playerId);
         run.players.remove(playerId);
         run.alivePlayers.remove(playerId);
         run.wcoinBank.remove(playerId);
@@ -565,6 +681,7 @@ public final class Type3TowerManager {
         }
         despawnTracked(run.waveMobs);
         despawnEntity(run.bossEntityId);
+        unregisterRunExitPortal(run.runId);
         runs.remove(run.runId);
         if (run.tower.activeRunId != null && run.tower.activeRunId.equals(run.runId)) {
             run.tower.activeRunId = null;
@@ -712,6 +829,140 @@ public final class Type3TowerManager {
         }
     }
 
+    private void openExitPrompt(Player player, TowerRun run) {
+        ExitMode mode = run.phase == Phase.VOTING ? ExitMode.VOTE_EXIT : ExitMode.ABANDON;
+        String confirmName = mode == ExitMode.VOTE_EXIT ? "\u00A7aConfirm EXIT vote" : "\u00A7cConfirm ABANDON";
+        String detail1 = mode == ExitMode.VOTE_EXIT
+            ? "\u00A77You will leave after this round."
+            : "\u00A77Leave now and lose banked WCOIN.";
+        String detail2 = mode == ExitMode.VOTE_EXIT
+            ? "\u00A77No vote means continue."
+            : "\u00A77Use this if the run is too hard.";
+
+        exitPromptByPlayer.put(player.getUniqueId(), new TowerExitPrompt(run.runId, mode));
+        Inventory menu = Bukkit.createInventory(null, 9, EXIT_MENU_TITLE);
+        menu.setItem(EXIT_MENU_CONFIRM_SLOT, menuItem(Material.LIME_DYE, confirmName, detail1, detail2));
+        menu.setItem(EXIT_MENU_CANCEL_SLOT, menuItem(Material.BARRIER, "\u00A77Cancel", "\u00A77Stay in the tower."));
+        player.openInventory(menu);
+    }
+
+    private ItemStack menuItem(Material material, String name, String... loreLines) {
+        ItemStack stack = new ItemStack(material);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(name);
+            List<String> lore = new ArrayList<>();
+            if (loreLines != null) {
+                for (String line : loreLines) {
+                    if (line != null && !line.isBlank()) {
+                        lore.add(line);
+                    }
+                }
+            }
+            if (!lore.isEmpty()) {
+                meta.setLore(lore);
+            }
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private void buildRunExitPortal(TowerRun run) {
+        if (run == null || run.tower == null || run.tower.arenaSpawn == null || run.tower.arenaSpawn.getWorld() == null) {
+            return;
+        }
+        Location anchor = run.tower.arenaSpawn.clone();
+        World world = anchor.getWorld();
+        Facing facing = Facing.fromYaw(anchor.getYaw());
+        int baseX = anchor.getBlockX();
+        int baseY = anchor.getBlockY();
+        int baseZ = anchor.getBlockZ();
+        int localZ = -4;
+
+        for (int x = -1; x <= 1; x++) {
+            for (int y = 0; y <= 3; y++) {
+                boolean frame = Math.abs(x) == 1 || y == 3;
+                Material material = frame ? Material.CRYING_OBSIDIAN : Material.AIR;
+                setRunTrackedType(run.runId, world, baseX, baseY, baseZ, facing, x, y, localZ, material);
+                registerRunExitTrigger(run.runId, world, baseX, baseY, baseZ, facing, x, y, localZ);
+            }
+            setRunTrackedType(run.runId, world, baseX, baseY, baseZ, facing, x, -1, localZ, Material.POLISHED_DEEPSLATE);
+        }
+
+        setRunTrackedType(run.runId, world, baseX, baseY, baseZ, facing, 0, 0, localZ, Material.RESPAWN_ANCHOR);
+        setRunTrackedType(run.runId, world, baseX, baseY, baseZ, facing, -2, 0, localZ, Material.SOUL_CAMPFIRE);
+        setRunTrackedType(run.runId, world, baseX, baseY, baseZ, facing, 2, 0, localZ, Material.SOUL_CAMPFIRE);
+    }
+
+    private void unregisterRunExitPortal(UUID runId) {
+        Map<BlockKey, Material> original = runExitOriginalBlocks.remove(runId);
+        if (original != null) {
+            for (Map.Entry<BlockKey, Material> entry : original.entrySet()) {
+                BlockKey key = entry.getKey();
+                World world = Bukkit.getWorld(key.worldId);
+                if (world == null) {
+                    continue;
+                }
+                Block block = world.getBlockAt(key.x, key.y, key.z);
+                block.setType(entry.getValue(), false);
+            }
+        }
+        runExitTriggers.remove(runId);
+    }
+
+    private void registerRunExitTrigger(
+        UUID runId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        runExitTriggers.computeIfAbsent(runId, ignored -> new HashSet<>()).add(BlockKey.of(block));
+    }
+
+    private void setRunTrackedType(
+        UUID runId,
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ,
+        Material material
+    ) {
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        BlockKey blockKey = BlockKey.of(block);
+        runExitOriginalBlocks
+            .computeIfAbsent(runId, ignored -> new HashMap<>())
+            .putIfAbsent(blockKey, block.getType());
+        block.setType(material, false);
+    }
+
+    private Block blockAt(
+        World world,
+        int baseX,
+        int baseY,
+        int baseZ,
+        Facing facing,
+        int localX,
+        int localY,
+        int localZ
+    ) {
+        return switch (facing) {
+            case NORTH -> world.getBlockAt(baseX + localX, baseY + localY, baseZ + localZ);
+            case SOUTH -> world.getBlockAt(baseX - localX, baseY + localY, baseZ - localZ);
+            case EAST -> world.getBlockAt(baseX - localZ, baseY + localY, baseZ + localX);
+            case WEST -> world.getBlockAt(baseX + localZ, baseY + localY, baseZ - localX);
+        };
+    }
+
     private void scaleMob(LivingEntity mob, double healthMultiplier, double damageMultiplier) {
         AttributeInstance maxHealth = mob.getAttribute(Attribute.MAX_HEALTH);
         if (maxHealth != null) {
@@ -841,6 +1092,80 @@ public final class Type3TowerManager {
             plugin.getLogger().warning("[WalhallaDungeons] Could not extract Type3 schematic " + resourcePath + ": " + ex.getMessage());
         }
         return resolved;
+    }
+
+    private enum ExitMode {
+        ABANDON,
+        VOTE_EXIT
+    }
+
+    private static final class TowerExitPrompt {
+        private final UUID runId;
+        private final ExitMode mode;
+
+        private TowerExitPrompt(UUID runId, ExitMode mode) {
+            this.runId = runId;
+            this.mode = mode;
+        }
+    }
+
+    private static final class BlockKey {
+        private final UUID worldId;
+        private final int x;
+        private final int y;
+        private final int z;
+
+        private BlockKey(UUID worldId, int x, int y, int z) {
+            this.worldId = worldId;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        private static BlockKey of(Block block) {
+            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof BlockKey other)) {
+                return false;
+            }
+            return x == other.x && y == other.y && z == other.z && worldId.equals(other.worldId);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = worldId.hashCode();
+            result = 31 * result + x;
+            result = 31 * result + y;
+            result = 31 * result + z;
+            return result;
+        }
+    }
+
+    private enum Facing {
+        NORTH,
+        SOUTH,
+        EAST,
+        WEST;
+
+        private static Facing fromYaw(float yaw) {
+            float normalized = yaw % 360f;
+            if (normalized < 0f) {
+                normalized += 360f;
+            }
+            if (normalized >= 45f && normalized < 135f) {
+                return WEST;
+            }
+            if (normalized >= 135f && normalized < 225f) {
+                return NORTH;
+            }
+            if (normalized >= 225f && normalized < 315f) {
+                return EAST;
+            }
+            return SOUTH;
+        }
     }
 
     private enum Phase {

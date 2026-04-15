@@ -1040,13 +1040,13 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|install|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|enable|reload> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|install|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|enable|reload|reset> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
         if (switch (action) {
             case "install", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
-                 "setrewards", "settimers", "setradius", "setzone", "enable", "reload" -> true;
+                 "setrewards", "settimers", "setradius", "setzone", "enable", "reload", "reset" -> true;
             default -> false;
         }) {
             if (!player.hasPermission("walhalla.admin")) {
@@ -1067,6 +1067,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                 case "setzone" -> cmdTowerSetZone(player, args);
                 case "enable" -> cmdTowerEnable(player, args);
                 case "reload" -> cmdTowerReload(player);
+                case "reset" -> cmdTowerReset(player, args);
                 default -> player.sendMessage("\u00A7cUnknown tower action.");
             }
             return;
@@ -1400,6 +1401,24 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         player.sendMessage("\u00A7aDungeon and tower configuration reloaded.");
     }
 
+    private void cmdTowerReset(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower reset <tower_id>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+
+        int closedRuns = towerManager.forceResetTower(towerId);
+        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
+        saveAndReloadTower(player, dungeonId,
+            "\u00A7aTower reset completed for \u00A7e" + towerId + "\u00A7a. Closed runs: \u00A7f" + closedRuns);
+    }
+
     private void writeLocation(String rootPath, Location location) {
         plugin.getConfig().set(rootPath + ".x", location.getX());
         plugin.getConfig().set(rootPath + ".y", location.getY());
@@ -1479,6 +1498,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon tower setmap <tower_id> <map_key_or_path> \u00A77- [OP] set Type3 map");
             player.sendMessage("\u00A7e/dungeon tower setplayers|setwaves|setrewards|settimers|setradius|setzone ...");
             player.sendMessage("\u00A7e/dungeon tower enable <tower_id> <true|false> \u00A77- [OP] enable/disable tower");
+            player.sendMessage("\u00A7e/dungeon tower reset <tower_id> \u00A77- [OP] force-close run and rebuild tower map");
         }
     }
 
@@ -1553,7 +1573,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("tower")) {
             if (sender.hasPermission("walhalla.admin")) {
                 return List.of("vote", "abandon", "install", "setentry", "setarena", "setorigin", "setmap", "setplayers",
-                    "setwaves", "setrewards", "settimers", "setradius", "setzone", "enable", "reload");
+                    "setwaves", "setrewards", "settimers", "setradius", "setzone", "enable", "reload", "reset");
             }
             return List.of("vote", "abandon");
         }
@@ -1562,7 +1582,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("tower")
             && List.of("setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
-            "setrewards", "settimers", "setradius", "setzone", "enable").contains(args[1].toLowerCase(Locale.ROOT))) {
+            "setrewards", "settimers", "setradius", "setzone", "enable", "reset").contains(args[1].toLowerCase(Locale.ROOT))) {
             ConfigurationSection section = plugin.getConfig().getConfigurationSection("type3.towers");
             if (section == null) return List.of();
             return new ArrayList<>(section.getKeys(false));

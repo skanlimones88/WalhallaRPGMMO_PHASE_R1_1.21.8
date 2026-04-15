@@ -122,6 +122,9 @@ public class DungeonPortalManager {
         if (staticDungeonManager != null && staticDungeonManager.handleExitInteract(player, clickedBlock)) {
             return true;
         }
+        if (towerManager != null && towerManager.handleRunPortalInteract(player, clickedBlock)) {
+            return true;
+        }
 
         if (clickedBlock != null) {
             UUID exitSessionId = sessionExitTriggerBlocks.get(key(clickedBlock));
