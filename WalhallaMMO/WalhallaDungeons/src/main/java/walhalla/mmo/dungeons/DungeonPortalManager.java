@@ -54,6 +54,8 @@ public class DungeonPortalManager {
 
     private final Map<BlockKey, String> triggerBlocks = new ConcurrentHashMap<>();
     private final Map<String, Location> portalCenters = new ConcurrentHashMap<>();
+    private final Map<String, Map<BlockKey, Material>> configuredPortalOriginalBlocks = new ConcurrentHashMap<>();
+    private final Map<String, Set<BlockKey>> configuredPortalTrackedBlocks = new ConcurrentHashMap<>();
     private final Map<UUID, Long> activationCooldown = new ConcurrentHashMap<>();
     private final Map<UUID, ContestedWorldPortal> contestedPortals = new ConcurrentHashMap<>();
     private final Map<BlockKey, UUID> contestedTriggerBlocks = new ConcurrentHashMap<>();
@@ -108,6 +110,31 @@ public class DungeonPortalManager {
             startFxTask();
         }
         return built;
+    }
+
+    public boolean clearConfiguredPortal(String dungeonId) {
+        if (dungeonId == null || dungeonId.isBlank()) {
+            return false;
+        }
+        boolean known = portalCenters.containsKey(dungeonId)
+            || configuredPortalTrackedBlocks.containsKey(dungeonId)
+            || triggerBlocks.containsValue(dungeonId);
+        removePortal(dungeonId);
+        return known;
+    }
+
+    public int clearConfiguredPortals() {
+        Set<String> ids = new HashSet<>(portalCenters.keySet());
+        ids.addAll(configuredPortalTrackedBlocks.keySet());
+        for (String dungeonId : triggerBlocks.values()) {
+            if (dungeonId != null) {
+                ids.add(dungeonId);
+            }
+        }
+        for (String dungeonId : ids) {
+            removePortal(dungeonId);
+        }
+        return ids.size();
     }
 
     public void shutdown() {
@@ -243,14 +270,19 @@ public class DungeonPortalManager {
     private void clearState() {
         clearContestedPortals();
         clearSessionExitPortals();
+        clearConfiguredPortals();
         triggerBlocks.clear();
         portalCenters.clear();
         activationCooldown.clear();
     }
 
     private void removePortal(String dungeonId) {
+        if (dungeonId == null || dungeonId.isBlank()) {
+            return;
+        }
         triggerBlocks.entrySet().removeIf(entry -> dungeonId.equals(entry.getValue()));
         portalCenters.remove(dungeonId);
+        restoreConfiguredPortalBlocks(dungeonId);
     }
 
     private boolean buildPortal(DungeonDefinition definition) {
@@ -266,9 +298,9 @@ public class DungeonPortalManager {
         int baseZ = center.getBlockZ();
 
         carveTunnel(world, definition.getId(), baseX, baseY, baseZ, facing);
-        shapeOuterMound(world, baseX, baseY, baseZ, facing);
+        shapeOuterMound(world, definition.getId(), baseX, baseY, baseZ, facing);
         placeEntranceFrame(world, definition.getId(), baseX, baseY, baseZ, facing);
-        placePortalDecor(world, baseX, baseY, baseZ, facing);
+        placePortalDecor(world, definition.getId(), baseX, baseY, baseZ, facing);
         registerTriggerVolume(definition.getId(), world, baseX, baseY, baseZ, facing);
 
         Location centerHint = blockToLocation(world, baseX, baseY, baseZ, facing, 0, 1, 0);
@@ -281,11 +313,11 @@ public class DungeonPortalManager {
             int drop = z / 2;
             for (int x = -2; x <= 2; x++) {
                 for (int y = 0; y <= 3; y++) {
-                    setType(world, baseX, baseY, baseZ, facing, x, y - drop, z, Material.AIR);
+                    setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, y - drop, z, Material.AIR);
                 }
-                setType(world, baseX, baseY, baseZ, facing, x, -1 - drop, z, floorMaterial(z));
+                setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, -1 - drop, z, floorMaterial(z));
                 if (Math.abs(x) == 2) {
-                    setType(world, baseX, baseY, baseZ, facing, x, 0 - drop, z, Material.COBBLED_DEEPSLATE);
+                    setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, 0 - drop, z, Material.COBBLED_DEEPSLATE);
                 }
             }
 
@@ -293,21 +325,21 @@ public class DungeonPortalManager {
                 for (int y = -1 - drop; y <= 4 - drop; y++) {
                     boolean boundary = Math.abs(x) == 3 || y == -1 - drop || y == 4 - drop;
                     if (boundary) {
-                        setType(world, baseX, baseY, baseZ, facing, x, y, z, caveMaterial(y));
+                        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, y, z, caveMaterial(y));
                     }
                 }
             }
         }
     }
 
-    private void shapeOuterMound(World world, int baseX, int baseY, int baseZ, Facing facing) {
+    private void shapeOuterMound(World world, String dungeonId, int baseX, int baseY, int baseZ, Facing facing) {
         for (int z = -1; z <= 3; z++) {
             for (int x = -4; x <= 4; x++) {
                 for (int y = -2; y <= 0; y++) {
                     if (Math.abs(x) + Math.max(0, z) > 7) {
                         continue;
                     }
-                    setType(world, baseX, baseY, baseZ, facing, x, y, z, moundMaterial());
+                    setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, y, z, moundMaterial());
                 }
             }
         }
@@ -315,16 +347,16 @@ public class DungeonPortalManager {
 
     private void placeEntranceFrame(World world, String dungeonId, int baseX, int baseY, int baseZ, Facing facing) {
         for (int y = 0; y <= 4; y++) {
-            setType(world, baseX, baseY, baseZ, facing, -2, y, 0, Material.DEEPSLATE_BRICKS);
-            setType(world, baseX, baseY, baseZ, facing, 2, y, 0, Material.DEEPSLATE_BRICKS);
+            setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, -2, y, 0, Material.DEEPSLATE_BRICKS);
+            setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 2, y, 0, Material.DEEPSLATE_BRICKS);
         }
         for (int x = -2; x <= 2; x++) {
-            setType(world, baseX, baseY, baseZ, facing, x, 4, 0, Material.POLISHED_DEEPSLATE);
+            setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, x, 4, 0, Material.POLISHED_DEEPSLATE);
         }
 
-        setType(world, baseX, baseY, baseZ, facing, -1, 2, 0, Material.CRYING_OBSIDIAN);
-        setType(world, baseX, baseY, baseZ, facing, 1, 2, 0, Material.CRYING_OBSIDIAN);
-        setType(world, baseX, baseY, baseZ, facing, 0, 0, -1, Material.RESPAWN_ANCHOR);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, -1, 2, 0, Material.CRYING_OBSIDIAN);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 1, 2, 0, Material.CRYING_OBSIDIAN);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 0, 0, -1, Material.RESPAWN_ANCHOR);
 
         registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, -2, 1, 0);
         registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, 2, 1, 0);
@@ -332,12 +364,12 @@ public class DungeonPortalManager {
         registerTrigger(dungeonId, world, baseX, baseY, baseZ, facing, 0, 1, 0);
     }
 
-    private void placePortalDecor(World world, int baseX, int baseY, int baseZ, Facing facing) {
-        setType(world, baseX, baseY, baseZ, facing, -3, 0, 0, Material.SOUL_CAMPFIRE);
-        setType(world, baseX, baseY, baseZ, facing, 3, 0, 0, Material.SOUL_CAMPFIRE);
-        setType(world, baseX, baseY, baseZ, facing, -1, 3, 1, Material.SOUL_LANTERN);
-        setType(world, baseX, baseY, baseZ, facing, 1, 3, 1, Material.SOUL_LANTERN);
-        setType(world, baseX, baseY, baseZ, facing, 0, 3, 0, Material.CHISELED_DEEPSLATE);
+    private void placePortalDecor(World world, String dungeonId, int baseX, int baseY, int baseZ, Facing facing) {
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, -3, 0, 0, Material.SOUL_CAMPFIRE);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 3, 0, 0, Material.SOUL_CAMPFIRE);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, -1, 3, 1, Material.SOUL_LANTERN);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 1, 3, 1, Material.SOUL_LANTERN);
+        setConfiguredType(dungeonId, world, baseX, baseY, baseZ, facing, 0, 3, 0, Material.CHISELED_DEEPSLATE);
     }
 
     private void registerTriggerVolume(String dungeonId, World world, int baseX, int baseY, int baseZ, Facing facing) {
@@ -1122,7 +1154,8 @@ public class DungeonPortalManager {
         return world.getBlockAt(x, y, z);
     }
 
-    private void setType(
+    private void setConfiguredType(
+        String dungeonId,
         World world,
         int baseX,
         int baseY,
@@ -1133,7 +1166,31 @@ public class DungeonPortalManager {
         int localZ,
         Material material
     ) {
-        blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ).setType(material, false);
+        Block block = blockAt(world, baseX, baseY, baseZ, facing, localX, localY, localZ);
+        BlockKey key = key(block);
+        configuredPortalOriginalBlocks
+            .computeIfAbsent(dungeonId, ignored -> new HashMap<>())
+            .putIfAbsent(key, block.getType());
+        configuredPortalTrackedBlocks
+            .computeIfAbsent(dungeonId, ignored -> new HashSet<>())
+            .add(key);
+        block.setType(material, false);
+    }
+
+    private void restoreConfiguredPortalBlocks(String dungeonId) {
+        Set<BlockKey> tracked = configuredPortalTrackedBlocks.remove(dungeonId);
+        Map<BlockKey, Material> original = configuredPortalOriginalBlocks.remove(dungeonId);
+        if (tracked == null || tracked.isEmpty()) {
+            return;
+        }
+        for (BlockKey key : tracked) {
+            World world = Bukkit.getWorld(key.worldId);
+            if (world == null) {
+                continue;
+            }
+            Material restoreTo = original != null ? original.getOrDefault(key, Material.AIR) : Material.AIR;
+            world.getBlockAt(key.x, key.y, key.z).setType(restoreTo, false);
+        }
     }
 
     private Material floorMaterial(int depth) {

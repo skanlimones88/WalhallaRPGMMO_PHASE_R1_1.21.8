@@ -184,6 +184,23 @@ public final class Type2StaticDungeonManager {
         return true;
     }
 
+    public int forceExitPlayers(String dungeonId) {
+        if (dungeonId == null || dungeonId.isBlank()) return 0;
+        int affected = 0;
+        for (Map.Entry<UUID, String> entry : new ArrayList<>(playerDungeon.entrySet())) {
+            if (!dungeonId.equalsIgnoreCase(entry.getValue())) continue;
+            UUID playerId = entry.getKey();
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                forceExit(player);
+            } else {
+                clearPlayerState(playerId);
+            }
+            affected++;
+        }
+        return affected;
+    }
+
     public void clearPlayerState(UUID playerId) {
         if (playerId == null) return;
         playerDungeon.remove(playerId);
@@ -229,6 +246,7 @@ public final class Type2StaticDungeonManager {
         if (player == null || block == null) return false;
         State state = stateAt(block.getLocation());
         if (state == null) return false;
+        if (player.hasPermission("walhalla.admin")) return false;
 
         String currentDungeon = playerDungeon.get(player.getUniqueId());
         if (!state.dungeonId.equals(currentDungeon)) return true;
@@ -246,6 +264,17 @@ public final class Type2StaticDungeonManager {
         if (state == null) return false;
 
         BlockKey key = BlockKey.of(block.getLocation());
+        if (player.hasPermission("walhalla.admin")) {
+            UUID ownerId = placedBlockOwner.remove(key);
+            if (ownerId != null) {
+                Set<BlockKey> owned = playerPlacedBlocks.get(ownerId);
+                if (owned != null) {
+                    owned.remove(key);
+                    if (owned.isEmpty()) playerPlacedBlocks.remove(ownerId);
+                }
+            }
+            return false;
+        }
         UUID owner = placedBlockOwner.get(key);
         if (owner == null) return true;
         placedBlockOwner.remove(key);
