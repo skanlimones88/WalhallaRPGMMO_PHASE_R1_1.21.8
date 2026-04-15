@@ -14,6 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.menu.shop.BlacksmithGui;
 import walhalla.mmo.menu.shop.BlacksmithShopConfig;
 import walhalla.mmo.menu.shop.BlacksmithShopService;
+import walhalla.mmo.menu.shop.BranchMarketGui;
 import walhalla.mmo.menu.shop.HerbalistGui;
 import walhalla.mmo.menu.shop.HerbalistShopConfig;
 import walhalla.mmo.menu.shop.HerbalistShopService;
@@ -29,6 +30,7 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
     private BlacksmithShopConfig blacksmithShopConfig;
     private BlacksmithShopService blacksmithShopService;
     private BlacksmithGui blacksmithGui;
+    private BranchMarketGui branchMarketGui;
     private MageShopConfig mageShopConfig;
     private MageShopService mageShopService;
     private MageGui mageGui;
@@ -64,6 +66,7 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         blacksmithShopConfig.load();
         blacksmithShopService = new BlacksmithShopService(this, blacksmithShopConfig);
         blacksmithGui = new BlacksmithGui(this, blacksmithShopService);
+        branchMarketGui = new BranchMarketGui(blacksmithShopService);
 
         mageShopConfig = new MageShopConfig(this);
         mageShopConfig.load();
@@ -78,7 +81,8 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
         ShopCommand shopCommand = new ShopCommand(
             blacksmithGui, blacksmithShopConfig,
             mageGui, mageShopConfig,
-            herbalistGui, herbalistShopConfig
+            herbalistGui, herbalistShopConfig,
+            branchMarketGui, blacksmithShopService
         );
         bindCommand("shop", shopCommand, shopCommand);
         bindCommand("herrero", shopCommand, shopCommand);
@@ -122,6 +126,7 @@ public class WalhallaMenuPlugin extends JavaPlugin implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         if (hud != null) hud.remove(e.getPlayer());
         if (blacksmithGui != null) blacksmithGui.clearSelection(e.getPlayer());
+        if (branchMarketGui != null) branchMarketGui.clearSession(e.getPlayer());
         if (herbalistGui != null) herbalistGui.clearSelection(e.getPlayer());
         if (mageShopService != null) mageShopService.clearSession(e.getPlayer());
     }
