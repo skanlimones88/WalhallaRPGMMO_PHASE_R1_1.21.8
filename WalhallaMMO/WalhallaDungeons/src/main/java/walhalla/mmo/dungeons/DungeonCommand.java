@@ -2,12 +2,15 @@ package walhalla.mmo.dungeons;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonKey;
@@ -18,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -475,10 +479,19 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     }
 
     /**
+     * /dungeon static install <id> [zone_mode] [map_key]
      * /dungeon static setboss <id> <boss_id> [boss_type]
      * /dungeon static setreward <id> <wcoin> <tokens>
      * /dungeon static setportal <id>
      * /dungeon static setmap <id> <map_key>
+     * /dungeon static setentry <id>
+     * /dungeon static setexit <id>
+     * /dungeon static setbossspawn <id>
+     * /dungeon static setspawnradius <id> <radius>
+     * /dungeon static setzone <id> <safe_pve|orange_pvp_no_loss|red_pvp|black_pvp>
+     * /dungeon static setdifficulty <id> <easy|normal|hard|elite>
+     * /dungeon static mobspawn <add|list|remove|clear> <id> [index]
+     * /dungeon static chest <save|list|remove|clear> <id> [index]
      */
     private void cmdStatic(Player player, String[] args) {
         if (!player.hasPermission("walhalla.admin")) {
@@ -486,17 +499,114 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("\u00A7eUsage: /dungeon static <setboss|setreward|setportal|setmap> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon static <install|setboss|setreward|setportal|setmap|setentry|setexit|setbossspawn|setspawnradius|setzone|setdifficulty|mobspawn|chest> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
         switch (action) {
+            case "install" -> cmdStaticInstall(player, args);
             case "setboss" -> cmdStaticSetBoss(player, args);
             case "setreward" -> cmdStaticSetReward(player, args);
             case "setportal" -> cmdStaticSetPortal(player, args);
             case "setmap" -> cmdStaticSetMap(player, args);
-            default -> player.sendMessage("\u00A7cUnknown static action. Use setboss, setreward, setportal, setmap.");
+            case "setentry" -> cmdStaticSetEntry(player, args);
+            case "setexit" -> cmdStaticSetExit(player, args);
+            case "setbossspawn" -> cmdStaticSetBossSpawn(player, args);
+            case "setspawnradius" -> cmdStaticSetSpawnRadius(player, args);
+            case "setzone" -> cmdStaticSetZone(player, args);
+            case "setdifficulty" -> cmdStaticSetDifficulty(player, args);
+            case "mobspawn" -> cmdStaticMobSpawn(player, args);
+            case "chest" -> cmdStaticChest(player, args);
+            default -> player.sendMessage("\u00A7cUnknown static action.");
         }
+    }
+
+    private void cmdStaticInstall(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon static install <id> [zone_mode] [map_key]");
+            return;
+        }
+        String dungeonId = args[2].toLowerCase(Locale.ROOT);
+        String zoneMode = args.length >= 4 ? normalizeStaticZoneMode(args[3]) : "safe_pve";
+        if (zoneMode == null) {
+            player.sendMessage("\u00A7cUnknown zone mode.");
+            return;
+        }
+
+        String mapPath = "";
+        if (args.length >= 5) {
+            mapPath = plugin.getConfig().getString("type2.map-library." + args[4] + ".schematic", "");
+            if (mapPath == null || mapPath.isBlank()) {
+                player.sendMessage("\u00A7cUnknown map key: " + args[4]);
+                player.sendMessage("\u00A77Available map keys: \u00A7f" + String.join(", ", staticMapKeys()));
+                return;
+            }
+        }
+
+        Location portal = player.getLocation();
+        Location entry = portal.clone().add(0.0, 1.0, 0.0);
+        Location exit = entry.clone().add(2.0, 0.0, 0.0);
+        Location boss = entry.clone().add(10.0, 0.0, 0.0);
+        Location origin = entry.clone().add(-24.0, -6.0, -24.0);
+
+        String dungeonType = switch (zoneMode) {
+            case "black_pvp" -> "CORRUPTED";
+            case "red_pvp" -> "BLACK";
+            default -> "DANGEROUS";
+        };
+
+        int rewardWcoin = switch (zoneMode) {
+            case "safe_pve" -> 120;
+            case "orange_pvp_no_loss" -> 180;
+            case "red_pvp" -> 260;
+            case "black_pvp" -> 360;
+            default -> 120;
+        };
+        int rewardTokens = switch (zoneMode) {
+            case "safe_pve" -> 20;
+            case "orange_pvp_no_loss" -> 28;
+            case "red_pvp" -> 40;
+            case "black_pvp" -> 55;
+            default -> 20;
+        };
+
+        String displayName = "Static " + dungeonId.replace('_', ' ');
+        String bossId = "guardian_" + dungeonId;
+        String worldName = portal.getWorld() == null ? "world" : portal.getWorld().getName();
+
+        String root = "type2.dungeons." + dungeonId;
+        plugin.getConfig().set(root + ".enabled", true);
+        plugin.getConfig().set(root + ".zone-mode", zoneMode);
+        plugin.getConfig().set(root + ".difficulty", "normal");
+        plugin.getConfig().set(root + ".world", worldName);
+        writeLocation(root + ".entry", entry);
+        writeLocation(root + ".exit", exit);
+        plugin.getConfig().set(root + ".boss.id", bossId);
+        plugin.getConfig().set(root + ".boss.type", "VINDICATOR");
+        writeLocation(root + ".boss.spawn", boss);
+        plugin.getConfig().set(root + ".boss.respawn-seconds", 300);
+        plugin.getConfig().set(root + ".reward.wcoin", rewardWcoin);
+        plugin.getConfig().set(root + ".reward.tokens", rewardTokens);
+        plugin.getConfig().set(root + ".spawn-radius", 30);
+        plugin.getConfig().set(root + ".protect-radius", 120);
+        plugin.getConfig().set(root + ".leave-radius", 168);
+        if (!mapPath.isBlank()) {
+            plugin.getConfig().set(root + ".map.schematic", mapPath);
+            writeLocation(root + ".map.origin", origin);
+        }
+
+        String dungeonRoot = "dungeons." + dungeonId;
+        plugin.getConfig().set(dungeonRoot + ".display-name", displayName);
+        plugin.getConfig().set(dungeonRoot + ".type", dungeonType);
+        plugin.getConfig().set(dungeonRoot + ".world", worldName);
+        writeLocation(dungeonRoot + ".entry", portal);
+        plugin.getConfig().set(dungeonRoot + ".encounter.boss-id", bossId);
+        plugin.getConfig().set(dungeonRoot + ".encounter.mobs", List.of(
+            Map.of("type", "HUSK", "count", 8),
+            Map.of("type", "SPIDER", "count", 6)
+        ));
+
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 static dungeon installed: \u00A7e" + dungeonId + "\u00A7a.");
     }
 
     private void cmdStaticSetBoss(Player player, String[] args) {
@@ -505,22 +615,15 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
         String bossId = args[3];
-        if (dungeonManager.getDefinition(dungeonId) == null) {
-            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
-            return;
-        }
 
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".boss.id", bossId);
         if (args.length >= 5) {
             plugin.getConfig().set("type2.dungeons." + dungeonId + ".boss.type", args[4].toUpperCase(Locale.ROOT));
         }
-        plugin.saveConfig();
-        if (staticDungeonManager != null) {
-            staticDungeonManager.reload(plugin.getConfig());
-        }
-        player.sendMessage("\u00A7aStatic boss updated for \u00A7e" + dungeonId + "\u00A7a.");
+        saveAndReloadStatic(player, dungeonId, "\u00A7aStatic boss updated for \u00A7e" + dungeonId + "\u00A7a.");
     }
 
     private void cmdStaticSetReward(Player player, String[] args) {
@@ -529,10 +632,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         String dungeonId = args[2];
-        if (dungeonManager.getDefinition(dungeonId) == null) {
-            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
-            return;
-        }
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
         int wcoin;
         int tokens;
         try {
@@ -546,11 +646,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".reward.wcoin", Math.max(0, wcoin));
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".reward.tokens", Math.max(0, tokens));
-        plugin.saveConfig();
-        if (staticDungeonManager != null) {
-            staticDungeonManager.reload(plugin.getConfig());
-        }
-        player.sendMessage("\u00A7aStatic rewards updated for \u00A7e" + dungeonId + "\u00A7a.");
+        saveAndReloadStatic(player, dungeonId, "\u00A7aStatic rewards updated for \u00A7e" + dungeonId + "\u00A7a.");
     }
 
     private void cmdStaticSetPortal(Player player, String[] args) {
@@ -559,10 +655,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         String dungeonId = args[2];
-        if (dungeonManager.getDefinition(dungeonId) == null) {
-            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
-            return;
-        }
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
 
         Location loc = player.getLocation();
         plugin.getConfig().set("dungeons." + dungeonId + ".world", loc.getWorld().getName());
@@ -573,7 +666,6 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set("dungeons." + dungeonId + ".entry.pitch", loc.getPitch());
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
         plugin.saveConfig();
-
         dungeonManager.loadDefinitions(plugin.getConfig());
         if (staticDungeonManager != null) {
             staticDungeonManager.reload(plugin.getConfig());
@@ -593,10 +685,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         String dungeonId = args[2];
         String mapKey = args[3];
-        if (dungeonManager.getDefinition(dungeonId) == null) {
-            player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
-            return;
-        }
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
 
         String mapPath = plugin.getConfig().getString("type2.map-library." + mapKey + ".schematic", "");
         if (mapPath == null || mapPath.isBlank()) {
@@ -607,11 +696,336 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
         plugin.getConfig().set("type2.dungeons." + dungeonId + ".map.schematic", mapPath);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aStatic map updated for \u00A7e" + dungeonId + "\u00A7a -> \u00A7b" + mapKey);
+    }
+
+    private void cmdStaticSetEntry(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setentry <id>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        Location loc = player.getLocation();
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".world", loc.getWorld().getName());
+        writeLocation("type2.dungeons." + dungeonId + ".entry", loc);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 entry updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetExit(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setexit <id>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        Location loc = player.getLocation();
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".world", loc.getWorld().getName());
+        writeLocation("type2.dungeons." + dungeonId + ".exit", loc);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 exit updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetBossSpawn(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setbossspawn <id>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        Location loc = player.getLocation();
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".world", loc.getWorld().getName());
+        writeLocation("type2.dungeons." + dungeonId + ".boss.spawn", loc);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 boss spawn updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetSpawnRadius(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setspawnradius <id> <radius>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        int radius;
+        try {
+            radius = Integer.parseInt(args[3]);
+        } catch (Exception ignored) {
+            player.sendMessage("\u00A7cInvalid radius.");
+            return;
+        }
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".spawn-radius", Math.max(8, radius));
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 spawn radius updated for \u00A7e" + dungeonId + "\u00A7a.");
+    }
+
+    private void cmdStaticSetZone(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setzone <id> <safe_pve|orange_pvp_no_loss|red_pvp|black_pvp>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        String mode = normalizeStaticZoneMode(args[3]);
+        if (mode == null) {
+            player.sendMessage("\u00A7cUnknown zone mode.");
+            return;
+        }
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".zone-mode", mode);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 zone mode updated for \u00A7e" + dungeonId + "\u00A7a -> \u00A7f" + mode);
+    }
+
+    private void cmdStaticSetDifficulty(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static setdifficulty <id> <easy|normal|hard|elite>");
+            return;
+        }
+        String dungeonId = args[2];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        String difficulty = normalizeStaticDifficulty(args[3]);
+        if (difficulty == null) {
+            player.sendMessage("\u00A7cUnknown difficulty.");
+            return;
+        }
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".enabled", true);
+        plugin.getConfig().set("type2.dungeons." + dungeonId + ".difficulty", difficulty);
+        saveAndReloadStatic(player, dungeonId, "\u00A7aType2 difficulty updated for \u00A7e" + dungeonId + "\u00A7a -> \u00A7f" + difficulty);
+    }
+
+    private void cmdStaticMobSpawn(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static mobspawn <add|list|remove|clear> <id> [index]");
+            return;
+        }
+        String sub = args[2].toLowerCase(Locale.ROOT);
+        String dungeonId = args[3];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        String path = "type2.dungeons." + dungeonId + ".mob-spawns";
+
+        switch (sub) {
+            case "add" -> {
+                List<Map<?, ?>> existing = plugin.getConfig().getMapList(path);
+                List<Map<String, Object>> spawns = new ArrayList<>();
+                for (Map<?, ?> map : existing) {
+                    spawns.add(toStringKeyMap(map));
+                }
+                spawns.add(locationMap(player.getLocation()));
+                plugin.getConfig().set(path, spawns);
+                saveAndReloadStatic(player, dungeonId, "\u00A7aMob spawn added to \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            case "list" -> {
+                List<Map<?, ?>> spawns = plugin.getConfig().getMapList(path);
+                if (spawns.isEmpty()) {
+                    player.sendMessage("\u00A77No manual mob spawns configured.");
+                    return;
+                }
+                player.sendMessage("\u00A76Manual mob spawns for \u00A7e" + dungeonId + "\u00A76:");
+                for (int i = 0; i < spawns.size(); i++) {
+                    player.sendMessage("\u00A77" + (i + 1) + ". \u00A7f" + formatLocationMap(spawns.get(i)));
+                }
+            }
+            case "remove" -> {
+                if (args.length < 5) {
+                    player.sendMessage("\u00A7eUsage: /dungeon static mobspawn remove <id> <index>");
+                    return;
+                }
+                int index;
+                try {
+                    index = Integer.parseInt(args[4]) - 1;
+                } catch (Exception ignored) {
+                    player.sendMessage("\u00A7cInvalid index.");
+                    return;
+                }
+                List<Map<?, ?>> existing = plugin.getConfig().getMapList(path);
+                if (index < 0 || index >= existing.size()) {
+                    player.sendMessage("\u00A7cIndex out of range.");
+                    return;
+                }
+                List<Map<String, Object>> spawns = new ArrayList<>();
+                for (Map<?, ?> map : existing) {
+                    spawns.add(toStringKeyMap(map));
+                }
+                spawns.remove(index);
+                plugin.getConfig().set(path, spawns);
+                saveAndReloadStatic(player, dungeonId, "\u00A7aMob spawn removed from \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            case "clear" -> {
+                plugin.getConfig().set(path, List.of());
+                saveAndReloadStatic(player, dungeonId, "\u00A7aAll manual mob spawns cleared for \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            default -> player.sendMessage("\u00A7eUsage: /dungeon static mobspawn <add|list|remove|clear> <id> [index]");
+        }
+    }
+
+    private void cmdStaticChest(Player player, String[] args) {
+        if (args.length < 4) {
+            player.sendMessage("\u00A7eUsage: /dungeon static chest <save|list|remove|clear> <id> [index]");
+            return;
+        }
+        String sub = args[2].toLowerCase(Locale.ROOT);
+        String dungeonId = args[3];
+        if (!ensureStaticDungeonExists(player, dungeonId)) return;
+        String path = "type2.dungeons." + dungeonId + ".chests";
+
+        switch (sub) {
+            case "save", "add" -> {
+                Block target = player.getTargetBlockExact(6);
+                if (target == null || !(target.getState() instanceof Container container)) {
+                    player.sendMessage("\u00A7cLook at a chest/container within 6 blocks.");
+                    return;
+                }
+                List<Map<?, ?>> existing = plugin.getConfig().getMapList(path);
+                List<Map<String, Object>> chests = new ArrayList<>();
+                for (Map<?, ?> map : existing) {
+                    chests.add(toStringKeyMap(map));
+                }
+
+                Map<String, Object> chest = locationMap(target.getLocation());
+                List<Map<String, Object>> items = new ArrayList<>();
+                ItemStack[] contents = container.getInventory().getContents();
+                for (int slot = 0; slot < contents.length; slot++) {
+                    ItemStack item = contents[slot];
+                    if (item == null || item.getType().isAir()) continue;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("slot", slot);
+                    row.put("item", item.clone());
+                    items.add(row);
+                }
+                chest.put("items", items);
+                chests.add(chest);
+                plugin.getConfig().set(path, chests);
+                saveAndReloadStatic(player, dungeonId, "\u00A7aChest template saved for \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            case "list" -> {
+                List<Map<?, ?>> chests = plugin.getConfig().getMapList(path);
+                if (chests.isEmpty()) {
+                    player.sendMessage("\u00A77No chest templates configured.");
+                    return;
+                }
+                player.sendMessage("\u00A76Chest templates for \u00A7e" + dungeonId + "\u00A76:");
+                for (int i = 0; i < chests.size(); i++) {
+                    Map<?, ?> row = chests.get(i);
+                    int slots = 0;
+                    Object rawItems = row.get("items");
+                    if (rawItems instanceof List<?> list) {
+                        slots = list.size();
+                    }
+                    player.sendMessage("\u00A77" + (i + 1) + ". \u00A7f" + formatLocationMap(row) + " \u00A78(" + slots + " slot entries)");
+                }
+            }
+            case "remove" -> {
+                if (args.length < 5) {
+                    player.sendMessage("\u00A7eUsage: /dungeon static chest remove <id> <index>");
+                    return;
+                }
+                int index;
+                try {
+                    index = Integer.parseInt(args[4]) - 1;
+                } catch (Exception ignored) {
+                    player.sendMessage("\u00A7cInvalid index.");
+                    return;
+                }
+                List<Map<?, ?>> existing = plugin.getConfig().getMapList(path);
+                if (index < 0 || index >= existing.size()) {
+                    player.sendMessage("\u00A7cIndex out of range.");
+                    return;
+                }
+                List<Map<String, Object>> chests = new ArrayList<>();
+                for (Map<?, ?> map : existing) {
+                    chests.add(toStringKeyMap(map));
+                }
+                chests.remove(index);
+                plugin.getConfig().set(path, chests);
+                saveAndReloadStatic(player, dungeonId, "\u00A7aChest template removed from \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            case "clear" -> {
+                plugin.getConfig().set(path, List.of());
+                saveAndReloadStatic(player, dungeonId, "\u00A7aAll chest templates cleared for \u00A7e" + dungeonId + "\u00A7a.");
+            }
+            default -> player.sendMessage("\u00A7eUsage: /dungeon static chest <save|list|remove|clear> <id> [index]");
+        }
+    }
+
+    private Map<String, Object> locationMap(Location location) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("world", location.getWorld() == null ? "" : location.getWorld().getName());
+        map.put("x", location.getX());
+        map.put("y", location.getY());
+        map.put("z", location.getZ());
+        map.put("yaw", location.getYaw());
+        map.put("pitch", location.getPitch());
+        return map;
+    }
+
+    private String formatLocationMap(Map<?, ?> map) {
+        Object rawWorld = map.get("world");
+        String world = rawWorld == null ? "?" : String.valueOf(rawWorld);
+        double x = readMapDouble(map, "x", 0.0);
+        double y = readMapDouble(map, "y", 0.0);
+        double z = readMapDouble(map, "z", 0.0);
+        return world + " @ " + fmt(x) + ", " + fmt(y) + ", " + fmt(z);
+    }
+
+    private double readMapDouble(Map<?, ?> map, String key, double fallback) {
+        Object raw = map.get(key);
+        if (raw instanceof Number number) return number.doubleValue();
+        try {
+            return raw == null ? fallback : Double.parseDouble(String.valueOf(raw));
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private Map<String, Object> toStringKeyMap(Map<?, ?> raw) {
+        Map<String, Object> mapped = new LinkedHashMap<>();
+        if (raw == null) return mapped;
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            mapped.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return mapped;
+    }
+
+    private boolean ensureStaticDungeonExists(Player player, String dungeonId) {
+        if (dungeonManager.getDefinition(dungeonId) != null) return true;
+        player.sendMessage("\u00A7cUnknown dungeon: " + dungeonId);
+        return false;
+    }
+
+    private String normalizeStaticZoneMode(String raw) {
+        if (raw == null) return null;
+        return switch (raw.toLowerCase(Locale.ROOT)) {
+            case "safe", "safe_pve" -> "safe_pve";
+            case "orange", "orange_pvp_no_loss", "contested" -> "orange_pvp_no_loss";
+            case "red", "red_pvp", "dangerous" -> "red_pvp";
+            case "black", "black_pvp", "corrupted" -> "black_pvp";
+            default -> null;
+        };
+    }
+
+    private String normalizeStaticDifficulty(String raw) {
+        if (raw == null) return null;
+        return switch (raw.toLowerCase(Locale.ROOT)) {
+            case "easy", "facil", "f\u00E1cil" -> "easy";
+            case "normal", "medium", "medio" -> "normal";
+            case "hard", "dificil", "dif\u00EDcil" -> "hard";
+            case "elite", "extreme", "extremo" -> "elite";
+            default -> null;
+        };
+    }
+
+    private void saveAndReloadStatic(Player player, String dungeonId, String message) {
         plugin.saveConfig();
+        dungeonManager.loadDefinitions(plugin.getConfig());
         if (staticDungeonManager != null) {
             staticDungeonManager.reload(plugin.getConfig());
         }
-        player.sendMessage("\u00A7aStatic map updated for \u00A7e" + dungeonId + "\u00A7a -> \u00A7b" + mapKey);
+        if (portalManager.rebuildPortal(dungeonId)) {
+            player.sendMessage(message);
+        } else {
+            player.sendMessage(message + " \u00A78(Portal rebuild skipped)");
+        }
     }
 
     private List<String> staticMapKeys() {
@@ -1051,10 +1465,15 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon complete          \u00A77- [OP] force-complete session");
             player.sendMessage("\u00A7e/dungeon key give <type> <id> [player] \u00A77- [OP] give key");
             player.sendMessage("\u00A7e/dungeon portal rebuild [id|all] \u00A77- [OP] rebuild cave portals");
+            player.sendMessage("\u00A7e/dungeon static install <id> [zone] [map] \u00A77- [OP] bootstrap Type2 config");
             player.sendMessage("\u00A7e/dungeon static setportal <id> \u00A77- [OP] set static portal at your location");
+            player.sendMessage("\u00A7e/dungeon static setentry|setexit|setbossspawn <id> \u00A77- [OP] set static locations");
             player.sendMessage("\u00A7e/dungeon static setboss <id> <boss_id> [boss_type] \u00A77- [OP] set static boss");
             player.sendMessage("\u00A7e/dungeon static setreward <id> <wcoin> <tokens> \u00A77- [OP] set static rewards");
             player.sendMessage("\u00A7e/dungeon static setmap <id> <map_key> \u00A77- [OP] assign static map from library");
+            player.sendMessage("\u00A7e/dungeon static setspawnradius|setzone|setdifficulty <id> ... \u00A77- [OP] static rules");
+            player.sendMessage("\u00A7e/dungeon static mobspawn <add|list|remove|clear> <id> [index]");
+            player.sendMessage("\u00A7e/dungeon static chest <save|list|remove|clear> <id> [index]");
             player.sendMessage("\u00A7e/dungeon tower install <tower_id> <dungeon_id> [map] \u00A77- [OP] create Type3 tower");
             player.sendMessage("\u00A7e/dungeon tower setentry|setarena|setorigin <tower_id> \u00A77- [OP] save your location");
             player.sendMessage("\u00A7e/dungeon tower setmap <tower_id> <map_key_or_path> \u00A77- [OP] set Type3 map");
@@ -1128,7 +1547,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return List.of("rebuild");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("static")) {
-            return List.of("setboss", "setreward", "setportal", "setmap");
+            return List.of("install", "setboss", "setreward", "setportal", "setmap", "setentry", "setexit",
+                "setbossspawn", "setspawnradius", "setzone", "setdifficulty", "mobspawn", "chest");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("tower")) {
             if (sender.hasPermission("walhalla.admin")) {
@@ -1165,7 +1585,24 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             ids.addAll(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
             return ids;
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("static")) {
+        if (args.length == 3 && args[0].equalsIgnoreCase("static")
+            && List.of("setboss", "setreward", "setportal", "setmap", "setentry", "setexit",
+            "setbossspawn", "setspawnradius", "setzone", "setdifficulty").contains(args[1].toLowerCase(Locale.ROOT))) {
+            return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("install")) {
+            return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("mobspawn")) {
+            return List.of("add", "list", "remove", "clear");
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("chest")) {
+            return List.of("save", "list", "remove", "clear");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("mobspawn")) {
+            return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("chest")) {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setboss")) {
@@ -1173,6 +1610,32 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setmap")) {
             return staticMapKeys();
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setzone")) {
+            return List.of("safe_pve", "orange_pvp_no_loss", "red_pvp", "black_pvp");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("setdifficulty")) {
+            return List.of("easy", "normal", "hard", "elite");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("install")) {
+            return List.of("safe_pve", "orange_pvp_no_loss", "red_pvp", "black_pvp");
+        }
+        if (args.length == 5 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("install")) {
+            return staticMapKeys();
+        }
+        if (args.length == 5 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("mobspawn")
+            && args[2].equalsIgnoreCase("remove")) {
+            List<Map<?, ?>> spawns = plugin.getConfig().getMapList("type2.dungeons." + args[3] + ".mob-spawns");
+            List<String> indexes = new ArrayList<>();
+            for (int i = 1; i <= spawns.size(); i++) indexes.add(String.valueOf(i));
+            return indexes;
+        }
+        if (args.length == 5 && args[0].equalsIgnoreCase("static") && args[1].equalsIgnoreCase("chest")
+            && args[2].equalsIgnoreCase("remove")) {
+            List<Map<?, ?>> chests = plugin.getConfig().getMapList("type2.dungeons." + args[3] + ".chests");
+            List<String> indexes = new ArrayList<>();
+            for (int i = 1; i <= chests.size(); i++) indexes.add(String.valueOf(i));
+            return indexes;
         }
         return Collections.emptyList();
     }
