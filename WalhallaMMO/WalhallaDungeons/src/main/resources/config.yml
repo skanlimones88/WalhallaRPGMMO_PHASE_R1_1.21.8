@@ -141,6 +141,11 @@ type3:
   # Party size is 1-5 players. Rewards are WCOIN only.
   # Instance world used by tower runs. Each group/player gets its own slot instance.
   instance-world: walhalla_dungeons_tower_instances
+  # For stage map paste at run start:
+  # true = skip air blocks (recommended for large schematics to avoid watchdog stalls).
+  stage-paste-ignore-air: true
+  # If a schematic volume exceeds this value and ignore-air is false, it will auto-force ignore-air.
+  stage-paste-volume-hard-limit: 2500000
   # Keep false in production to avoid long watchdog stalls with huge schematics.
   # Use /dungeon tower pastemap <tower_id> manually only when needed for admin previews.
   paste-on-reload: false

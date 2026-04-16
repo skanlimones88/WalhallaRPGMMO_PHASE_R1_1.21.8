@@ -45,3 +45,6 @@ Para evitar congelamientos por pegados grandes de WorldEdit:
 - El pegado manual de preview se hace con:
   - `/dungeon tower pastemap <tower_id>`
 
+Fix adicional anti-watchdog en runtime (entrada de torre):
+- `type3.stage-paste-ignore-air: true` por defecto para stages.
+- Guardia de volumen `type3.stage-paste-volume-hard-limit` para forzar modo liviano en `.schem` gigantes.

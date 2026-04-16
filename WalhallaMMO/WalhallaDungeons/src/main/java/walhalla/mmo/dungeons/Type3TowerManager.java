@@ -80,6 +80,8 @@ public final class Type3TowerManager {
     private static final int INSTANCE_ENTRY_Y = 78;
     private static final int INSTANCE_SLOT_HALF_SPACING = (INSTANCE_GRID_SPACING / 2) - 4;
     private static final int DEFAULT_STAGE_SPAWN_RADIUS = 24;
+    private static final boolean DEFAULT_STAGE_PASTE_IGNORE_AIR = true;
+    private static final int DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT = 2_500_000;
 
     public record TowerAdminStatus(
         String towerId,
@@ -114,6 +116,8 @@ public final class Type3TowerManager {
     private final Map<Integer, UUID> slotRun = new ConcurrentHashMap<>();
     private final NamespacedKey abandonItemKey;
     private volatile String activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
+    private volatile boolean stagePasteIgnoreAir = DEFAULT_STAGE_PASTE_IGNORE_AIR;
+    private volatile int stagePasteVolumeHardLimit = DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT;
     private int nextInstanceSlot = 0;
 
     private int tickTaskId = -1;
@@ -132,6 +136,8 @@ public final class Type3TowerManager {
         if (activeInstanceWorldName == null || activeInstanceWorldName.isBlank()) {
             activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
         }
+        stagePasteIgnoreAir = config.getBoolean("type3.stage-paste-ignore-air", DEFAULT_STAGE_PASTE_IGNORE_AIR);
+        stagePasteVolumeHardLimit = Math.max(100_000, config.getInt("type3.stage-paste-volume-hard-limit", DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT));
 
         ConfigurationSection root = config.getConfigurationSection(ROOT);
         if (root == null) {
@@ -438,9 +444,13 @@ public final class Type3TowerManager {
         }
 
         Location origin = run.slotOrigin.clone().add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
-        if (!pasteSchematic(run.instanceWorld, schematic, origin, false)) {
-            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
-            return false;
+        if (!pasteSchematic(run.instanceWorld, schematic, origin, stagePasteIgnoreAir)) {
+            if (!stagePasteIgnoreAir && pasteSchematic(run.instanceWorld, schematic, origin, true)) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage pasted with ignoreAir fallback for " + run.tower.id + ": " + schematic.getName());
+            } else {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
+                return false;
+            }
         }
 
         run.currentStageIndex = Math.floorMod(stageIndex, run.tower.stages.size());
@@ -1697,6 +1707,17 @@ public final class Type3TowerManager {
             Clipboard clipboard;
             try (ClipboardReader reader = format.getReader(new FileInputStream(schematic))) {
                 clipboard = reader.read();
+            }
+            BlockVector3 regionMin = clipboard.getRegion().getMinimumPoint();
+            BlockVector3 regionMax = clipboard.getRegion().getMaximumPoint();
+            long sizeX = (long) regionMax.x() - regionMin.x() + 1L;
+            long sizeY = (long) regionMax.y() - regionMin.y() + 1L;
+            long sizeZ = (long) regionMax.z() - regionMin.z() + 1L;
+            long volume = sizeX * sizeY * sizeZ;
+            if (!ignoreAirBlocks && volume > stagePasteVolumeHardLimit) {
+                plugin.getLogger().warning("[WalhallaDungeons] Large stage schematic detected (" + volume + " blocks, " + schematic.getName()
+                    + "). Forcing ignoreAir to avoid watchdog stalls.");
+                ignoreAirBlocks = true;
             }
             BlockVector3 min = clipboard.getRegion().getMinimumPoint();
             int pasteX = origin.getBlockX() - min.getBlockX();
