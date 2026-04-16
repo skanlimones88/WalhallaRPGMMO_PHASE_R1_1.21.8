@@ -13,9 +13,13 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.util.SideEffectSet;
 import org.bukkit.Bukkit;
+import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -28,16 +32,23 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
+import walhalla.mmo.dungeons.world.VoidDungeonChunkGenerator;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +71,15 @@ public final class Type3TowerManager {
     private static final String EXIT_MENU_TITLE = "§0Tower Exit";
     private static final int EXIT_MENU_CONFIRM_SLOT = 2;
     private static final int EXIT_MENU_CANCEL_SLOT = 6;
+    private static final String DEFAULT_INSTANCE_WORLD = "walhalla_dungeons_tower_instances";
+    private static final int INSTANCE_BASE_X = 9400;
+    private static final int INSTANCE_BASE_Z = 9400;
+    private static final int INSTANCE_GRID_SPACING = 320;
+    private static final int INSTANCE_GRID_WIDTH = 24;
+    private static final int INSTANCE_SLOT_COUNT = INSTANCE_GRID_WIDTH * INSTANCE_GRID_WIDTH;
+    private static final int INSTANCE_ENTRY_Y = 78;
+    private static final int INSTANCE_SLOT_HALF_SPACING = (INSTANCE_GRID_SPACING / 2) - 4;
+    private static final int DEFAULT_STAGE_SPAWN_RADIUS = 24;
 
     public record TowerAdminStatus(
         String towerId,
@@ -91,6 +111,10 @@ public final class Type3TowerManager {
     private final Map<UUID, TowerExitPrompt> exitPromptByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Set<BlockKey>> runExitTriggers = new ConcurrentHashMap<>();
     private final Map<UUID, Map<BlockKey, Material>> runExitOriginalBlocks = new ConcurrentHashMap<>();
+    private final Map<Integer, UUID> slotRun = new ConcurrentHashMap<>();
+    private final NamespacedKey abandonItemKey;
+    private volatile String activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
+    private int nextInstanceSlot = 0;
 
     private int tickTaskId = -1;
 
@@ -98,17 +122,21 @@ public final class Type3TowerManager {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.tokenManager = tokenManager;
+        this.abandonItemKey = new NamespacedKey(plugin, "tower_abandon_item");
     }
 
     public void reload(FileConfiguration config) {
         shutdown();
         towersByDungeon.clear();
+        activeInstanceWorldName = config.getString("type3.instance-world", DEFAULT_INSTANCE_WORLD);
+        if (activeInstanceWorldName == null || activeInstanceWorldName.isBlank()) {
+            activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
+        }
 
         ConfigurationSection root = config.getConfigurationSection(ROOT);
         if (root == null) {
             return;
         }
-        boolean pasteOnReload = config.getBoolean("type3.paste-on-reload", false);
 
         for (String key : root.getKeys(false)) {
             ConfigurationSection section = root.getConfigurationSection(key);
@@ -132,9 +160,6 @@ public final class Type3TowerManager {
             Location defaultEntry = definition.createEntryLocation(world);
             Location entry = readLocation(section.getConfigurationSection("entry"), world, defaultEntry);
             Location arena = readLocation(section.getConfigurationSection("arena-spawn"), world, entry.clone().add(0.0, 0.0, 6.0));
-            if (pasteOnReload) {
-                pasteSchematicIfConfigured(section.getConfigurationSection("map"), world, dungeonId, arena);
-            }
 
             int minPlayers = clamp(section.getInt("min-players", 1), 1, 5);
             int maxPlayers = clamp(section.getInt("max-players", 5), minPlayers, 5);
@@ -147,8 +172,14 @@ public final class Type3TowerManager {
             int voteSeconds = Math.max(10, section.getInt("timers.vote-seconds", 60));
             int arenaRadius = Math.max(8, section.getInt("arena-radius", 24));
             String zoneMode = section.getString("zone-mode", "safe_pve").toLowerCase(Locale.ROOT);
+            boolean instancedRuns = section.getBoolean("instanced-runs", true);
             boolean lootOnCorpse = zoneMode.contains("red") || zoneMode.contains("black");
             long corpseDurationMs = Math.max(60, section.getInt("corpse-duration-seconds", 1200)) * 1000L;
+            List<StageConfig> stages = readTowerStages(section, world, arena, arenaRadius);
+            if (stages.isEmpty()) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 tower skipped (no valid stages): " + key);
+                continue;
+            }
 
             TowerConfig tower = new TowerConfig(
                 key,
@@ -164,10 +195,12 @@ public final class Type3TowerManager {
                 rewardPerWave,
                 startDelaySeconds * 1000L,
                 voteSeconds * 1000L,
-                arenaRadius,
                 zoneMode,
+                instancedRuns,
                 lootOnCorpse,
-                corpseDurationMs
+                corpseDurationMs,
+                arenaRadius,
+                stages
             );
             towersByDungeon.put(dungeonId, tower);
         }
@@ -192,9 +225,7 @@ public final class Type3TowerManager {
         exitPromptByPlayer.clear();
         runExitTriggers.clear();
         runExitOriginalBlocks.clear();
-        for (TowerConfig tower : towersByDungeon.values()) {
-            tower.activeRunId = null;
-        }
+        slotRun.clear();
     }
 
     public boolean isTowerDungeon(String dungeonId) {
@@ -205,15 +236,38 @@ public final class Type3TowerManager {
         long now = System.currentTimeMillis();
         List<TowerAdminStatus> statuses = new ArrayList<>();
         for (TowerConfig tower : towersByDungeon.values()) {
-            TowerRun run = tower.activeRunId == null ? null : runs.get(tower.activeRunId);
-            boolean active = run != null;
-            String runId = active ? run.runId.toString() : "-";
-            String phase = active ? run.phase.name() : "IDLE";
-            int players = active ? run.players.size() : 0;
-            int alive = active ? run.alivePlayers.size() : 0;
-            long seconds = active && run.nextPhaseAt > 0L
-                ? Math.max(0L, (run.nextPhaseAt - now + 999L) / 1000L)
-                : 0L;
+            List<TowerRun> towerRuns = new ArrayList<>();
+            for (TowerRun run : runs.values()) {
+                if (run.tower.id.equalsIgnoreCase(tower.id)) {
+                    towerRuns.add(run);
+                }
+            }
+            boolean active = !towerRuns.isEmpty();
+            String runId = "-";
+            String phase = "IDLE";
+            int players = 0;
+            int alive = 0;
+            long seconds = 0L;
+            if (active) {
+                runId = towerRuns.get(0).runId.toString();
+                if (towerRuns.size() == 1) {
+                    phase = towerRuns.get(0).phase.name();
+                } else {
+                    phase = "MULTI(" + towerRuns.size() + ")";
+                }
+                long minSeconds = Long.MAX_VALUE;
+                for (TowerRun run : towerRuns) {
+                    players += run.players.size();
+                    alive += run.alivePlayers.size();
+                    if (run.nextPhaseAt > 0L) {
+                        long current = Math.max(0L, (run.nextPhaseAt - now + 999L) / 1000L);
+                        minSeconds = Math.min(minSeconds, current);
+                    }
+                }
+                if (minSeconds != Long.MAX_VALUE) {
+                    seconds = minSeconds;
+                }
+            }
             String worldName = tower.entry.getWorld() == null ? "?" : tower.entry.getWorld().getName();
             statuses.add(new TowerAdminStatus(
                 tower.id,
@@ -290,6 +344,9 @@ public final class Type3TowerManager {
             player.sendMessage("§cYou are already inside the tower.");
             return true;
         }
+        if (tower.instancedRuns && startInstancedRun(player, tower)) {
+            return true;
+        }
         if (tower.activeRunId != null && runs.containsKey(tower.activeRunId)) {
             player.sendMessage("§cThe tower is already active. Wait for the current run to end.");
             return true;
@@ -328,6 +385,231 @@ public final class Type3TowerManager {
         return true;
     }
 
+    private boolean startInstancedRun(Player player, TowerConfig tower) {
+        List<Player> party = dungeonManager.resolvePartyMembers(player).stream()
+            .filter(p -> p != null && p.isOnline())
+            .filter(p -> !playerRun.containsKey(p.getUniqueId()))
+            .limit(tower.maxPlayers)
+            .toList();
+        if (party.size() < tower.minPlayers) {
+            player.sendMessage("§cTower requires " + tower.minPlayers + "-" + tower.maxPlayers + " players.");
+            return true;
+        }
+
+        World instanceWorld = ensureInstanceWorld();
+        if (instanceWorld == null) {
+            player.sendMessage("§cTower instance world is not available.");
+            return true;
+        }
+
+        int slot = allocateFreeSlot();
+        Location slotOrigin = slotOrigin(instanceWorld, slot);
+        TowerRun run = new TowerRun(tower, instanceWorld, slot, slotOrigin);
+        runs.put(run.runId, run);
+        slotRun.put(slot, run.runId);
+
+        for (Player member : party) {
+            UUID playerId = member.getUniqueId();
+            run.players.add(playerId);
+            run.alivePlayers.add(playerId);
+            run.wcoinBank.put(playerId, 0);
+            playerRun.put(playerId, run.runId);
+            playerReturn.put(playerId, member.getLocation().clone());
+            giveAbandonItem(member);
+            member.sendMessage("§dTower started. Survive each room and defeat each boss.");
+        }
+
+        if (!loadStage(run, 0, true)) {
+            closeRun(run, true, "§cCould not initialize tower stage.");
+        }
+        return true;
+    }
+
+    private boolean loadStage(TowerRun run, int stageIndex, boolean resetWaveCounter) {
+        if (run == null || run.tower.stages.isEmpty()) {
+            return false;
+        }
+
+        StageConfig stage = run.tower.stages.get(Math.floorMod(stageIndex, run.tower.stages.size()));
+        File schematic = resolveFile(stage.schematicPath);
+        if (schematic == null || !schematic.isFile()) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage file missing for " + run.tower.id + ": " + stage.schematicPath);
+            return false;
+        }
+
+        Location origin = run.slotOrigin.clone().add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
+        if (!pasteSchematic(run.instanceWorld, schematic, origin, false)) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
+            return false;
+        }
+
+        run.currentStageIndex = Math.floorMod(stageIndex, run.tower.stages.size());
+        run.currentStageOrigin = origin;
+        run.currentStageSpawn = offsetLocation(origin, stage.spawnOffsetX, stage.spawnOffsetY, stage.spawnOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        run.currentBossSpawn = offsetLocation(origin, stage.bossOffsetX, stage.bossOffsetY, stage.bossOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        run.currentDoorAnchor = offsetLocation(origin, stage.doorOffsetX, stage.doorOffsetY, stage.doorOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        run.currentStageRadius = Math.max(8, stage.spawnRadius);
+        run.currentStageMobNodes.clear();
+        for (RelativeLocation rel : stage.mobSpawnOffsets) {
+            run.currentStageMobNodes.add(offsetLocation(origin, rel.x, rel.y, rel.z, rel.yaw, rel.pitch));
+        }
+
+        if (resetWaveCounter) {
+            run.wave = 0;
+        }
+        run.phase = Phase.PREPARING;
+        run.nextPhaseAt = System.currentTimeMillis() + run.tower.startDelayMs;
+        run.votedExit.clear();
+        run.waveMobs.clear();
+        run.bossEntityId = null;
+        unregisterRunExitPortal(run.runId);
+
+        for (UUID playerId : run.players) {
+            Player online = Bukkit.getPlayer(playerId);
+            if (online == null || !online.isOnline()) {
+                continue;
+            }
+            CorpseData corpse = corpseByPlayer.get(playerId);
+            if (corpse != null) {
+                cleanupCorpse(corpse, false);
+            }
+            online.setInvulnerable(false);
+            if (online.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+                online.setGameMode(org.bukkit.GameMode.SURVIVAL);
+            }
+            online.teleport(run.currentStageSpawn.clone());
+            run.alivePlayers.add(playerId);
+            giveAbandonItem(online);
+        }
+
+        int stageNumber = run.currentStageIndex + 1;
+        int totalStages = run.tower.stages.size();
+        broadcast(run, "§7Entering room " + stageNumber + "/" + totalStages + ". Next wave starts in " + (run.tower.startDelayMs / 1000L) + " seconds.");
+        return true;
+    }
+
+    private World ensureInstanceWorld() {
+        World loaded = Bukkit.getWorld(activeInstanceWorldName);
+        if (loaded != null) {
+            configureInstanceWorld(loaded);
+            return loaded;
+        }
+
+        World created = tryCreateInstanceWorld(activeInstanceWorldName);
+        if (created != null) {
+            configureInstanceWorld(created);
+            return created;
+        }
+
+        if (!DEFAULT_INSTANCE_WORLD.equals(activeInstanceWorldName)) {
+            World fallback = Bukkit.getWorld(DEFAULT_INSTANCE_WORLD);
+            if (fallback != null) {
+                activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
+                configureInstanceWorld(fallback);
+                return fallback;
+            }
+            fallback = tryCreateInstanceWorld(DEFAULT_INSTANCE_WORLD);
+            if (fallback != null) {
+                activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
+                configureInstanceWorld(fallback);
+                return fallback;
+            }
+        }
+        return null;
+    }
+
+    private World tryCreateInstanceWorld(String worldName) {
+        try {
+            WorldCreator creator = new WorldCreator(worldName);
+            creator.environment(World.Environment.NORMAL);
+            creator.type(WorldType.FLAT);
+            creator.generateStructures(false);
+            creator.generator(new VoidDungeonChunkGenerator());
+            return Bukkit.createWorld(creator);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void configureInstanceWorld(World world) {
+        if (world == null) {
+            return;
+        }
+        world.setGameRule(GameRule.DO_MOB_SPAWNING, false);
+        world.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
+        world.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+        world.setStorm(false);
+        world.setThundering(false);
+        world.setTime(6000L);
+    }
+
+    private int allocateFreeSlot() {
+        for (int i = 0; i < INSTANCE_SLOT_COUNT; i++) {
+            int candidate = Math.floorMod(nextInstanceSlot++, INSTANCE_SLOT_COUNT);
+            UUID runId = slotRun.get(candidate);
+            if (runId == null || !runs.containsKey(runId)) {
+                return candidate;
+            }
+        }
+        return Math.floorMod(nextInstanceSlot++, INSTANCE_SLOT_COUNT);
+    }
+
+    private Location slotOrigin(World world, int slot) {
+        return new Location(
+            world,
+            slotCenterX(slot) + 0.5,
+            INSTANCE_ENTRY_Y,
+            slotCenterZ(slot) + 0.5,
+            180f,
+            0f
+        );
+    }
+
+    private int slotCenterX(int slot) {
+        int gx = slot % INSTANCE_GRID_WIDTH;
+        return INSTANCE_BASE_X + (gx * INSTANCE_GRID_SPACING);
+    }
+
+    private int slotCenterZ(int slot) {
+        int gz = slot / INSTANCE_GRID_WIDTH;
+        return INSTANCE_BASE_Z + (gz * INSTANCE_GRID_SPACING);
+    }
+
+    private void giveAbandonItem(Player player) {
+        if (player == null) {
+            return;
+        }
+        for (ItemStack stack : player.getInventory().getContents()) {
+            if (isAbandonItem(stack)) {
+                return;
+            }
+        }
+        ItemStack stack = new ItemStack(Material.NETHER_STAR);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("\u00A7cAbandon Tower");
+            meta.setLore(List.of(
+                "\u00A77Right-click to leave the tower.",
+                "\u00A77A confirmation menu will open."
+            ));
+            meta.getPersistentDataContainer().set(abandonItemKey, PersistentDataType.BYTE, (byte) 1);
+            stack.setItemMeta(meta);
+        }
+        player.getInventory().addItem(stack);
+    }
+
+    private boolean isAbandonItem(ItemStack stack) {
+        if (stack == null || stack.getType() != Material.NETHER_STAR) {
+            return false;
+        }
+        ItemMeta meta = stack.getItemMeta();
+        if (meta == null) {
+            return false;
+        }
+        Byte tag = meta.getPersistentDataContainer().get(abandonItemKey, PersistentDataType.BYTE);
+        return tag != null && tag == (byte) 1;
+    }
+
     public boolean handleRunPortalInteract(Player player, Block clickedBlock) {
         if (player == null || clickedBlock == null) {
             return false;
@@ -340,7 +622,41 @@ public final class Type3TowerManager {
         if (triggers == null || !triggers.contains(BlockKey.of(clickedBlock))) {
             return false;
         }
-        openExitPrompt(player, run);
+        openExitPrompt(player, run, null);
+        return true;
+    }
+
+    public boolean handlePlayerInteract(PlayerInteractEvent event) {
+        if (event == null) {
+            return false;
+        }
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return false;
+        }
+        Player player = event.getPlayer();
+        TowerRun run = runFor(player.getUniqueId());
+        if (run == null) {
+            return false;
+        }
+        if (!isAbandonItem(event.getItem())) {
+            return false;
+        }
+        openExitPrompt(player, run, ExitMode.ABANDON);
+        return true;
+    }
+
+    public boolean handleDropItem(PlayerDropItemEvent event) {
+        if (event == null || event.getPlayer() == null) {
+            return false;
+        }
+        if (runFor(event.getPlayer().getUniqueId()) == null) {
+            return false;
+        }
+        if (!isAbandonItem(event.getItemDrop().getItemStack())) {
+            return false;
+        }
+        event.getPlayer().sendMessage("\u00A77You cannot drop the tower abandon item.");
         return true;
     }
 
@@ -624,7 +940,7 @@ public final class Type3TowerManager {
         int spawned = 0;
 
         for (int i = 0; i < targetMobs; i++) {
-            LivingEntity mob = spawnMob(run.tower, randomWaveType(run.wave));
+            LivingEntity mob = spawnMob(run, randomWaveType(run.wave), false);
             if (mob == null) {
                 continue;
             }
@@ -643,7 +959,7 @@ public final class Type3TowerManager {
     }
 
     private void spawnBoss(TowerRun run) {
-        LivingEntity boss = spawnMob(run.tower, randomBossType(run.wave));
+        LivingEntity boss = spawnMob(run, randomBossType(run.wave), true);
         if (boss == null) {
             onWaveBossDefeated(run);
             return;
@@ -670,6 +986,11 @@ public final class Type3TowerManager {
         run.phase = Phase.VOTING;
         run.votedExit.clear();
         run.nextPhaseAt = System.currentTimeMillis() + run.tower.voteDurationMs;
+        buildRunExitPortal(run);
+        int stageNumber = run.currentStageIndex + 1;
+        int totalStages = run.tower.stages.size();
+        broadcast(run, "\u00A7eRoom " + stageNumber + "/" + totalStages + " cleared (wave " + run.wave + ").");
+        broadcast(run, "\u00A77Touch the exit door or vote with /dungeon tower vote <continue|exit>.");
         broadcast(run, "§eWave " + run.wave + " cleared. Vote with §f/dungeon tower vote <continue|exit>§e.");
         broadcast(run, "§7No vote = continue.");
     }
@@ -696,29 +1017,11 @@ public final class Type3TowerManager {
         run.players.retainAll(staying);
         run.wcoinBank.keySet().retainAll(staying);
         run.votedExit.clear();
-        run.phase = Phase.PREPARING;
-        run.nextPhaseAt = System.currentTimeMillis() + run.tower.startDelayMs;
-        run.alivePlayers.clear();
-        for (UUID playerId : staying) {
-            Player online = Bukkit.getPlayer(playerId);
-            if (online != null && online.isOnline()) {
-                CorpseData corpse = corpseByPlayer.get(playerId);
-                if (corpse != null) {
-                    cleanupCorpse(corpse, false);
-                }
-                online.setInvulnerable(false);
-                if (online.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
-                    online.setGameMode(org.bukkit.GameMode.SURVIVAL);
-                }
-                online.teleport(run.tower.arenaSpawn.clone());
-                double max = online.getAttribute(Attribute.MAX_HEALTH) != null
-                    ? online.getAttribute(Attribute.MAX_HEALTH).getValue()
-                    : 20.0;
-                online.setHealth(Math.max(2.0, Math.min(max, max * 0.65)));
-                run.alivePlayers.add(playerId);
-            }
+        int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
+        if (loadStage(run, nextStage, false)) {
+            return;
         }
-        broadcast(run, "§7Next wave starts in " + (run.tower.startDelayMs / 1000L) + " seconds.");
+        closeRun(run, true, "§cCould not load next tower room.");
     }
 
     private void removePlayerFromRun(TowerRun run, UUID playerId, boolean payout, String message) {
@@ -740,6 +1043,7 @@ public final class Type3TowerManager {
         }
 
         if (online != null && online.isOnline()) {
+            removeAbandonItems(online);
             if (back != null && back.getWorld() != null) {
                 online.teleport(back);
             }
@@ -750,6 +1054,22 @@ public final class Type3TowerManager {
             if (message != null && !message.isBlank()) {
                 online.sendMessage(message);
             }
+        }
+    }
+
+    private void removeAbandonItems(Player player) {
+        if (player == null) {
+            return;
+        }
+        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (isAbandonItem(stack)) {
+                player.getInventory().setItem(slot, null);
+            }
+        }
+        ItemStack offhand = player.getInventory().getItemInOffHand();
+        if (isAbandonItem(offhand)) {
+            player.getInventory().setItemInOffHand(null);
         }
     }
 
@@ -764,6 +1084,9 @@ public final class Type3TowerManager {
         despawnEntity(run.bossEntityId);
         unregisterRunExitPortal(run.runId);
         runs.remove(run.runId);
+        if (run.slot >= 0) {
+            slotRun.remove(run.slot, run.runId);
+        }
         if (run.tower.activeRunId != null && run.tower.activeRunId.equals(run.runId)) {
             run.tower.activeRunId = null;
         }
@@ -804,12 +1127,20 @@ public final class Type3TowerManager {
         return runId == null ? null : runs.get(runId);
     }
 
-    private LivingEntity spawnMob(TowerConfig tower, EntityType type) {
-        World world = tower.arenaSpawn.getWorld();
+    private LivingEntity spawnMob(TowerRun run, EntityType type, boolean boss) {
+        World world = run.instanceWorld;
         if (world == null) {
             return null;
         }
-        Location loc = randomSpawn(tower.arenaSpawn, tower.arenaRadius);
+        Location loc;
+        if (boss && run.currentBossSpawn != null) {
+            loc = findSafeStandingLocation(run.currentBossSpawn.clone());
+        } else if (!run.currentStageMobNodes.isEmpty()) {
+            int idx = ThreadLocalRandom.current().nextInt(run.currentStageMobNodes.size());
+            loc = randomSpawn(run.currentStageMobNodes.get(idx), Math.max(2, run.currentStageRadius / 3));
+        } else {
+            loc = randomSpawn(run.currentStageSpawn, run.currentStageRadius);
+        }
         try {
             return (LivingEntity) world.spawnEntity(loc, type);
         } catch (Throwable ignored) {
@@ -832,6 +1163,40 @@ public final class Type3TowerManager {
             }
         }
         return center.clone();
+    }
+
+    private Location findSafeStandingLocation(Location source) {
+        if (source == null || source.getWorld() == null) {
+            return source;
+        }
+        Location probe = source.clone();
+        World world = probe.getWorld();
+        int minY = Math.max(world.getMinHeight() + 1, probe.getBlockY() - 8);
+        int maxY = Math.min(world.getMaxHeight() - 2, probe.getBlockY() + 16);
+
+        for (int y = probe.getBlockY(); y <= maxY; y++) {
+            probe.setY(y);
+            if (isSafeStandingPosition(probe)) {
+                return probe.clone();
+            }
+        }
+        for (int y = probe.getBlockY() - 1; y >= minY; y--) {
+            probe.setY(y);
+            if (isSafeStandingPosition(probe)) {
+                return probe.clone();
+            }
+        }
+        return source.clone();
+    }
+
+    private boolean isSafeStandingPosition(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return false;
+        }
+        Block feet = location.getBlock();
+        Block head = location.clone().add(0.0, 1.0, 0.0).getBlock();
+        Block floor = location.clone().add(0.0, -1.0, 0.0).getBlock();
+        return feet.isPassable() && head.isPassable() && floor.getType().isSolid();
     }
 
     private boolean isEntityInvalid(UUID entityId) {
@@ -910,8 +1275,8 @@ public final class Type3TowerManager {
         }
     }
 
-    private void openExitPrompt(Player player, TowerRun run) {
-        ExitMode mode = run.phase == Phase.VOTING ? ExitMode.VOTE_EXIT : ExitMode.ABANDON;
+    private void openExitPrompt(Player player, TowerRun run, ExitMode explicitMode) {
+        ExitMode mode = explicitMode != null ? explicitMode : (run.phase == Phase.VOTING ? ExitMode.VOTE_EXIT : ExitMode.ABANDON);
         String confirmName = mode == ExitMode.VOTE_EXIT ? "\u00A7aConfirm EXIT vote" : "\u00A7cConfirm ABANDON";
         String detail1 = mode == ExitMode.VOTE_EXIT
             ? "\u00A77You will leave after this round."
@@ -949,10 +1314,15 @@ public final class Type3TowerManager {
     }
 
     private void buildRunExitPortal(TowerRun run) {
-        if (run == null || run.tower == null || run.tower.arenaSpawn == null || run.tower.arenaSpawn.getWorld() == null) {
+        if (run == null || run.tower == null) {
             return;
         }
-        Location anchor = run.tower.arenaSpawn.clone();
+        Location anchor = run.currentDoorAnchor != null
+            ? run.currentDoorAnchor.clone()
+            : (run.currentStageSpawn != null ? run.currentStageSpawn.clone() : (run.tower.arenaSpawn != null ? run.tower.arenaSpawn.clone() : null));
+        if (anchor == null || anchor.getWorld() == null) {
+            return;
+        }
         World world = anchor.getWorld();
         Facing facing = Facing.fromYaw(anchor.getYaw());
         int baseX = anchor.getBlockX();
@@ -1090,6 +1460,202 @@ public final class Type3TowerManager {
         return Math.max(min, Math.min(max, value));
     }
 
+    private List<StageConfig> readTowerStages(
+        ConfigurationSection towerSection,
+        World world,
+        Location legacyArena,
+        int defaultSpawnRadius
+    ) {
+        List<StageConfig> stages = new ArrayList<>();
+        if (towerSection == null || world == null) {
+            return stages;
+        }
+
+        ConfigurationSection stagesSection = towerSection.getConfigurationSection("stages");
+        if (stagesSection != null) {
+            List<String> keys = new ArrayList<>(stagesSection.getKeys(false));
+            keys.sort((a, b) -> {
+                try {
+                    return Integer.compare(Integer.parseInt(a), Integer.parseInt(b));
+                } catch (NumberFormatException ignored) {
+                    return a.compareToIgnoreCase(b);
+                }
+            });
+            for (String key : keys) {
+                ConfigurationSection stageSection = stagesSection.getConfigurationSection(key);
+                if (stageSection == null) {
+                    continue;
+                }
+                String schematicPath = stageSection.getString("map.schematic", stageSection.getString("schematic", ""));
+                if (schematicPath == null || schematicPath.isBlank()) {
+                    continue;
+                }
+
+                RelativeLocation spawnDefault = new RelativeLocation(0.5, 1.0, 0.5, legacyArena.getYaw(), legacyArena.getPitch());
+                RelativeLocation bossDefault = new RelativeLocation(8.5, 1.0, 0.5, legacyArena.getYaw(), legacyArena.getPitch());
+                RelativeLocation doorDefault = new RelativeLocation(-4.0, 0.0, 0.0, legacyArena.getYaw(), legacyArena.getPitch());
+                RelativeLocation originDefault = new RelativeLocation(0.0, 0.0, 0.0, legacyArena.getYaw(), legacyArena.getPitch());
+
+                RelativeLocation originOffset = readRelativeLocation(
+                    stageSection.getConfigurationSection("origin-offset"),
+                    originDefault
+                );
+                RelativeLocation spawnOffset = readRelativeLocation(
+                    stageSection.getConfigurationSection("spawn-offset"),
+                    spawnDefault
+                );
+                RelativeLocation bossOffset = readRelativeLocation(
+                    stageSection.getConfigurationSection("boss-offset"),
+                    bossDefault
+                );
+                RelativeLocation doorOffset = readRelativeLocation(
+                    stageSection.getConfigurationSection("door-offset"),
+                    doorDefault
+                );
+
+                int stageRadius = Math.max(8, stageSection.getInt("spawn-radius", defaultSpawnRadius));
+                List<RelativeLocation> mobOffsets = readRelativeLocations(stageSection.getMapList("mob-spawns"));
+                stages.add(new StageConfig(
+                    key,
+                    schematicPath,
+                    originOffset.x,
+                    originOffset.y,
+                    originOffset.z,
+                    spawnOffset.x,
+                    spawnOffset.y,
+                    spawnOffset.z,
+                    spawnOffset.yaw,
+                    spawnOffset.pitch,
+                    bossOffset.x,
+                    bossOffset.y,
+                    bossOffset.z,
+                    doorOffset.x,
+                    doorOffset.y,
+                    doorOffset.z,
+                    stageRadius,
+                    mobOffsets
+                ));
+            }
+        }
+
+        if (!stages.isEmpty()) {
+            return stages;
+        }
+
+        String legacyPath = towerSection.getString("map.schematic", "");
+        if (legacyPath == null || legacyPath.isBlank()) {
+            return stages;
+        }
+
+        Location legacyOrigin = readLocation(towerSection.getConfigurationSection("map.origin"), world, legacyArena);
+        Location legacySpawn = readLocation(towerSection.getConfigurationSection("arena-spawn"), world, legacyArena);
+        RelativeLocation spawnOffset = relativeFromAbsolute(legacyOrigin, legacySpawn);
+        RelativeLocation bossOffset = new RelativeLocation(spawnOffset.x + 8.0, spawnOffset.y, spawnOffset.z, legacySpawn.getYaw(), legacySpawn.getPitch());
+        RelativeLocation doorOffset = new RelativeLocation(spawnOffset.x - 4.0, Math.max(0.0, spawnOffset.y - 1.0), spawnOffset.z, legacySpawn.getYaw(), legacySpawn.getPitch());
+
+        stages.add(new StageConfig(
+            "1",
+            legacyPath,
+            0.0,
+            0.0,
+            0.0,
+            spawnOffset.x,
+            spawnOffset.y,
+            spawnOffset.z,
+            legacySpawn.getYaw(),
+            legacySpawn.getPitch(),
+            bossOffset.x,
+            bossOffset.y,
+            bossOffset.z,
+            doorOffset.x,
+            doorOffset.y,
+            doorOffset.z,
+            Math.max(8, defaultSpawnRadius),
+            List.of()
+        ));
+        return stages;
+    }
+
+    private RelativeLocation relativeFromAbsolute(Location origin, Location absolute) {
+        if (origin == null || absolute == null) {
+            return new RelativeLocation(0.0, 0.0, 0.0, 0f, 0f);
+        }
+        return new RelativeLocation(
+            absolute.getX() - origin.getX(),
+            absolute.getY() - origin.getY(),
+            absolute.getZ() - origin.getZ(),
+            absolute.getYaw(),
+            absolute.getPitch()
+        );
+    }
+
+    private List<RelativeLocation> readRelativeLocations(List<Map<?, ?>> rows) {
+        List<RelativeLocation> result = new ArrayList<>();
+        if (rows == null || rows.isEmpty()) {
+            return result;
+        }
+        for (Map<?, ?> row : rows) {
+            if (row == null) {
+                continue;
+            }
+            double x = readMapDouble(row, "x", Double.NaN);
+            double y = readMapDouble(row, "y", Double.NaN);
+            double z = readMapDouble(row, "z", Double.NaN);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                continue;
+            }
+            float yaw = (float) readMapDouble(row, "yaw", 0.0);
+            float pitch = (float) readMapDouble(row, "pitch", 0.0);
+            result.add(new RelativeLocation(x, y, z, yaw, pitch));
+        }
+        return result;
+    }
+
+    private double readMapDouble(Map<?, ?> row, String key, double fallback) {
+        if (row == null || key == null) {
+            return fallback;
+        }
+        Object raw = row.get(key);
+        if (raw instanceof Number number) {
+            return number.doubleValue();
+        }
+        if (raw instanceof String str) {
+            try {
+                return Double.parseDouble(str);
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    private RelativeLocation readRelativeLocation(ConfigurationSection section, RelativeLocation fallback) {
+        if (fallback == null) {
+            fallback = new RelativeLocation(0.0, 0.0, 0.0, 0f, 0f);
+        }
+        if (section == null) {
+            return fallback;
+        }
+        return new RelativeLocation(
+            section.getDouble("x", fallback.x),
+            section.getDouble("y", fallback.y),
+            section.getDouble("z", fallback.z),
+            (float) section.getDouble("yaw", fallback.yaw),
+            (float) section.getDouble("pitch", fallback.pitch)
+        );
+    }
+
+    private Location offsetLocation(Location origin, double offsetX, double offsetY, double offsetZ, float yaw, float pitch) {
+        return new Location(
+            origin.getWorld(),
+            origin.getX() + offsetX,
+            origin.getY() + offsetY,
+            origin.getZ() + offsetZ,
+            yaw,
+            pitch
+        );
+    }
+
     private Location readLocation(ConfigurationSection section, World world, Location fallback) {
         if (section == null) return fallback.clone();
         return new Location(
@@ -1114,7 +1680,7 @@ public final class Type3TowerManager {
         }
 
         Location origin = readLocation(mapSection.getConfigurationSection("origin"), world, fallbackOrigin);
-        if (pasteSchematic(world, schematic, origin)) {
+        if (pasteSchematic(world, schematic, origin, true)) {
             plugin.getLogger().info("[WalhallaDungeons] Type3 map pasted for " + dungeonId + ": " + schematic.getName());
             return true;
         } else {
@@ -1123,7 +1689,7 @@ public final class Type3TowerManager {
         }
     }
 
-    private boolean pasteSchematic(World world, File schematic, Location origin) {
+    private boolean pasteSchematic(World world, File schematic, Location origin, boolean ignoreAirBlocks) {
         try {
             ClipboardFormat format = ClipboardFormats.findByFile(schematic);
             if (format == null) return false;
@@ -1145,7 +1711,7 @@ public final class Type3TowerManager {
                 Operation operation = new ClipboardHolder(clipboard)
                     .createPaste(editSession)
                     .to(to)
-                    .ignoreAirBlocks(true)
+                    .ignoreAirBlocks(ignoreAirBlocks)
                     .build();
                 Operations.complete(operation);
             }
@@ -1274,8 +1840,10 @@ public final class Type3TowerManager {
         private final long voteDurationMs;
         private final int arenaRadius;
         private final String zoneMode;
+        private final boolean instancedRuns;
         private final boolean lootOnCorpse;
         private final long corpseDurationMs;
+        private final List<StageConfig> stages;
         private volatile UUID activeRunId;
 
         private TowerConfig(
@@ -1292,10 +1860,12 @@ public final class Type3TowerManager {
             int rewardPerWave,
             long startDelayMs,
             long voteDurationMs,
-            int arenaRadius,
             String zoneMode,
+            boolean instancedRuns,
             boolean lootOnCorpse,
-            long corpseDurationMs
+            long corpseDurationMs,
+            int arenaRadius,
+            List<StageConfig> stages
         ) {
             this.id = id;
             this.dungeonId = dungeonId;
@@ -1312,8 +1882,87 @@ public final class Type3TowerManager {
             this.voteDurationMs = voteDurationMs;
             this.arenaRadius = arenaRadius;
             this.zoneMode = zoneMode;
+            this.instancedRuns = instancedRuns;
             this.lootOnCorpse = lootOnCorpse;
             this.corpseDurationMs = corpseDurationMs;
+            this.stages = stages == null ? List.of() : List.copyOf(stages);
+        }
+    }
+
+    private static final class StageConfig {
+        private final String id;
+        private final String schematicPath;
+        private final double originOffsetX;
+        private final double originOffsetY;
+        private final double originOffsetZ;
+        private final double spawnOffsetX;
+        private final double spawnOffsetY;
+        private final double spawnOffsetZ;
+        private final float spawnYaw;
+        private final float spawnPitch;
+        private final double bossOffsetX;
+        private final double bossOffsetY;
+        private final double bossOffsetZ;
+        private final double doorOffsetX;
+        private final double doorOffsetY;
+        private final double doorOffsetZ;
+        private final int spawnRadius;
+        private final List<RelativeLocation> mobSpawnOffsets;
+
+        private StageConfig(
+            String id,
+            String schematicPath,
+            double originOffsetX,
+            double originOffsetY,
+            double originOffsetZ,
+            double spawnOffsetX,
+            double spawnOffsetY,
+            double spawnOffsetZ,
+            float spawnYaw,
+            float spawnPitch,
+            double bossOffsetX,
+            double bossOffsetY,
+            double bossOffsetZ,
+            double doorOffsetX,
+            double doorOffsetY,
+            double doorOffsetZ,
+            int spawnRadius,
+            List<RelativeLocation> mobSpawnOffsets
+        ) {
+            this.id = id;
+            this.schematicPath = schematicPath;
+            this.originOffsetX = originOffsetX;
+            this.originOffsetY = originOffsetY;
+            this.originOffsetZ = originOffsetZ;
+            this.spawnOffsetX = spawnOffsetX;
+            this.spawnOffsetY = spawnOffsetY;
+            this.spawnOffsetZ = spawnOffsetZ;
+            this.spawnYaw = spawnYaw;
+            this.spawnPitch = spawnPitch;
+            this.bossOffsetX = bossOffsetX;
+            this.bossOffsetY = bossOffsetY;
+            this.bossOffsetZ = bossOffsetZ;
+            this.doorOffsetX = doorOffsetX;
+            this.doorOffsetY = doorOffsetY;
+            this.doorOffsetZ = doorOffsetZ;
+            this.spawnRadius = spawnRadius;
+            this.mobSpawnOffsets = mobSpawnOffsets == null ? List.of() : List.copyOf(mobSpawnOffsets);
+        }
+    }
+
+    private static final class RelativeLocation {
+        private final double x;
+        private final double y;
+        private final double z;
+        private final float yaw;
+        private final float pitch;
+
+        private RelativeLocation(double x, double y, double z, float yaw, float pitch) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
         }
     }
 
@@ -1343,13 +1992,35 @@ public final class Type3TowerManager {
         private final Set<UUID> votedExit = new HashSet<>();
         private final Set<UUID> waveMobs = new HashSet<>();
         private final Map<UUID, Integer> wcoinBank = new HashMap<>();
+        private final World instanceWorld;
+        private final int slot;
+        private final Location slotOrigin;
+        private int currentStageIndex = 0;
+        private Location currentStageOrigin;
+        private Location currentStageSpawn;
+        private Location currentBossSpawn;
+        private Location currentDoorAnchor;
+        private int currentStageRadius;
+        private final List<Location> currentStageMobNodes = new ArrayList<>();
         private int wave = 0;
         private Phase phase = Phase.PREPARING;
         private long nextPhaseAt = 0L;
         private UUID bossEntityId;
 
         private TowerRun(TowerConfig tower) {
+            this(tower, tower.entry.getWorld(), -1, tower.entry);
+        }
+
+        private TowerRun(TowerConfig tower, World instanceWorld, int slot, Location slotOrigin) {
             this.tower = tower;
+            this.instanceWorld = instanceWorld;
+            this.slot = slot;
+            this.slotOrigin = slotOrigin == null ? tower.entry.clone() : slotOrigin.clone();
+            this.currentStageSpawn = tower.arenaSpawn.clone();
+            this.currentBossSpawn = tower.arenaSpawn.clone().add(8.0, 0.0, 0.0);
+            this.currentDoorAnchor = tower.arenaSpawn.clone().add(-4.0, -1.0, 0.0);
+            this.currentStageRadius = tower.arenaRadius;
         }
     }
 }
+

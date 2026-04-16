@@ -168,6 +168,10 @@ public class DungeonListener implements Listener {
             && action != Action.LEFT_CLICK_AIR) {
             return;
         }
+        if (towerManager != null && towerManager.handlePlayerInteract(event)) {
+            event.setCancelled(true);
+            return;
+        }
         if (portalManager.handleInteract(event.getPlayer(), event.getClickedBlock())) {
             event.setCancelled(true);
         }
@@ -234,6 +238,10 @@ public class DungeonListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerDropItem(PlayerDropItemEvent event) {
+        if (towerManager != null && towerManager.handleDropItem(event)) {
+            event.setCancelled(true);
+            return;
+        }
         if (staticDungeonManager == null) return;
         staticDungeonManager.trackDroppedItem(event.getPlayer(), event.getItemDrop());
     }
