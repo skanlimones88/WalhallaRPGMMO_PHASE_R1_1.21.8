@@ -1122,12 +1122,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|list|install|uninstall|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|enable|reload|reset> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|list|install|uninstall|pastemap|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|enable|reload|reset> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
         if (switch (action) {
-            case "list", "install", "uninstall", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
+            case "list", "install", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
                  "setrewards", "settimers", "setradius", "setzone", "enable", "reload", "reset" -> true;
             default -> false;
         }) {
@@ -1139,6 +1139,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                 case "list" -> cmdTowerList(player);
                 case "install" -> cmdTowerInstall(player, args);
                 case "uninstall", "delete", "remove" -> cmdTowerUninstall(player, args);
+                case "pastemap" -> cmdTowerPasteMap(player, args);
                 case "setentry" -> cmdTowerSetEntry(player, args);
                 case "setarena" -> cmdTowerSetArena(player, args);
                 case "setorigin" -> cmdTowerSetOrigin(player, args);
@@ -1234,6 +1235,20 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         player.sendMessage("\u00A7aTower removed: \u00A7e" + towerId
             + "\u00A7a. Closed runs: \u00A7f" + closedRuns
             + "\u00A7a. Portal cleared: \u00A7f" + portalCleared);
+    }
+
+    private void cmdTowerPasteMap(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower pastemap <tower_id>");
+            return;
+        }
+        String towerId = args[2].toLowerCase(Locale.ROOT);
+        Type3TowerManager.TowerMapPasteResult result = towerManager.pasteTowerMapNow(towerId);
+        if (result.success()) {
+            player.sendMessage("\u00A7a" + result.message());
+        } else {
+            player.sendMessage("\u00A7c" + result.message());
+        }
     }
 
     private void cmdTowerInstall(Player player, String[] args) {
@@ -1641,6 +1656,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon tower install <tower_id> <dungeon_id> [map] \u00A77- [OP] create Type3 tower");
             player.sendMessage("\u00A7e/dungeon tower list              \u00A77- [OP] list active/idle tower runs");
             player.sendMessage("\u00A7e/dungeon tower uninstall <tower_id> \u00A77- [OP] remove tower config and portal");
+            player.sendMessage("\u00A7e/dungeon tower pastemap <tower_id> \u00A77- [OP] paste/update Type3 schematic now");
             player.sendMessage("\u00A7e/dungeon tower setentry|setarena|setorigin <tower_id> \u00A77- [OP] save your location");
             player.sendMessage("\u00A7e/dungeon tower setmap <tower_id> <map_key_or_path> \u00A77- [OP] set Type3 map");
             player.sendMessage("\u00A7e/dungeon tower setplayers|setwaves|setrewards|settimers|setradius|setzone ...");
@@ -1719,7 +1735,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("tower")) {
             if (sender.hasPermission("walhalla.admin")) {
-                return List.of("vote", "abandon", "list", "install", "uninstall", "setentry", "setarena", "setorigin", "setmap", "setplayers",
+                return List.of("vote", "abandon", "list", "install", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers",
                     "setwaves", "setrewards", "settimers", "setradius", "setzone", "enable", "reload", "reset");
             }
             return List.of("vote", "abandon");
@@ -1729,7 +1745,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("tower")
             && List.of("setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
-            "setrewards", "settimers", "setradius", "setzone", "enable", "reset", "uninstall").contains(args[1].toLowerCase(Locale.ROOT))) {
+            "setrewards", "settimers", "setradius", "setzone", "enable", "reset", "uninstall", "pastemap").contains(args[1].toLowerCase(Locale.ROOT))) {
             ConfigurationSection section = plugin.getConfig().getConfigurationSection("type3.towers");
             if (section == null) return List.of();
             return new ArrayList<>(section.getKeys(false));

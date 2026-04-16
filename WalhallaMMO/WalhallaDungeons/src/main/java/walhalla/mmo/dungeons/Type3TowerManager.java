@@ -34,6 +34,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import walhalla.mmo.dungeons.model.DungeonDefinition;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -75,6 +76,8 @@ public final class Type3TowerManager {
         double entryZ
     ) {}
 
+    public record TowerMapPasteResult(boolean success, String message) {}
+
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
     private final TokenManager tokenManager;
@@ -105,6 +108,7 @@ public final class Type3TowerManager {
         if (root == null) {
             return;
         }
+        boolean pasteOnReload = config.getBoolean("type3.paste-on-reload", false);
 
         for (String key : root.getKeys(false)) {
             ConfigurationSection section = root.getConfigurationSection(key);
@@ -128,7 +132,9 @@ public final class Type3TowerManager {
             Location defaultEntry = definition.createEntryLocation(world);
             Location entry = readLocation(section.getConfigurationSection("entry"), world, defaultEntry);
             Location arena = readLocation(section.getConfigurationSection("arena-spawn"), world, entry.clone().add(0.0, 0.0, 6.0));
-            pasteSchematicIfConfigured(section.getConfigurationSection("map"), world, dungeonId, arena);
+            if (pasteOnReload) {
+                pasteSchematicIfConfigured(section.getConfigurationSection("map"), world, dungeonId, arena);
+            }
 
             int minPlayers = clamp(section.getInt("min-players", 1), 1, 5);
             int maxPlayers = clamp(section.getInt("max-players", 5), minPlayers, 5);
@@ -226,6 +232,32 @@ public final class Type3TowerManager {
         }
         statuses.sort(Comparator.comparing(TowerAdminStatus::towerId));
         return statuses;
+    }
+
+    public TowerMapPasteResult pasteTowerMapNow(String towerId) {
+        if (towerId == null || towerId.isBlank()) {
+            return new TowerMapPasteResult(false, "Tower id is required.");
+        }
+        ConfigurationSection root = plugin.getConfig().getConfigurationSection(ROOT + "." + towerId);
+        if (root == null) {
+            return new TowerMapPasteResult(false, "Unknown tower id: " + towerId);
+        }
+        String dungeonId = root.getString("dungeon-id", towerId);
+        DungeonDefinition definition = dungeonManager.getDefinition(dungeonId);
+        if (definition == null) {
+            return new TowerMapPasteResult(false, "Unknown dungeon-id linked to tower: " + dungeonId);
+        }
+        World world = Bukkit.getWorld(root.getString("world", definition.getWorldName()));
+        if (world == null) {
+            return new TowerMapPasteResult(false, "World is not loaded for tower: " + towerId);
+        }
+        Location entry = readLocation(root.getConfigurationSection("entry"), world, definition.createEntryLocation(world));
+        Location arena = readLocation(root.getConfigurationSection("arena-spawn"), world, entry.clone().add(0.0, 0.0, 6.0));
+        boolean ok = pasteSchematicIfConfigured(root.getConfigurationSection("map"), world, dungeonId, arena);
+        if (!ok) {
+            return new TowerMapPasteResult(false, "Map paste failed. Check map.schematic path and origin.");
+        }
+        return new TowerMapPasteResult(true, "Type3 map pasted for tower " + towerId + ".");
     }
 
     public int forceResetTower(String towerId) {
@@ -1070,22 +1102,24 @@ public final class Type3TowerManager {
         );
     }
 
-    private void pasteSchematicIfConfigured(ConfigurationSection mapSection, World world, String dungeonId, Location fallbackOrigin) {
-        if (mapSection == null || world == null) return;
+    private boolean pasteSchematicIfConfigured(ConfigurationSection mapSection, World world, String dungeonId, Location fallbackOrigin) {
+        if (mapSection == null || world == null) return false;
         String schematicPath = mapSection.getString("schematic", "");
-        if (schematicPath == null || schematicPath.isBlank()) return;
+        if (schematicPath == null || schematicPath.isBlank()) return false;
 
         File schematic = resolveFile(schematicPath);
         if (schematic == null || !schematic.isFile()) {
             plugin.getLogger().warning("[WalhallaDungeons] Type3 map file missing for " + dungeonId + ": " + schematicPath);
-            return;
+            return false;
         }
 
         Location origin = readLocation(mapSection.getConfigurationSection("origin"), world, fallbackOrigin);
         if (pasteSchematic(world, schematic, origin)) {
             plugin.getLogger().info("[WalhallaDungeons] Type3 map pasted for " + dungeonId + ": " + schematic.getName());
+            return true;
         } else {
             plugin.getLogger().warning("[WalhallaDungeons] Type3 map paste failed for " + dungeonId + ": " + schematic.getName());
+            return false;
         }
     }
 
