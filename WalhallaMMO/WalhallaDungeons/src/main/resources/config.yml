@@ -139,14 +139,20 @@ type2:
 type3:
   # Type 3 (Tower): single arena with progressive waves and a boss per round.
   # Party size is 1-5 players. Rewards are WCOIN only.
-  # IMPORTANT: keep this false in production to avoid long watchdog stalls when
-  # loading very large schematics. Use /dungeon tower pastemap <tower_id> manually.
+  # Instance world used by tower runs. Each group/player gets its own slot instance.
+  instance-world: walhalla_dungeons_tower_instances
+  # Keep false in production to avoid long watchdog stalls with huge schematics.
+  # Use /dungeon tower pastemap <tower_id> manually only when needed for admin previews.
   paste-on-reload: false
   # Library for admin command:
   # /dungeon tower setmap <tower_id> <map_key>
   map-library:
     marduk5:
       schematic: "blueprints/type3/marduk5.schem"
+    dungeon1:
+      schematic: "blueprints/type3/dungeon1.schem"
+    dungeon2:
+      schematic: "blueprints/type3/dungeon2.schem"
 
   towers:
     city_tower:
@@ -161,6 +167,7 @@ type3:
       min-players: 1
       max-players: 5
       arena-radius: 24
+      instanced-runs: true
       zone-mode: safe_pve
       corpse-duration-seconds: 1200
       waves:
@@ -173,6 +180,16 @@ type3:
       timers:
         start-delay-seconds: 8
         vote-seconds: 60
+      stages:
+        1:
+          map:
+            schematic: "blueprints/type3/marduk5.schem"
+          origin-offset: { x: 0.0, y: 0.0, z: 0.0 }
+          spawn-offset: { x: 34.5, y: 9.0, z: 34.5, yaw: 180.0, pitch: 0.0 }
+          boss-offset: { x: 42.5, y: 9.0, z: 34.5 }
+          door-offset: { x: 30.0, y: 8.0, z: 34.0 }
+          spawn-radius: 24
+          mob-spawns: []
 
 dungeons:
   tower_city:
