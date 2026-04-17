@@ -32,6 +32,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -895,6 +896,14 @@ public class DungeonManager {
         double maxRadius = Math.max(22.0, Math.min(session.getSpawnRadius(), INSTANCE_SLOT_HALF_SPACING - 8.0));
         double minRadius = Math.max(8.0, Math.min(18.0, maxRadius * 0.33));
         double minSpacingSq = ENCOUNTER_NODE_MIN_SPACING * ENCOUNTER_NODE_MIN_SPACING;
+        Set<GridPos> reachableCells = Collections.emptySet();
+        if (isInstanceWorld(world)) {
+            Location reachAnchor = anchor != null ? anchor : findSafeStandingLocationInInstance(center.clone(), 8);
+            if (reachAnchor != null) {
+                int reachRadius = Math.max(20, (int) Math.ceil(maxRadius) + 10);
+                reachableCells = computeReachableInstanceCells(reachAnchor, reachRadius);
+            }
+        }
 
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int attempt = 0; attempt < ENCOUNTER_NODE_SAMPLE_ATTEMPTS && nodes.size() < ENCOUNTER_NODE_TARGET_MAX; attempt++) {
@@ -908,8 +917,13 @@ public class DungeonManager {
             if (candidate == null) {
                 continue;
             }
-            if (isInstanceWorld(world) && !isInteriorStandingLocation(candidate)) {
-                continue;
+            if (isInstanceWorld(world)) {
+                if (!isInteriorStandingLocation(candidate)) {
+                    continue;
+                }
+                if (!isReachableInstanceLocation(candidate, reachableCells)) {
+                    continue;
+                }
             }
             if (candidate.distanceSquared(center) < 49.0) {
                 continue;
@@ -941,8 +955,13 @@ public class DungeonManager {
                 if (candidate == null) {
                     continue;
                 }
-                if (isInstanceWorld(world) && !isInteriorStandingLocation(candidate)) {
-                    continue;
+                if (isInstanceWorld(world)) {
+                    if (!isInteriorStandingLocation(candidate)) {
+                        continue;
+                    }
+                    if (!isReachableInstanceLocation(candidate, reachableCells)) {
+                        continue;
+                    }
                 }
                 boolean tooClose = false;
                 for (Location existing : nodes) {
@@ -1061,6 +1080,12 @@ public class DungeonManager {
         Location fallback = randomSpawnLocation(world, plan.entryCenter, session);
         if (fallback != null && !isTooCloseToPlayers(fallback, onlinePlayers, ENCOUNTER_PLAYER_SAFE_RADIUS * 0.7)) {
             return fallback;
+        }
+        if (isInstanceWorld(world) && plan.entryCenter != null) {
+            Location anchor = findSafeStandingLocationInInstance(plan.entryCenter.clone(), 6);
+            if (anchor != null && !isTooCloseToPlayers(anchor, onlinePlayers, ENCOUNTER_PLAYER_SAFE_RADIUS * 0.5)) {
+                return anchor;
+            }
         }
         return fallback;
     }
@@ -1346,7 +1371,7 @@ public class DungeonManager {
                 || !world.getBlockAt(sx, y + 1, sz).isPassable();
             if (solidSide) covered++;
         }
-        if (covered < 2 || covered > 6) {
+        if (covered > 7) {
             return Integer.MIN_VALUE;
         }
 
@@ -1365,7 +1390,7 @@ public class DungeonManager {
         score += openDirs * 10;
         score += reach;
         score += (10 - Math.abs(roof - 6)) * 2;
-        score += (6 - Math.abs(covered - 4)) * 2;
+        score += (8 - Math.abs(covered - 3)) * 2;
         return score;
     }
 
@@ -1780,7 +1805,7 @@ public class DungeonManager {
     private PreparedSlot prepareInstanceSlot(World world, int slot, DungeonDefinition definition) {
         int centerX = slotCenterX(slot);
         int centerZ = slotCenterZ(slot);
-        if (definition != null && definition.getType() == DungeonType.CONTESTED) {
+        if (definition != null) {
             Type1LayoutManager.PreparedLayout layout = type1LayoutManager.prepareLayout(world, centerX, INSTANCE_ENTRY_Y, centerZ);
             if (layout != null) {
                 return new PreparedSlot(layout.entry(), layout.spawnRadius(), layout.layoutDisplayName());
@@ -1788,7 +1813,8 @@ public class DungeonManager {
         }
         prepareDefaultArenaSlot(world, centerX, centerZ);
         Location defaultEntry = instanceEntryForSlot(world, definition, slot);
-        return new PreparedSlot(defaultEntry, 8.0, null);
+        double defaultSpawnRadius = Math.max(12.0, Math.min(INSTANCE_SLOT_RADIUS - 3.0, INSTANCE_SLOT_RADIUS * 0.72));
+        return new PreparedSlot(defaultEntry, defaultSpawnRadius, null);
     }
 
     private void prepareDefaultArenaSlot(World world, int centerX, int centerZ) {
@@ -2069,6 +2095,89 @@ public class DungeonManager {
         return gz * INSTANCE_GRID_WIDTH + gx;
     }
 
+    private Set<GridPos> computeReachableInstanceCells(Location anchor, int searchRadius) {
+        if (anchor == null || anchor.getWorld() == null) {
+            return Collections.emptySet();
+        }
+        World world = anchor.getWorld();
+        int radius = Math.max(8, Math.min(searchRadius, INSTANCE_SLOT_HALF_SPACING - 6));
+        int centerX = anchor.getBlockX();
+        int centerZ = anchor.getBlockZ();
+        int startY = findNearestSafeStandingY(world, centerX, anchor.getBlockY(), centerZ, 3);
+        if (startY == Integer.MIN_VALUE) {
+            return Collections.emptySet();
+        }
+
+        GridPos start = new GridPos(centerX, startY, centerZ);
+        Set<GridPos> visited = new HashSet<>();
+        ArrayDeque<GridPos> queue = new ArrayDeque<>();
+        visited.add(start);
+        queue.add(start);
+
+        int[][] directions = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+        };
+        int maxNodes = Math.max(4096, radius * radius * 6);
+
+        while (!queue.isEmpty() && visited.size() < maxNodes) {
+            GridPos current = queue.pollFirst();
+            for (int[] direction : directions) {
+                int nx = current.x() + direction[0];
+                int nz = current.z() + direction[1];
+                if (Math.abs(nx - centerX) > radius || Math.abs(nz - centerZ) > radius) {
+                    continue;
+                }
+                int ny = findNearestSafeStandingY(world, nx, current.y(), nz, 2);
+                if (ny == Integer.MIN_VALUE || Math.abs(ny - current.y()) > 2) {
+                    continue;
+                }
+                GridPos next = new GridPos(nx, ny, nz);
+                if (visited.add(next)) {
+                    queue.addLast(next);
+                }
+            }
+        }
+
+        return visited;
+    }
+
+    private boolean isReachableInstanceLocation(Location location, Set<GridPos> reachableCells) {
+        if (location == null) {
+            return false;
+        }
+        if (reachableCells == null || reachableCells.isEmpty()) {
+            return true;
+        }
+        int x = location.getBlockX();
+        int y = location.getBlockY();
+        int z = location.getBlockZ();
+        for (int dy = -2; dy <= 2; dy++) {
+            if (reachableCells.contains(new GridPos(x, y + dy, z))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int findNearestSafeStandingY(World world, int x, int preferredY, int z, int verticalRange) {
+        if (world == null) {
+            return Integer.MIN_VALUE;
+        }
+        for (int dy = 0; dy <= verticalRange; dy++) {
+            int up = preferredY + dy;
+            if (isSafeStandingBlock(world, x, up, z)) {
+                return up;
+            }
+            if (dy > 0) {
+                int down = preferredY - dy;
+                if (isSafeStandingBlock(world, x, down, z)) {
+                    return down;
+                }
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
     private Location fallbackOutsideLocation(Player player) {
         Location respawn = player.getRespawnLocation();
         if (respawn != null && respawn.getWorld() != null && !isInstanceWorld(respawn.getWorld())) {
@@ -2107,10 +2216,21 @@ public class DungeonManager {
 
     private boolean isSafeStandingLocation(Location location) {
         if (location == null || location.getWorld() == null) return false;
-        var feet = location.getBlock();
-        var head = location.clone().add(0, 1, 0).getBlock();
-        var below = location.clone().add(0, -1, 0).getBlock();
-        return below.getType().isSolid() && feet.isPassable() && head.isPassable();
+        return isSafeStandingBlock(
+            location.getWorld(),
+            location.getBlockX(),
+            location.getBlockY(),
+            location.getBlockZ()
+        );
+    }
+
+    private boolean isSafeStandingBlock(World world, int x, int y, int z) {
+        if (world == null || y <= world.getMinHeight() || y >= world.getMaxHeight() - 1) {
+            return false;
+        }
+        return world.getBlockAt(x, y - 1, z).getType().isSolid()
+            && world.getBlockAt(x, y, z).isPassable()
+            && world.getBlockAt(x, y + 1, z).isPassable();
     }
 
     public boolean hasKey(Player player, String dungeonId) {
@@ -2141,4 +2261,6 @@ public class DungeonManager {
         }
         return -1;
     }
+
+    private record GridPos(int x, int y, int z) {}
 }

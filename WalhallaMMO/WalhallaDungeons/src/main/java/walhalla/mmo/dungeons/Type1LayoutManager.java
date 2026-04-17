@@ -781,7 +781,7 @@ final class Type1LayoutManager {
         }
 
         int sideCover = sideCoverScore(candidate);
-        if (sideCover < 1 || sideCover > 6) {
+        if (sideCover > 7) {
             return Integer.MIN_VALUE;
         }
 
@@ -810,7 +810,7 @@ final class Type1LayoutManager {
         score += nearbyOpen * 2;
         score += nearbyTight * 3;
         score += (10 - Math.abs(roof - 6)) * 3;
-        score += (6 - Math.abs(sideCover - 4)) * 3;
+        score += (8 - Math.abs(sideCover - 3)) * 3;
 
         int dx = candidate.getBlockX() - centerX;
         int dz = candidate.getBlockZ() - centerZ;
