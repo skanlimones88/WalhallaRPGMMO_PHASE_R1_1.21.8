@@ -11,6 +11,7 @@ import org.bukkit.metadata.MetadataValue;
 
 import java.util.*;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Handles chance-based dungeon key drops from elite mobs.
@@ -29,7 +30,6 @@ public class KeyDropManager {
     private static final double CHANCE_BLACK = 0.12;
     private static final double CHANCE_CORRUPTED = 0.15;
 
-    private final Random rng = new Random();
     private final DungeonManager dungeonManager;
 
     public KeyDropManager(DungeonManager dungeonManager) {
@@ -45,6 +45,7 @@ public class KeyDropManager {
 
         // Pick a dungeon definition that matches the entity's tier (zone-based heuristic)
         DungeonType tier = guessTier(entity);
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
         if (rng.nextDouble() > chanceForTier(tier)) return null;
         List<DungeonDefinition> candidates = dungeonManager.getDefinitionsByType(tier);
         if (candidates.isEmpty()) return null;

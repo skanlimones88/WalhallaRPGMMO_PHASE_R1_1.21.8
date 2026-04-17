@@ -18,8 +18,20 @@ public class BossSpawner {
      * @return ActiveBoss, or null if spawn failed.
      */
     public ActiveBoss spawn(BossDefinition def, Location location) {
-        LivingEntity entity = (LivingEntity) location.getWorld()
-            .spawnEntity(location, def.entityType);
+        if (def == null || location == null || location.getWorld() == null || def.entityType == null) {
+            return null;
+        }
+        Class<?> entityClass = def.entityType.getEntityClass();
+        if (entityClass == null || !LivingEntity.class.isAssignableFrom(entityClass)) {
+            return null;
+        }
+
+        LivingEntity entity;
+        try {
+            entity = (LivingEntity) location.getWorld().spawnEntity(location, def.entityType);
+        } catch (Throwable ignored) {
+            return null;
+        }
 
         // Custom max HP
         var hpAttr = entity.getAttribute(Attribute.MAX_HEALTH);

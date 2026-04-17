@@ -65,6 +65,8 @@ public class DungeonPortalManager {
     private final Map<UUID, Map<BlockKey, Material>> sessionExitOriginalBlocks = new ConcurrentHashMap<>();
     private final Map<UUID, Set<BlockKey>> sessionExitTrackedBlocks = new ConcurrentHashMap<>();
     private final Map<UUID, Location> sessionExitCenters = new ConcurrentHashMap<>();
+    private final Set<String> activatingConfiguredPortals = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> activatingContestedPortals = ConcurrentHashMap.newKeySet();
 
     private int fxTaskId = -1;
     private long fxTicks = 0L;
@@ -178,6 +180,13 @@ public class DungeonPortalManager {
             return false;
         }
 
+        // Avoid duplicate activation on the same configured portal when multiple players click at once.
+        if (!activatingConfiguredPortals.add(dungeonId)) {
+            player.sendActionBar(Component.text("Portal busy...", NamedTextColor.GRAY));
+            return true;
+        }
+        try {
+
         if (towerManager != null && towerManager.isTowerDungeon(dungeonId)) {
             if (isCoolingDown(player.getUniqueId())) {
                 player.sendActionBar(Component.text("Portal charging...", NamedTextColor.GRAY));
@@ -233,6 +242,9 @@ public class DungeonPortalManager {
             case NO_KEY -> player.sendMessage("\u00A7cYou need a key to use this portal.");
         }
         return true;
+        } finally {
+            activatingConfiguredPortals.remove(dungeonId);
+        }
     }
 
     public void handleProximityHint(Player player) {
@@ -274,6 +286,8 @@ public class DungeonPortalManager {
         triggerBlocks.clear();
         portalCenters.clear();
         activationCooldown.clear();
+        activatingConfiguredPortals.clear();
+        activatingContestedPortals.clear();
     }
 
     private void removePortal(String dungeonId) {
@@ -779,6 +793,11 @@ public class DungeonPortalManager {
     }
 
     private boolean handleContestedPortalInteract(Player player, UUID portalId) {
+        if (!activatingContestedPortals.add(portalId)) {
+            player.sendActionBar(Component.text("Portal busy...", NamedTextColor.GRAY));
+            return true;
+        }
+        try {
         ContestedWorldPortal portal = contestedPortals.get(portalId);
         if (portal == null) {
             return false;
@@ -848,6 +867,9 @@ public class DungeonPortalManager {
             }
         }
         return true;
+        } finally {
+            activatingContestedPortals.remove(portalId);
+        }
     }
 
     private boolean handleSessionExitInteract(Player player, UUID sessionId) {

@@ -4,6 +4,7 @@ import org.bukkit.Location;
 import walhalla.mmo.zones.api.ZoneType;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An active dungeon run — tracks who is inside and when it started.
@@ -13,10 +14,10 @@ public class DungeonSession {
     private final UUID sessionId = UUID.randomUUID();
     private final DungeonDefinition definition;
     private final ZoneType originZone; // nullable; zone where the portal spawned (Type 1 only)
-    private final Set<UUID> expectedPlayers = new LinkedHashSet<>();
-    private final Set<UUID> players = new LinkedHashSet<>();
-    private final Set<UUID> encounterMobs = new LinkedHashSet<>();
-    private final Map<UUID, Location> returnLocations = new HashMap<>();
+    private final Set<UUID> expectedPlayers = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> players = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> encounterMobs = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Location> returnLocations = new ConcurrentHashMap<>();
     private final long startedAt = System.currentTimeMillis();
     private boolean completed = false;
     private boolean failed = false;

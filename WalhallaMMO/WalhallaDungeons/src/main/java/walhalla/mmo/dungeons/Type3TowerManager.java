@@ -58,6 +58,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -118,7 +119,7 @@ public final class Type3TowerManager {
     private volatile String activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
     private volatile boolean stagePasteIgnoreAir = DEFAULT_STAGE_PASTE_IGNORE_AIR;
     private volatile int stagePasteVolumeHardLimit = DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT;
-    private int nextInstanceSlot = 0;
+    private final AtomicInteger nextInstanceSlot = new AtomicInteger(0);
 
     private int tickTaskId = -1;
 
@@ -555,13 +556,13 @@ public final class Type3TowerManager {
 
     private int allocateFreeSlot() {
         for (int i = 0; i < INSTANCE_SLOT_COUNT; i++) {
-            int candidate = Math.floorMod(nextInstanceSlot++, INSTANCE_SLOT_COUNT);
+            int candidate = Math.floorMod(nextInstanceSlot.getAndIncrement(), INSTANCE_SLOT_COUNT);
             UUID runId = slotRun.get(candidate);
             if (runId == null || !runs.containsKey(runId)) {
                 return candidate;
             }
         }
-        return Math.floorMod(nextInstanceSlot++, INSTANCE_SLOT_COUNT);
+        return Math.floorMod(nextInstanceSlot.getAndIncrement(), INSTANCE_SLOT_COUNT);
     }
 
     private Location slotOrigin(World world, int slot) {
