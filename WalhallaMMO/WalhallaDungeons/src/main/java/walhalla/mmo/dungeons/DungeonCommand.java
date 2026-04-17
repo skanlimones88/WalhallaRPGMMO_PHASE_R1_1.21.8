@@ -168,6 +168,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         String dungeonId = args[1];
+        if (tryStartSpecializedDungeon(player, dungeonId, null)) {
+            return;
+        }
         boolean adminBypass = player.hasPermission("walhalla.admin") || player.isOp();
         List<Player> party = dungeonManager.resolvePartyMembers(player);
 
@@ -182,6 +185,41 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
         DungeonManager.StartResult result = dungeonManager.startSession(player, dungeonId, party, adminBypass);
         notifyStartResult(player, dungeonId, party, result);
+    }
+
+    private boolean tryStartSpecializedDungeon(Player player, String dungeonId, CommandSender consoleSender) {
+        if (player == null || dungeonId == null || dungeonId.isBlank()) {
+            return false;
+        }
+
+        if (towerManager != null && towerManager.isTowerDungeon(dungeonId)) {
+            boolean handled = towerManager.handlePortalEnter(player, dungeonId);
+            if (!handled) {
+                if (consoleSender != null) {
+                    consoleSender.sendMessage("\u00A7cCould not start tower dungeon: " + dungeonId);
+                } else {
+                    player.sendMessage("\u00A7cCould not start this tower right now.");
+                }
+            } else if (consoleSender != null) {
+                consoleSender.sendMessage("\u00A7aTower dungeon started for " + player.getName() + ": " + dungeonId);
+            }
+            return true;
+        }
+
+        if (staticDungeonManager != null && staticDungeonManager.isStaticDungeon(dungeonId)) {
+            boolean handled = staticDungeonManager.handlePortalEnter(player, dungeonId);
+            if (!handled) {
+                if (consoleSender != null) {
+                    consoleSender.sendMessage("\u00A7cCould not start static dungeon: " + dungeonId);
+                } else {
+                    player.sendMessage("\u00A7cCould not start this static dungeon right now.");
+                }
+            } else if (consoleSender != null) {
+                consoleSender.sendMessage("\u00A7aStatic dungeon started for " + player.getName() + ": " + dungeonId);
+            }
+            return true;
+        }
+        return false;
     }
 
     private void queuePartyStartConsent(Player leader, String dungeonId, List<Player> party, boolean adminBypass) {
@@ -2058,6 +2096,10 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         Player target = Bukkit.getPlayerExact(args[2]);
         if (target == null) {
             sender.sendMessage("\u00A7cPlayer not online: " + args[2]);
+            return;
+        }
+
+        if (tryStartSpecializedDungeon(target, dungeonId, sender)) {
             return;
         }
 
