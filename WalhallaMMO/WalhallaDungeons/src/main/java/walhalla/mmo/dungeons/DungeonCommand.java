@@ -1162,14 +1162,14 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|list|install|uninstall|pastemap|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|setinstanced|stagelist|stagesetmap|stagesetorigin|stagesetspawn|stagesetboss|stagesetdoor|stagesetradius|stagemobspawn|enable|reload|reset> ...");
+            player.sendMessage("\u00A7eUsage: /dungeon tower <vote|abandon|list|install|uninstall|pastemap|setentry|setarena|setorigin|setmap|setplayers|setwaves|setrewards|settimers|setradius|setzone|setinstanced|stagelist|stagesetmap|stagesetorigin|stagesetspawn|stagesetboss|stagesetdoor|stagesetradius|stagemobspawn|adminnext|enable|reload|reset> ...");
             return;
         }
         String action = args[1].toLowerCase(Locale.ROOT);
         if (switch (action) {
             case "list", "install", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
                  "setrewards", "settimers", "setradius", "setzone", "setinstanced",
-                 "stagelist", "stagesetmap", "stagesetorigin", "stagesetspawn", "stagesetboss", "stagesetdoor", "stagesetradius", "stagemobspawn",
+                 "stagelist", "stagesetmap", "stagesetorigin", "stagesetspawn", "stagesetboss", "stagesetdoor", "stagesetradius", "stagemobspawn", "adminnext",
                  "enable", "reload", "reset" -> true;
             default -> false;
         }) {
@@ -1201,8 +1201,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                 case "stagesetdoor" -> cmdTowerStageSetDoor(player, args);
                 case "stagesetradius" -> cmdTowerStageSetRadius(player, args);
                 case "stagemobspawn" -> cmdTowerStageMobSpawn(player, args);
+                case "adminnext" -> cmdTowerAdminNext(player, args);
                 case "enable" -> cmdTowerEnable(player, args);
-                case "reload" -> cmdTowerReload(player);
+                case "reload" -> cmdTowerReload(player, args);
                 case "reset" -> cmdTowerReset(player, args);
                 default -> player.sendMessage("\u00A7cUnknown tower action.");
             }
@@ -1294,6 +1295,19 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             return;
         }
         String towerId = args[2].toLowerCase(Locale.ROOT);
+        String towerRoot = "type3.towers." + towerId;
+        if (!plugin.getConfig().contains(towerRoot)) {
+            player.sendMessage("\u00A7cUnknown tower: " + towerId);
+            return;
+        }
+        String towerWorld = plugin.getConfig().getString(towerRoot + ".world", "");
+        String instanceWorld = plugin.getConfig().getString("type3.instance-world", "walhalla_dungeons_tower_instances");
+        if (!towerWorld.equalsIgnoreCase(instanceWorld)) {
+            player.sendMessage("\u00A7c/dungeon tower pastemap is blocked for non-instance worlds.");
+            player.sendMessage("\u00A77Tower world: \u00A7f" + towerWorld + "\u00A77 | instance world: \u00A7f" + instanceWorld);
+            player.sendMessage("\u00A77This prevents accidental copies over cities/build worlds.");
+            return;
+        }
         Type3TowerManager.TowerMapPasteResult result = towerManager.pasteTowerMapNow(towerId);
         if (result.success()) {
             player.sendMessage("\u00A7a" + result.message());
@@ -1377,6 +1391,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7eUsage: /dungeon tower setentry <tower_id>");
             return;
         }
+        if (blockGlobalTowerEditWhileInRun(player, "setentry")) {
+            return;
+        }
         String towerId = args[2].toLowerCase(Locale.ROOT);
         String towerRoot = "type3.towers." + towerId;
         if (!plugin.getConfig().contains(towerRoot)) {
@@ -1397,6 +1414,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7eUsage: /dungeon tower setarena <tower_id>");
             return;
         }
+        if (blockGlobalTowerEditWhileInRun(player, "setarena")) {
+            return;
+        }
         String towerId = args[2].toLowerCase(Locale.ROOT);
         String towerRoot = "type3.towers." + towerId;
         if (!plugin.getConfig().contains(towerRoot)) {
@@ -1413,6 +1433,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private void cmdTowerSetOrigin(Player player, String[] args) {
         if (args.length < 3) {
             player.sendMessage("\u00A7eUsage: /dungeon tower setorigin <tower_id>");
+            return;
+        }
+        if (blockGlobalTowerEditWhileInRun(player, "setorigin")) {
             return;
         }
         String towerId = args[2].toLowerCase(Locale.ROOT);
@@ -1432,6 +1455,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         if (args.length < 4) {
             player.sendMessage("\u00A7eUsage: /dungeon tower setmap <tower_id> <map_key_or_path>");
             player.sendMessage("\u00A77Available map keys: \u00A7f" + String.join(", ", towerMapKeys()));
+            return;
+        }
+        if (blockGlobalTowerEditWhileInRun(player, "setmap")) {
             return;
         }
         String towerId = args[2].toLowerCase(Locale.ROOT);
@@ -1659,8 +1685,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
         plugin.getConfig().set(stageRoot + ".map.schematic", resolveTowerMapPath(args[4]));
-        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-        saveAndReloadTower(player, dungeonId, "\u00A7aTower stage map updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+        saveTowerConfigOnly(player, "\u00A7aTower stage map updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
     private void cmdTowerStageSetOrigin(Player player, String[] args) {
@@ -1675,12 +1700,47 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7cUnknown tower: " + towerId);
             return;
         }
+        boolean instancedTower = plugin.getConfig().getBoolean(towerRoot + ".instanced-runs", true);
+        Type3TowerManager.ActiveRunEditContext runtime = towerManager == null ? null : towerManager.getActiveRunEditContext(player);
+        if (instancedTower && runtime == null) {
+            player.sendMessage("\u00A7cFor instanced towers, enter the tower run before using stagesetorigin.");
+            return;
+        }
+        if (runtime != null) {
+            if (!runtime.towerId().equalsIgnoreCase(towerId)) {
+                player.sendMessage("\u00A7cLeave your current tower run before editing a different tower.");
+                return;
+            }
+            if (runtime.instancedRun()) {
+                String runtimeStage = normalizeStageKey(runtime.stageKey());
+                if (!runtimeStage.equals(stageKey)) {
+                    player.sendMessage("\u00A7cYou are currently in stage \u00A7f" + runtime.stageKey()
+                        + "\u00A7c. Use that stage id or leave the instance first.");
+                    return;
+                }
+                Location slotOrigin = runtime.slotOrigin();
+                Location runtimeStageOrigin = runtime.stageOrigin();
+                if (slotOrigin == null) {
+                    player.sendMessage("\u00A7cInstance origin is unavailable. Leave and re-enter the tower, then retry.");
+                    return;
+                }
+                if (runtimeStageOrigin == null) {
+                    player.sendMessage("\u00A7cStage origin is unavailable in this run. Leave and re-enter the tower, then retry.");
+                    return;
+                }
+                String stageRoot = towerRoot + ".stages." + stageKey;
+                ensureStageDefaults(stageRoot);
+                writeRelativeToLocation(stageRoot + ".origin-offset", runtimeStageOrigin, slotOrigin, false);
+                saveTowerConfigOnly(player, "\u00A7aStage origin-offset captured from active runtime stage for \u00A7e"
+                    + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+                return;
+            }
+        }
         Location mapOrigin = readLocationFromConfig(towerRoot + ".map.origin", player.getLocation());
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
         writeRelativeToLocation(stageRoot + ".origin-offset", player.getLocation(), mapOrigin, false);
-        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-        saveAndReloadTower(player, dungeonId, "\u00A7aStage origin-offset updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+        saveTowerConfigOnly(player, "\u00A7aStage origin-offset updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
     private void cmdTowerStageSetSpawn(Player player, String[] args) {
@@ -1707,12 +1767,32 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7cUnknown tower: " + towerId);
             return;
         }
+        boolean instancedTower = plugin.getConfig().getBoolean(towerRoot + ".instanced-runs", true);
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
-        Location stageOrigin = resolveStageOrigin(towerRoot, stageRoot, player.getLocation());
+        Type3TowerManager.ActiveRunEditContext runtime = towerManager == null ? null : towerManager.getActiveRunEditContext(player);
+        if (instancedTower && runtime == null) {
+            player.sendMessage("\u00A7cFor instanced towers, enter the tower run before using /dungeon tower " + actionName + ".");
+            return;
+        }
+        if (runtime != null && !runtime.towerId().equalsIgnoreCase(towerId)) {
+            player.sendMessage("\u00A7cLeave your current tower run before editing a different tower.");
+            return;
+        }
+        Location stageOrigin;
+        if (runtime != null && runtime.towerId().equalsIgnoreCase(towerId)) {
+            String runtimeStage = normalizeStageKey(runtime.stageKey());
+            if (!runtimeStage.equals(stageKey)) {
+                player.sendMessage("\u00A7cYou are currently in stage \u00A7f" + runtime.stageKey()
+                    + "\u00A7c. Use that stage id or leave the instance first.");
+                return;
+            }
+            stageOrigin = runtime.stageOrigin();
+        } else {
+            stageOrigin = resolveStageOrigin(towerRoot, stageRoot, player.getLocation());
+        }
         writeRelativeToLocation(stageRoot + "." + pointKey, player.getLocation(), stageOrigin, withRotation);
-        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-        saveAndReloadTower(player, dungeonId, "\u00A7aStage " + pointKey + " updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+        saveTowerConfigOnly(player, "\u00A7aStage " + pointKey + " updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
     private void cmdTowerStageSetRadius(Player player, String[] args) {
@@ -1737,8 +1817,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
         plugin.getConfig().set(stageRoot + ".spawn-radius", Math.max(8, radius));
-        String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-        saveAndReloadTower(player, dungeonId, "\u00A7aStage radius updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+        saveTowerConfigOnly(player, "\u00A7aStage radius updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
     private void cmdTowerStageMobSpawn(Player player, String[] args) {
@@ -1758,9 +1837,26 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         ensureStageDefaults(stageRoot);
         String path = stageRoot + ".mob-spawns";
 
+        Type3TowerManager.ActiveRunEditContext runtime = towerManager == null ? null : towerManager.getActiveRunEditContext(player);
+        boolean instancedTower = plugin.getConfig().getBoolean(towerRoot + ".instanced-runs", true);
         switch (mode) {
             case "add" -> {
-                Location stageOrigin = resolveStageOrigin(towerRoot, stageRoot, player.getLocation());
+                if (instancedTower && runtime == null) {
+                    player.sendMessage("\u00A7cFor instanced towers, enter the tower run before using stagemobspawn add.");
+                    return;
+                }
+                Location stageOrigin;
+                if (runtime != null && runtime.towerId().equalsIgnoreCase(towerId)) {
+                    String runtimeStage = normalizeStageKey(runtime.stageKey());
+                    if (!runtimeStage.equals(stageKey)) {
+                        player.sendMessage("\u00A7cYou are currently in stage \u00A7f" + runtime.stageKey()
+                            + "\u00A7c. Use that stage id or leave the instance first.");
+                        return;
+                    }
+                    stageOrigin = runtime.stageOrigin();
+                } else {
+                    stageOrigin = resolveStageOrigin(towerRoot, stageRoot, player.getLocation());
+                }
                 List<Map<?, ?>> existing = plugin.getConfig().getMapList(path);
                 List<Map<String, Object>> spawns = new ArrayList<>();
                 for (Map<?, ?> map : existing) {
@@ -1778,8 +1874,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                     "pitch", player.getLocation().getPitch()
                 ));
                 plugin.getConfig().set(path, spawns);
-                String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-                saveAndReloadTower(player, dungeonId, "\u00A7aStage mob spawn added for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+                saveTowerConfigOnly(player, "\u00A7aStage mob spawn added for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
             }
             case "list" -> {
                 List<Map<?, ?>> spawns = plugin.getConfig().getMapList(path);
@@ -1825,13 +1920,11 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
                     spawns.add(copy);
                 }
                 plugin.getConfig().set(path, spawns);
-                String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-                saveAndReloadTower(player, dungeonId, "\u00A7aStage mob spawn removed for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+                saveTowerConfigOnly(player, "\u00A7aStage mob spawn removed for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
             }
             case "clear" -> {
                 plugin.getConfig().set(path, List.of());
-                String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
-                saveAndReloadTower(player, dungeonId, "\u00A7aStage mob spawns cleared for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
+                saveTowerConfigOnly(player, "\u00A7aStage mob spawns cleared for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
             }
             default -> player.sendMessage("\u00A7eUsage: /dungeon tower stagemobspawn <add|list|remove|clear> <tower_id> <stage> [index]");
         }
@@ -1931,6 +2024,15 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         return fallback;
     }
 
+    private void cmdTowerAdminNext(Player player, String[] args) {
+        boolean handled = towerManager.handleAdminAdvanceStage(player);
+        if (!handled) {
+            player.sendMessage("\u00A7cYou are not inside an active tower run.");
+            return;
+        }
+        player.sendMessage("\u00A7aAdmin stage skip applied. Loading next room...");
+    }
+
     private void cmdTowerEnable(Player player, String[] args) {
         if (args.length < 4) {
             player.sendMessage("\u00A7eUsage: /dungeon tower enable <tower_id> <true|false>");
@@ -1950,7 +2052,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             : "\u00A7eTower disabled: \u00A7e" + towerId);
     }
 
-    private void cmdTowerReload(Player player) {
+    private void cmdTowerReload(Player player, String[] args) {
+        if (args.length != 2) {
+            player.sendMessage("\u00A7eUsage: /dungeon tower reload");
+            player.sendMessage("\u00A77Note: reload is global (it does not accept tower_id/stage arguments).");
+            return;
+        }
         plugin.reloadConfig();
         dungeonManager.loadDefinitions(plugin.getConfig());
         if (staticDungeonManager != null) {
@@ -2001,6 +2108,25 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             portalManager.rebuildPortal(dungeonId);
         }
         player.sendMessage(message);
+    }
+
+    private void saveTowerConfigOnly(Player player, String message) {
+        plugin.saveConfig();
+        player.sendMessage(message);
+        player.sendMessage("\u00A77Saved without full reload (you stay inside the instance).");
+    }
+
+    private boolean blockGlobalTowerEditWhileInRun(Player player, String action) {
+        if (towerManager == null || player == null) {
+            return false;
+        }
+        Type3TowerManager.ActiveRunEditContext runtime = towerManager.getActiveRunEditContext(player);
+        if (runtime == null) {
+            return false;
+        }
+        player.sendMessage("\u00A7cLeave the active tower run before using /dungeon tower " + action + ".");
+        player.sendMessage("\u00A77Inside instance use: stagesetorigin/stagesetspawn/stagesetboss/stagesetdoor.");
+        return true;
     }
 
     private String resolveTowerMapPath(String mapKeyOrPath) {
@@ -2082,6 +2208,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7e/dungeon tower stagesetorigin|stagesetspawn|stagesetboss|stagesetdoor <tower_id> <stage>");
             player.sendMessage("\u00A7e/dungeon tower stagesetradius <tower_id> <stage> <radius>");
             player.sendMessage("\u00A7e/dungeon tower stagemobspawn <add|list|remove|clear> <tower_id> <stage> [index]");
+            player.sendMessage("\u00A7e/dungeon tower adminnext \u00A77- [OP] skip current room and load next stage");
+            player.sendMessage("\u00A77Stage edit commands save without reload so you can keep configuring inside the run.");
             player.sendMessage("\u00A7e/dungeon tower enable <tower_id> <true|false> \u00A77- [OP] enable/disable tower");
             player.sendMessage("\u00A7e/dungeon tower reset <tower_id> \u00A77- [OP] force-close run and rebuild tower map");
         }
@@ -2163,7 +2291,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             if (sender.hasPermission("walhalla.admin")) {
                 return List.of("vote", "abandon", "list", "install", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers",
                     "setwaves", "setrewards", "settimers", "setradius", "setzone", "setinstanced",
-                    "stagelist", "stagesetmap", "stagesetorigin", "stagesetspawn", "stagesetboss", "stagesetdoor", "stagesetradius", "stagemobspawn",
+                    "stagelist", "stagesetmap", "stagesetorigin", "stagesetspawn", "stagesetboss", "stagesetdoor", "stagesetradius", "stagemobspawn", "adminnext",
                     "enable", "reload", "reset");
             }
             return List.of("vote", "abandon");

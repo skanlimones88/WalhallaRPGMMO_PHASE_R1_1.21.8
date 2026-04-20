@@ -146,6 +146,9 @@ type3:
   stage-paste-ignore-air: true
   # If a schematic volume exceeds this value and ignore-air is false, it will auto-force ignore-air.
   stage-paste-volume-hard-limit: 2500000
+  # Number of stages to preload when entering an instanced run.
+  # 1 is safest for heavy schematics (remaining stages paste on first access).
+  preload-stages-on-entry: 1
   # Keep false in production to avoid long watchdog stalls with huge schematics.
   # Use /dungeon tower pastemap <tower_id> manually only when needed for admin previews.
   paste-on-reload: false

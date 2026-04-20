@@ -83,6 +83,8 @@ public final class Type3TowerManager {
     private static final int DEFAULT_STAGE_SPAWN_RADIUS = 24;
     private static final boolean DEFAULT_STAGE_PASTE_IGNORE_AIR = true;
     private static final int DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT = 2_500_000;
+    private static final int AUTO_DUPLICATE_STAGE_ORIGIN_VERTICAL_GAP = 64;
+    private static final int DEFAULT_PRELOAD_STAGES_ON_ENTRY = 1;
 
     public record TowerAdminStatus(
         String towerId,
@@ -100,6 +102,14 @@ public final class Type3TowerManager {
     ) {}
 
     public record TowerMapPasteResult(boolean success, String message) {}
+    public record ActiveRunEditContext(
+        String towerId,
+        String dungeonId,
+        String stageKey,
+        Location stageOrigin,
+        Location slotOrigin,
+        boolean instancedRun
+    ) {}
 
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
@@ -119,6 +129,7 @@ public final class Type3TowerManager {
     private volatile String activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
     private volatile boolean stagePasteIgnoreAir = DEFAULT_STAGE_PASTE_IGNORE_AIR;
     private volatile int stagePasteVolumeHardLimit = DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT;
+    private volatile int preloadStagesOnEntry = DEFAULT_PRELOAD_STAGES_ON_ENTRY;
     private final AtomicInteger nextInstanceSlot = new AtomicInteger(0);
 
     private int tickTaskId = -1;
@@ -139,6 +150,7 @@ public final class Type3TowerManager {
         }
         stagePasteIgnoreAir = config.getBoolean("type3.stage-paste-ignore-air", DEFAULT_STAGE_PASTE_IGNORE_AIR);
         stagePasteVolumeHardLimit = Math.max(100_000, config.getInt("type3.stage-paste-volume-hard-limit", DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT));
+        preloadStagesOnEntry = Math.max(1, config.getInt("type3.preload-stages-on-entry", DEFAULT_PRELOAD_STAGES_ON_ENTRY));
 
         ConfigurationSection root = config.getConfigurationSection(ROOT);
         if (root == null) {
@@ -295,6 +307,28 @@ public final class Type3TowerManager {
         return statuses;
     }
 
+    public ActiveRunEditContext getActiveRunEditContext(Player player) {
+        if (player == null) {
+            return null;
+        }
+        TowerRun run = runFor(player.getUniqueId());
+        if (run == null || run.currentStageOrigin == null || run.tower == null || run.tower.stages.isEmpty()) {
+            return null;
+        }
+        StageConfig stage = run.tower.stages.get(Math.floorMod(run.currentStageIndex, run.tower.stages.size()));
+        String stageKey = stage.id == null || stage.id.isBlank()
+            ? String.valueOf(run.currentStageIndex + 1)
+            : stage.id;
+        return new ActiveRunEditContext(
+            run.tower.id,
+            run.tower.dungeonId,
+            stageKey.toLowerCase(Locale.ROOT),
+            run.currentStageOrigin.clone(),
+            run.slot >= 0 && run.slotOrigin != null ? run.slotOrigin.clone() : null,
+            run.slot >= 0
+        );
+    }
+
     public TowerMapPasteResult pasteTowerMapNow(String towerId) {
         if (towerId == null || towerId.isBlank()) {
             return new TowerMapPasteResult(false, "Tower id is required.");
@@ -311,6 +345,12 @@ public final class Type3TowerManager {
         World world = Bukkit.getWorld(root.getString("world", definition.getWorldName()));
         if (world == null) {
             return new TowerMapPasteResult(false, "World is not loaded for tower: " + towerId);
+        }
+        if (!world.getName().equalsIgnoreCase(activeInstanceWorldName)) {
+            return new TowerMapPasteResult(
+                false,
+                "Manual pastemap is blocked outside instance world '" + activeInstanceWorldName + "' to protect build worlds."
+            );
         }
         Location entry = readLocation(root.getConfigurationSection("entry"), world, definition.createEntryLocation(world));
         Location arena = readLocation(root.getConfigurationSection("arena-spawn"), world, entry.clone().add(0.0, 0.0, 6.0));
@@ -414,6 +454,10 @@ public final class Type3TowerManager {
         TowerRun run = new TowerRun(tower, instanceWorld, slot, slotOrigin);
         runs.put(run.runId, run);
         slotRun.put(slot, run.runId);
+        if (!prepareRunStageLayouts(run)) {
+            closeRun(run, true, "\u00A7cCould not prepare tower stage layouts.");
+            return true;
+        }
 
         for (Player member : party) {
             UUID playerId = member.getUniqueId();
@@ -437,26 +481,21 @@ public final class Type3TowerManager {
             return false;
         }
 
-        StageConfig stage = run.tower.stages.get(Math.floorMod(stageIndex, run.tower.stages.size()));
-        File schematic = resolveFile(stage.schematicPath);
-        if (schematic == null || !schematic.isFile()) {
-            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage file missing for " + run.tower.id + ": " + stage.schematicPath);
+        int normalizedStage = Math.floorMod(stageIndex, run.tower.stages.size());
+        StageConfig stage = run.tower.stages.get(normalizedStage);
+        if (!ensureStagePrepared(run, normalizedStage, stage)) {
             return false;
         }
-
-        Location origin = run.slotOrigin.clone().add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
-        if (!pasteSchematic(run.instanceWorld, schematic, origin, stagePasteIgnoreAir)) {
-            if (!stagePasteIgnoreAir && pasteSchematic(run.instanceWorld, schematic, origin, true)) {
-                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage pasted with ignoreAir fallback for " + run.tower.id + ": " + schematic.getName());
-            } else {
-                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
-                return false;
-            }
+        Location preparedOrigin = run.preparedStageOrigins.get(normalizedStage);
+        if (preparedOrigin == null) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage origin missing for " + run.tower.id + " stage " + stage.id);
+            return false;
         }
+        Location origin = preparedOrigin.clone();
 
-        run.currentStageIndex = Math.floorMod(stageIndex, run.tower.stages.size());
+        run.currentStageIndex = normalizedStage;
         run.currentStageOrigin = origin;
-        run.currentStageSpawn = offsetLocation(origin, stage.spawnOffsetX, stage.spawnOffsetY, stage.spawnOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        run.currentStageSpawn = resolveSafeStageSpawn(run, stage, origin);
         run.currentBossSpawn = offsetLocation(origin, stage.bossOffsetX, stage.bossOffsetY, stage.bossOffsetZ, stage.spawnYaw, stage.spawnPitch);
         run.currentDoorAnchor = offsetLocation(origin, stage.doorOffsetX, stage.doorOffsetY, stage.doorOffsetZ, stage.spawnYaw, stage.spawnPitch);
         run.currentStageRadius = Math.max(8, stage.spawnRadius);
@@ -489,6 +528,8 @@ public final class Type3TowerManager {
                 online.setGameMode(org.bukkit.GameMode.SURVIVAL);
             }
             online.teleport(run.currentStageSpawn.clone());
+            online.setFallDistance(0.0f);
+            online.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 60, 0, false, false, false));
             run.alivePlayers.add(playerId);
             giveAbandonItem(online);
         }
@@ -497,6 +538,100 @@ public final class Type3TowerManager {
         int totalStages = run.tower.stages.size();
         broadcast(run, "§7Entering room " + stageNumber + "/" + totalStages + ". Next wave starts in " + (run.tower.startDelayMs / 1000L) + " seconds.");
         return true;
+    }
+
+    private boolean prepareRunStageLayouts(TowerRun run) {
+        if (run == null || run.tower == null || run.tower.stages.isEmpty()) {
+            return false;
+        }
+        int stageCount = run.tower.stages.size();
+        int stagesToPrepare = Math.min(stageCount, Math.max(1, preloadStagesOnEntry));
+        for (int stageIndex = 0; stageIndex < stagesToPrepare; stageIndex++) {
+            StageConfig stage = run.tower.stages.get(stageIndex);
+            if (!ensureStagePrepared(run, stageIndex, stage)) {
+                return false;
+            }
+        }
+        if (stagesToPrepare < stageCount) {
+            plugin.getLogger().info("[WalhallaDungeons] Type3 deferred stage preload for " + run.tower.id + ": prepared "
+                + stagesToPrepare + "/" + stageCount + " stages on entry. Remaining stages will paste on first access.");
+        }
+        return true;
+    }
+
+    private boolean ensureStagePrepared(TowerRun run, int stageIndex, StageConfig stage) {
+        if (run == null || stage == null || run.tower == null || run.tower.stages.isEmpty()) {
+            return false;
+        }
+
+        int normalizedStage = Math.floorMod(stageIndex, run.tower.stages.size());
+        if (run.preparedStageOrigins.containsKey(normalizedStage)) {
+            return true;
+        }
+
+        File schematic = resolveFile(stage.schematicPath);
+        if (schematic == null || !schematic.isFile()) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage file missing for " + run.tower.id + ": " + stage.schematicPath);
+            return false;
+        }
+
+        int duplicateOrdinal = duplicateOriginOrdinal(run.tower.stages, normalizedStage);
+        Location origin = resolveStageOrigin(run, stage, duplicateOrdinal);
+        if (duplicateOrdinal > 0) {
+            plugin.getLogger().warning("[WalhallaDungeons] Auto-separated duplicate Type3 stage origin for "
+                + run.tower.id + " stage " + stage.id + " by Y " + autoDuplicateStageYOffset(duplicateOrdinal)
+                + " to avoid stage overlap. Configure explicit origin-offsets to override this.");
+        }
+
+        if (!pasteSchematic(run.instanceWorld, schematic, origin, stagePasteIgnoreAir)) {
+            if (!stagePasteIgnoreAir && pasteSchematic(run.instanceWorld, schematic, origin, true)) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage pasted with ignoreAir fallback for " + run.tower.id + ": " + schematic.getName());
+            } else {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
+                return false;
+            }
+        }
+
+        run.preparedStageOrigins.put(normalizedStage, origin.clone());
+        return true;
+    }
+
+    private Location resolveStageOrigin(TowerRun run, StageConfig stage, int duplicateOrdinal) {
+        Location origin = run.slotOrigin.clone().add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
+        if (run.slot >= 0 && duplicateOrdinal > 0) {
+            origin.add(0.0, autoDuplicateStageYOffset(duplicateOrdinal), 0.0);
+        }
+        return origin;
+    }
+
+    private int duplicateOriginOrdinal(List<StageConfig> stages, int stageIndex) {
+        if (stages == null || stageIndex < 0 || stageIndex >= stages.size()) {
+            return 0;
+        }
+        StageConfig target = stages.get(stageIndex);
+        int duplicateCount = 0;
+        for (int i = 0; i < stageIndex; i++) {
+            if (sameOriginOffsets(target, stages.get(i))) {
+                duplicateCount++;
+            }
+        }
+        return duplicateCount;
+    }
+
+    private boolean sameOriginOffsets(StageConfig left, StageConfig right) {
+        return nearlyEqual(left.originOffsetX, right.originOffsetX)
+            && nearlyEqual(left.originOffsetY, right.originOffsetY)
+            && nearlyEqual(left.originOffsetZ, right.originOffsetZ);
+    }
+
+    private boolean nearlyEqual(double a, double b) {
+        return Math.abs(a - b) <= 1.0E-4;
+    }
+
+    private int autoDuplicateStageYOffset(int duplicateOrdinal) {
+        int tier = (duplicateOrdinal + 1) / 2;
+        int direction = (duplicateOrdinal % 2 == 1) ? 1 : -1;
+        return direction * tier * AUTO_DUPLICATE_STAGE_ORIGIN_VERTICAL_GAP;
     }
 
     private World ensureInstanceWorld() {
@@ -757,6 +892,22 @@ public final class Type3TowerManager {
         }
         run.wcoinBank.put(player.getUniqueId(), 0);
         removePlayerFromRun(run, player.getUniqueId(), false, "§cYou abandoned the tower and lost your accumulated WCOIN.");
+        return true;
+    }
+
+    public boolean handleAdminAdvanceStage(Player player) {
+        TowerRun run = runFor(player.getUniqueId());
+        if (run == null || run.tower == null || run.tower.stages.isEmpty()) {
+            return false;
+        }
+        despawnTracked(run.waveMobs);
+        despawnEntity(run.bossEntityId);
+        run.bossEntityId = null;
+        run.votedExit.clear();
+        int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
+        if (!loadStage(run, nextStage, false)) {
+            closeRun(run, true, "\u00A7cCould not load next stage.");
+        }
         return true;
     }
 
@@ -1174,6 +1325,49 @@ public final class Type3TowerManager {
             }
         }
         return center.clone();
+    }
+
+    private Location resolveSafeStageSpawn(TowerRun run, StageConfig stage, Location origin) {
+        Location preferred = offsetLocation(origin, stage.spawnOffsetX, stage.spawnOffsetY, stage.spawnOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        Location safe = findSafeStandingLocation(preferred.clone());
+        if (isSafeStandingPosition(safe)) {
+            return safe;
+        }
+
+        Location fallback = findSafeStandingLocation(origin.clone().add(0.5, 1.0, 0.5));
+        if (isSafeStandingPosition(fallback)) {
+            fallback.setYaw(preferred.getYaw());
+            fallback.setPitch(preferred.getPitch());
+            plugin.getLogger().warning("[WalhallaDungeons] Stage spawn looked unsafe for " + run.tower.id
+                + " stage " + stage.id + ". Using stage-origin fallback spawn.");
+            return fallback;
+        }
+
+        Location emergency = origin.clone().add(0.5, 1.0, 0.5);
+        World world = emergency.getWorld();
+        if (world != null) {
+            int minY = world.getMinHeight() + 2;
+            int maxY = world.getMaxHeight() - 2;
+            emergency.setY(Math.max(minY, Math.min(maxY, emergency.getY())));
+
+            Block floor = emergency.clone().add(0.0, -1.0, 0.0).getBlock();
+            if (!floor.getType().isSolid()) {
+                floor.setType(Material.BARRIER, false);
+            }
+            Block feet = emergency.getBlock();
+            if (!feet.isPassable()) {
+                feet.setType(Material.AIR, false);
+            }
+            Block head = emergency.clone().add(0.0, 1.0, 0.0).getBlock();
+            if (!head.isPassable()) {
+                head.setType(Material.AIR, false);
+            }
+        }
+        emergency.setYaw(preferred.getYaw());
+        emergency.setPitch(preferred.getPitch());
+        plugin.getLogger().warning("[WalhallaDungeons] Stage spawn fallback escalated to emergency platform for "
+            + run.tower.id + " stage " + stage.id + ".");
+        return emergency;
     }
 
     private Location findSafeStandingLocation(Location source) {
@@ -2017,6 +2211,7 @@ public final class Type3TowerManager {
         private final World instanceWorld;
         private final int slot;
         private final Location slotOrigin;
+        private final Map<Integer, Location> preparedStageOrigins = new HashMap<>();
         private int currentStageIndex = 0;
         private Location currentStageOrigin;
         private Location currentStageSpawn;
