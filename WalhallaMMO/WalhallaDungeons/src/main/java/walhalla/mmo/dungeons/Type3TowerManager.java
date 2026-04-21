@@ -668,7 +668,7 @@ public final class Type3TowerManager {
                                 + run.tower.id + ": " + schematic.getName());
                         }
                         completeStagePreparation(run, stageIndex, fallbackSuccess);
-                    });
+                    }, task -> run.activeStagePasteTasks.put(stageIndex, task));
                     return;
                 }
                 plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
@@ -677,11 +677,12 @@ public final class Type3TowerManager {
             }
             run.preparedStageOrigins.put(stageIndex, origin.clone());
             completeStagePreparation(run, stageIndex, true);
-        });
+        }, task -> run.activeStagePasteTasks.put(stageIndex, task));
     }
 
     private void completeStagePreparation(TowerRun run, int stageIndex, boolean success) {
         run.preparingStages.remove(stageIndex);
+        run.activeStagePasteTasks.remove(stageIndex);
         List<StagePrepareCallback> callbacks = run.pendingStagePrepareCallbacks.remove(stageIndex);
         if (callbacks == null || callbacks.isEmpty()) {
             return;
@@ -1023,14 +1024,22 @@ public final class Type3TowerManager {
         if (run == null || run.tower == null || run.tower.stages.isEmpty()) {
             return false;
         }
+        if (run.phase == Phase.LOADING) {
+            player.sendMessage("\u00A7eStage loading is still in progress. Please wait.");
+            return true;
+        }
         despawnTracked(run.waveMobs);
         despawnEntity(run.bossEntityId);
         run.bossEntityId = null;
         run.votedExit.clear();
         int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
-        if (!loadStage(run, nextStage, false)) {
-            closeRun(run, true, "\u00A7cCould not load next stage.");
-        }
+        loadStageAsync(
+            run,
+            nextStage,
+            false,
+            "\u00A77[Admin] Preparing next room...",
+            "\u00A7cCould not load next stage."
+        );
         return true;
     }
 
@@ -1365,6 +1374,7 @@ public final class Type3TowerManager {
         if (!runs.containsKey(run.runId)) {
             return;
         }
+        cancelStagePreparationTasks(run);
         for (UUID playerId : new ArrayList<>(run.players)) {
             removePlayerFromRun(run, playerId, !forceTeleport, message);
         }
@@ -1378,6 +1388,17 @@ public final class Type3TowerManager {
         if (run.tower.activeRunId != null && run.tower.activeRunId.equals(run.runId)) {
             run.tower.activeRunId = null;
         }
+    }
+
+    private void cancelStagePreparationTasks(TowerRun run) {
+        for (BukkitRunnable task : new ArrayList<>(run.activeStagePasteTasks.values())) {
+            if (task != null) {
+                task.cancel();
+            }
+        }
+        run.activeStagePasteTasks.clear();
+        run.preparingStages.clear();
+        run.pendingStagePrepareCallbacks.clear();
     }
 
     private void rewardPlayer(TowerRun run, UUID playerId) {
@@ -2020,7 +2041,14 @@ public final class Type3TowerManager {
         }
     }
 
-    private void pasteSchematicAsync(World world, File schematic, Location origin, boolean ignoreAirBlocks, Consumer<Boolean> callback) {
+    private void pasteSchematicAsync(
+        World world,
+        File schematic,
+        Location origin,
+        boolean ignoreAirBlocks,
+        Consumer<Boolean> callback,
+        Consumer<BukkitRunnable> onTaskCreated
+    ) {
         if (world == null || schematic == null || origin == null) {
             callback.accept(false);
             return;
@@ -2046,7 +2074,7 @@ public final class Type3TowerManager {
                     callback.accept(true);
                     return;
                 }
-                new BukkitRunnable() {
+                BukkitRunnable task = new BukkitRunnable() {
                     int index = 0;
 
                     @Override
@@ -2078,7 +2106,9 @@ public final class Type3TowerManager {
                             callback.accept(true);
                         }
                     }
-                }.runTaskTimer(plugin, 1L, 1L);
+                };
+                onTaskCreated.accept(task);
+                task.runTaskTimer(plugin, 1L, 1L);
             });
         });
     }
@@ -2512,6 +2542,7 @@ public final class Type3TowerManager {
         private final Map<Integer, Location> preparedStageOrigins = new HashMap<>();
         private final Set<Integer> preparingStages = new HashSet<>();
         private final Map<Integer, List<StagePrepareCallback>> pendingStagePrepareCallbacks = new HashMap<>();
+        private final Map<Integer, BukkitRunnable> activeStagePasteTasks = new HashMap<>();
         private int currentStageIndex = 0;
         private Location currentStageOrigin;
         private Location currentStageSpawn;
