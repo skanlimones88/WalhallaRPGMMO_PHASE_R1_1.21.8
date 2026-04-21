@@ -65,6 +65,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.logging.Level;
 
 public final class Type3TowerManager {
 
@@ -454,11 +455,6 @@ public final class Type3TowerManager {
         TowerRun run = new TowerRun(tower, instanceWorld, slot, slotOrigin);
         runs.put(run.runId, run);
         slotRun.put(slot, run.runId);
-        if (!prepareRunStageLayouts(run)) {
-            closeRun(run, true, "\u00A7cCould not prepare tower stage layouts.");
-            return true;
-        }
-
         for (Player member : party) {
             UUID playerId = member.getUniqueId();
             run.players.add(playerId);
@@ -467,12 +463,23 @@ public final class Type3TowerManager {
             playerRun.put(playerId, run.runId);
             playerReturn.put(playerId, member.getLocation().clone());
             giveAbandonItem(member);
+            member.setInvulnerable(true);
+            member.sendMessage("\u00A77Preparing tower rooms...");
             member.sendMessage("§dTower started. Survive each room and defeat each boss.");
         }
 
-        if (!loadStage(run, 0, true)) {
-            closeRun(run, true, "§cCould not initialize tower stage.");
-        }
+        prepareRunStageLayoutsAsync(
+            run,
+            () -> {
+                if (!runs.containsKey(run.runId)) {
+                    return;
+                }
+                if (!loadStage(run, 0, true)) {
+                    closeRun(run, true, "\u00A7cCould not initialize tower stage.");
+                }
+            },
+            () -> closeRun(run, true, "\u00A7cCould not prepare tower stage layouts.")
+        );
         return true;
     }
 
@@ -540,23 +547,92 @@ public final class Type3TowerManager {
         return true;
     }
 
-    private boolean prepareRunStageLayouts(TowerRun run) {
+    private void prepareRunStageLayoutsAsync(TowerRun run, Runnable onSuccess, Runnable onFailure) {
         if (run == null || run.tower == null || run.tower.stages.isEmpty()) {
-            return false;
+            onFailure.run();
+            return;
         }
         int stageCount = run.tower.stages.size();
         int stagesToPrepare = Math.min(stageCount, Math.max(1, preloadStagesOnEntry));
-        for (int stageIndex = 0; stageIndex < stagesToPrepare; stageIndex++) {
+        run.phase = Phase.LOADING;
+        run.nextPhaseAt = Long.MAX_VALUE;
+        broadcast(run, "\u00A77Preparing room layouts (" + stagesToPrepare + "/" + stageCount + ")...");
+        prepareStageRangeAsync(run, 0, stagesToPrepare, onSuccess, onFailure);
+    }
+
+    private void prepareStageRangeAsync(TowerRun run, int stageIndex, int stageEndExclusive, Runnable onSuccess, Runnable onFailure) {
+        if (run == null || !runs.containsKey(run.runId)) {
+            return;
+        }
+        if (stageIndex >= stageEndExclusive) {
+            if (stageEndExclusive < run.tower.stages.size()) {
+                plugin.getLogger().info("[WalhallaDungeons] Type3 deferred stage preload for " + run.tower.id + ": prepared "
+                    + stageEndExclusive + "/" + run.tower.stages.size() + " stages on entry. Remaining stages will paste on first access.");
+            }
+            onSuccess.run();
+            return;
+        }
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!runs.containsKey(run.runId)) {
+                return;
+            }
             StageConfig stage = run.tower.stages.get(stageIndex);
             if (!ensureStagePrepared(run, stageIndex, stage)) {
-                return false;
+                onFailure.run();
+                return;
             }
+            int prepared = stageIndex + 1;
+            if (prepared < stageEndExclusive) {
+                broadcast(run, "\u00A77Room layout " + prepared + "/" + stageEndExclusive + " ready...");
+            }
+            Bukkit.getScheduler().runTaskLater(plugin,
+                () -> prepareStageRangeAsync(run, stageIndex + 1, stageEndExclusive, onSuccess, onFailure),
+                1L
+            );
+        });
+    }
+
+    private void prepareStageAsync(TowerRun run, int stageIndex, Runnable onSuccess, Runnable onFailure) {
+        if (run == null || run.tower == null || run.tower.stages.isEmpty() || !runs.containsKey(run.runId)) {
+            onFailure.run();
+            return;
         }
-        if (stagesToPrepare < stageCount) {
-            plugin.getLogger().info("[WalhallaDungeons] Type3 deferred stage preload for " + run.tower.id + ": prepared "
-                + stagesToPrepare + "/" + stageCount + " stages on entry. Remaining stages will paste on first access.");
+        int normalizedStage = Math.floorMod(stageIndex, run.tower.stages.size());
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!runs.containsKey(run.runId)) {
+                return;
+            }
+            StageConfig stage = run.tower.stages.get(normalizedStage);
+            if (!ensureStagePrepared(run, normalizedStage, stage)) {
+                onFailure.run();
+                return;
+            }
+            onSuccess.run();
+        });
+    }
+
+    private void loadStageAsync(TowerRun run, int stageIndex, boolean resetWaveCounter, String prepareMessage, String failMessage) {
+        if (run == null || !runs.containsKey(run.runId)) {
+            return;
         }
-        return true;
+        run.phase = Phase.LOADING;
+        run.nextPhaseAt = Long.MAX_VALUE;
+        if (prepareMessage != null && !prepareMessage.isBlank()) {
+            broadcast(run, prepareMessage);
+        }
+        prepareStageAsync(
+            run,
+            stageIndex,
+            () -> {
+                if (!runs.containsKey(run.runId)) {
+                    return;
+                }
+                if (!loadStage(run, stageIndex, resetWaveCounter)) {
+                    closeRun(run, true, failMessage);
+                }
+            },
+            () -> closeRun(run, true, failMessage)
+        );
     }
 
     private boolean ensureStagePrepared(TowerRun run, int stageIndex, StageConfig stage) {
@@ -1180,10 +1256,13 @@ public final class Type3TowerManager {
         run.wcoinBank.keySet().retainAll(staying);
         run.votedExit.clear();
         int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
-        if (loadStage(run, nextStage, false)) {
-            return;
-        }
-        closeRun(run, true, "§cCould not load next tower room.");
+        loadStageAsync(
+            run,
+            nextStage,
+            false,
+            "\u00A77Preparing next room...",
+            "\u00A7cCould not load next tower room."
+        );
     }
 
     private void removePlayerFromRun(TowerRun run, UUID playerId, boolean payout, String message) {
@@ -1897,7 +1976,10 @@ public final class Type3TowerManager {
     private boolean pasteSchematic(World world, File schematic, Location origin, boolean ignoreAirBlocks) {
         try {
             ClipboardFormat format = ClipboardFormats.findByFile(schematic);
-            if (format == null) return false;
+            if (format == null) {
+                plugin.getLogger().warning("[WalhallaDungeons] Unsupported schematic format: " + schematic.getAbsolutePath());
+                return false;
+            }
 
             Clipboard clipboard;
             try (ClipboardReader reader = format.getReader(new FileInputStream(schematic))) {
@@ -1932,7 +2014,20 @@ public final class Type3TowerManager {
                 Operations.complete(operation);
             }
             return true;
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            String worldName = world == null ? "null" : world.getName();
+            String originText = origin == null
+                ? "null"
+                : (origin.getBlockX() + "," + origin.getBlockY() + "," + origin.getBlockZ());
+            plugin.getLogger().log(
+                Level.SEVERE,
+                "[WalhallaDungeons] Type3 stage paste exception. schematic="
+                    + schematic.getAbsolutePath()
+                    + ", world=" + worldName
+                    + ", origin=" + originText
+                    + ", ignoreAir=" + ignoreAirBlocks,
+                ex
+            );
             return false;
         }
     }
@@ -2034,6 +2129,7 @@ public final class Type3TowerManager {
     }
 
     private enum Phase {
+        LOADING,
         PREPARING,
         WAVE,
         BOSS,
