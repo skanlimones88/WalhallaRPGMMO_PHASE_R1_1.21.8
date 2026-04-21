@@ -40,7 +40,7 @@ public class BossRegistry {
                 new BossPhase(0.40, 0.25, "RAGE_STOMP",    60, "§c[BOSS] §eGuardián del Foso §c— §l¡ENRAIZADO! Fase III!")
             ),
             "guardian_foso",
-            500L, 30, "SWORD"
+            500L, 30, "SWORD", 900
         ));
 
         // ── DANGEROUS dungeon boss ────────────────────────────────────────────
@@ -54,7 +54,7 @@ public class BossRegistry {
                 new BossPhase(0.20, 0.30, "DARKNESS_WAVE", 40, "§c[BOSS] §eSeñor de las Tinieblas §4— §l¡FURIA FINAL!")
             ),
             "senor_tinieblas",
-            1200L, 60, "HAMMER"
+            1200L, 60, "HAMMER", 900
         ));
 
         // ── BLACK dungeon boss ────────────────────────────────────────────────
@@ -69,7 +69,7 @@ public class BossRegistry {
                 new BossPhase(0.15, 0.4,  "DEATH_NOVA",     50, "§5[BOSS] §eAlma Maldita §4— §l¡NOVA MORTAL! Fase final!")
             ),
             "alma_maldita",
-            2000L, 100, "AXE"
+            2000L, 100, "AXE", 900
         ));
 
         // ── CORRUPTED dungeon boss ────────────────────────────────────────────
@@ -84,7 +84,7 @@ public class BossRegistry {
                 new BossPhase(0.20, 0.30, "CORRUPTION_FIELD", 40, "§6[BOSS] §eCampeón Corrupto §4— §l¡CAMPO DE CORRUPCIÓN TOTAL!")
             ),
             "campeon_corrupto",
-            4000L, 200, "STAFF"
+            4000L, 200, "STAFF", 900
         ));
     }
 

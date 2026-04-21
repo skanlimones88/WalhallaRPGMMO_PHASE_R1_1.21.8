@@ -21,6 +21,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -187,8 +188,24 @@ public class BossManager {
             }
             spawner.updateNameBar(boss);
             checkPhase(boss);
+            maybeTriggerEnrage(boss);
         }
         toRemove.forEach(activeBosses::remove);
+    }
+
+    private void maybeTriggerEnrage(ActiveBoss boss) {
+        if (boss.isEnraged()) return;
+        int enrageAfterSeconds = boss.definition.enrageAfterSeconds;
+        if (enrageAfterSeconds <= 0) return;
+        long aliveSeconds = (System.currentTimeMillis() - boss.spawnedAt) / 1000L;
+        if (aliveSeconds < enrageAfterSeconds) return;
+
+        boss.setEnraged(true);
+        fireAbility(boss, "ENRAGE");
+        BossPhase phase = boss.getCurrentPhase();
+        if (phase != null) {
+            rescheduleAbilityLoop(boss, phase.abilityCooldownTicks());
+        }
     }
 
     // ── Ability scheduler ─────────────────────────────────────────────────────
@@ -204,6 +221,9 @@ public class BossManager {
     private void rescheduleAbilityLoop(ActiveBoss boss, long periodTicks) {
         cancelAbilityLoop(boss);
         if (periodTicks <= 0) return;
+        long effectivePeriod = boss.isEnraged()
+            ? Math.max(10L, periodTicks / 2L)
+            : periodTicks;
 
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (!boss.isAlive() || !activeBosses.containsKey(boss.entity.getUniqueId())) {
@@ -213,7 +233,7 @@ public class BossManager {
             BossPhase phase = boss.getCurrentPhase();
             if (phase == null) return;
             fireAbility(boss, phase.abilityKey());
-        }, periodTicks, periodTicks);
+        }, effectivePeriod, effectivePeriod);
         boss.setAbilityTask(task);
     }
 
@@ -227,6 +247,14 @@ public class BossManager {
             });
             case "RAGE_STOMP" -> loc.getWorld().getNearbyPlayers(loc, 5).forEach(p ->
                 p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1)));
+            case "RAGE_BURST" -> loc.getWorld().getNearbyPlayers(loc, 7).forEach(p -> {
+                applyBossAbilityDamage(boss.entity, p, 8.0);
+                Vector push = p.getLocation().toVector().subtract(loc.toVector());
+                if (push.lengthSquared() < 0.0001) {
+                    push = p.getLocation().getDirection();
+                }
+                p.setVelocity(push.normalize().multiply(1.5).setY(0.6));
+            });
             case "SONIC_BURST" -> loc.getWorld().getNearbyPlayers(loc, 12).forEach(p -> {
                 applyBossAbilityDamage(boss.entity, p, 10.0);
                 p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0));
@@ -253,6 +281,17 @@ public class BossManager {
                 p.addPotionEffect(new PotionEffect(PotionEffectType.POISON, 60, 1));
                 p.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 60, 1));
             });
+            case "ENRAGE" -> {
+                if (!boss.isEnrageApplied()) {
+                    var damageAttr = boss.entity.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE);
+                    if (damageAttr != null) {
+                        damageAttr.setBaseValue(damageAttr.getBaseValue() * 1.5);
+                    }
+                    boss.setEnrageApplied(true);
+                }
+                loc.getWorld().getNearbyPlayers(loc, 20).forEach(p ->
+                    p.sendActionBar(Component.text("§c§l⚠ ENRAGE ACTIVO")));
+            }
         }
     }
 

@@ -22,6 +22,8 @@ public class ActiveBoss {
     private BossPhase currentPhase;
     private int       currentPhaseIndex = -1; // -1 = no phase triggered yet
     private BukkitTask abilityTask;
+    private volatile boolean enraged;
+    private volatile boolean enrageApplied;
 
     public ActiveBoss(BossDefinition definition, LivingEntity entity) {
         this.definition = definition;
@@ -71,5 +73,21 @@ public class ActiveBoss {
 
     public boolean isAlive() {
         return entity.isValid() && !entity.isDead();
+    }
+
+    public boolean isEnraged() {
+        return enraged;
+    }
+
+    public void setEnraged(boolean enraged) {
+        this.enraged = enraged;
+    }
+
+    public boolean isEnrageApplied() {
+        return enrageApplied;
+    }
+
+    public void setEnrageApplied(boolean enrageApplied) {
+        this.enrageApplied = enrageApplied;
     }
 }

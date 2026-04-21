@@ -13,6 +13,7 @@ import java.util.List;
  * wcoinReward  : base WCOIN split among top-3 damage dealers
  * gloriaReward : gloria awarded to all participants
  * affinityKey  : weapon key whose affinity xp is awarded on boss kill
+ * enrageAfterSeconds : elapsed seconds before timed enrage triggers
  */
 public final class BossDefinition {
 
@@ -25,10 +26,12 @@ public final class BossDefinition {
     public final long         wcoinReward;
     public final int          gloriaReward;
     public final String       affinityKey;
+    public final int          enrageAfterSeconds;
 
     public BossDefinition(String id, String displayName, EntityType entityType,
                           double maxHp, List<BossPhase> phases, String lootTableKey,
-                          long wcoinReward, int gloriaReward, String affinityKey) {
+                          long wcoinReward, int gloriaReward, String affinityKey,
+                          int enrageAfterSeconds) {
         this.id           = id;
         this.displayName  = displayName;
         this.entityType   = entityType;
@@ -43,6 +46,7 @@ public final class BossDefinition {
         this.wcoinReward  = wcoinReward;
         this.gloriaReward = gloriaReward;
         this.affinityKey  = affinityKey;
+        this.enrageAfterSeconds = Math.max(0, enrageAfterSeconds);
     }
 
     /** Returns the phase that should be active at the given HP fraction. */
