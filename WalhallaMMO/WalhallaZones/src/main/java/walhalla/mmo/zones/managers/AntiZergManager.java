@@ -9,7 +9,13 @@ import java.util.Collection;
 import java.util.UUID;
 
 /**
- * Disarray debuff: large groups receive a damage penalty.
+ * Disarray debuff: large coordinated groups receive a damage penalty.
+ *
+ * <p>Albion-style semantics: the penalty is meant to discourage massing
+ * allied players in the same area. The count therefore includes ALL nearby
+ * living online players within {@link #SCAN_RADIUS} (including guildmates,
+ * partymates and dungeon teammates) — which is exactly the group the debuff
+ * is designed to punish.</p>
  *
  * 15-20 players within 32 blocks: -1% damage per extra player (above 14)
  * 21-30 players:                  -2% per extra player
@@ -75,15 +81,20 @@ public class AntiZergManager {
     /**
      * Returns the outgoing damage multiplier for this player (0.0-1.0).
      * 1.0 = no penalty. Lower = less damage.
+     *
+     * <p>Counts ALL nearby living online players (including allies) — this is
+     * the whole point of the disarray debuff: punishing coordinated mass
+     * stacking. Excluding guild/party/dungeon mates would neutralize the
+     * mechanic entirely.</p>
      */
     public double getDamageMultiplier(Player player) {
+        if (player == null) return 1.0;
         Collection<Player> nearby = player.getLocation().getNearbyPlayers(SCAN_RADIUS);
         int countedPlayers = 1; // include attacker
 
         for (Player other : nearby) {
             if (other == null || !other.isOnline()) continue;
             if (other.getUniqueId().equals(player.getUniqueId())) continue;
-            if (isExcludedFromZergCount(player, other)) continue;
             countedPlayers++;
         }
 
@@ -95,12 +106,6 @@ public class AntiZergManager {
         }
 
         return Math.max(0.05, 1.0 - penalty); // floor at 5% of base damage
-    }
-
-    private boolean isExcludedFromZergCount(Player attacker, Player other) {
-        return isSameDungeonSession(attacker.getUniqueId(), other.getUniqueId())
-            || isSameParty(attacker.getUniqueId(), other.getUniqueId())
-            || isSameGuild(attacker.getUniqueId(), other.getUniqueId());
     }
 
     private boolean isSameGuild(UUID first, UUID second) {

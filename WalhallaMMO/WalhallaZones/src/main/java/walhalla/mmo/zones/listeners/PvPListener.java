@@ -20,8 +20,10 @@ public class PvPListener implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerAttackPlayer(EntityDamageByEntityEvent event) {
-        if (!(event.getDamager() instanceof Player attacker)) return;
         if (!(event.getEntity() instanceof Player victim)) return;
+        Player attacker = resolveAttacker(event.getDamager());
+        if (attacker == null) return;
+        if (attacker.getUniqueId().equals(victim.getUniqueId())) return;
 
         if (!pvpManager.canAttack(attacker, victim)) {
             event.setCancelled(true);
@@ -35,5 +37,27 @@ public class PvPListener implements Listener {
         if (mult < 1.0) {
             event.setDamage(event.getDamage() * mult);
         }
+    }
+
+    private Player resolveAttacker(org.bukkit.entity.Entity damager) {
+        if (damager == null) return null;
+        if (damager instanceof Player direct) return direct;
+        if (damager instanceof org.bukkit.entity.Projectile projectile) {
+            if (projectile.getShooter() instanceof Player shooter) return shooter;
+            return null;
+        }
+        if (damager instanceof org.bukkit.entity.TNTPrimed tnt
+                && tnt.getSource() instanceof Player igniter) {
+            return igniter;
+        }
+        if (damager instanceof org.bukkit.entity.AreaEffectCloud cloud
+                && cloud.getSource() instanceof Player source) {
+            return source;
+        }
+        if (damager instanceof org.bukkit.entity.Tameable tameable
+                && tameable.getOwner() instanceof Player owner) {
+            return owner;
+        }
+        return null;
     }
 }
