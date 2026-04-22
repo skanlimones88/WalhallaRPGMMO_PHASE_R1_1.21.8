@@ -60,14 +60,24 @@ public class MenuTriggerListener implements Listener {
     }
 
     private void ensureTriggerItem(Player player) {
-        ItemStack slot = player.getInventory().getItem(MenuTriggerItem.HOTBAR_SLOT);
-        if (!triggerItem.isTrigger(slot)) {
-            // Drop whatever is in that slot before placing the trigger
-            if (slot != null && !slot.getType().isAir()) {
+        var inv = player.getInventory();
+        ItemStack slot = inv.getItem(MenuTriggerItem.HOTBAR_SLOT);
+        if (triggerItem.isTrigger(slot)) return;
+
+        // Never silently delete the player's item (legendary weapon, mod chip,
+        // quest item, etc). Try to relocate it to any empty slot first.
+        if (slot != null && !slot.getType().isAir()) {
+            int empty = inv.firstEmpty();
+            if (empty >= 0 && empty != MenuTriggerItem.HOTBAR_SLOT) {
+                inv.setItem(empty, slot);
+            } else {
+                // Inventory is full — drop as a last resort. The trigger item
+                // cannot coexist with a full inventory, but at least the item
+                // is recoverable on the ground instead of being deleted outright.
                 player.getWorld().dropItemNaturally(player.getLocation(), slot);
             }
-            player.getInventory().setItem(MenuTriggerItem.HOTBAR_SLOT, triggerItem.create());
         }
+        inv.setItem(MenuTriggerItem.HOTBAR_SLOT, triggerItem.create());
     }
 
     // ── Right-click → open menu ───────────────────────────────────────────────

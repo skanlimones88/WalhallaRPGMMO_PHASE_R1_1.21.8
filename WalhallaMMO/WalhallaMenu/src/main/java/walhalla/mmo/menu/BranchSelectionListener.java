@@ -12,18 +12,25 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles branch selection interactions for BranchSelectionGui.
+ *
+ * <p>CANON: branch selection is a one-time, irreversible mutation
+ * (BASE_CONCEPT_v1 §1, CONTRACT_ONBOARDING_FINAL_v1). The 5th branch only
+ * unlocks at endgame via a separate path. This listener must never allow a
+ * returning player to add new branches through /branch, or duping of the
+ * 4-branch limit is possible.
  */
 public class BranchSelectionListener implements Listener {
 
-    private static final Map<UUID, Set<Branch>> pendingSelections = new HashMap<>();
+    // Transient per-player scratch area — touched from click/close/quit handlers.
+    // Kept concurrent even if all events currently fire on the main thread.
+    private static final Map<UUID, Set<Branch>> pendingSelections = new ConcurrentHashMap<>();
 
     public static boolean openBranchGui(Player player) {
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
@@ -31,10 +38,22 @@ public class BranchSelectionListener implements Listener {
             player.sendMessage("§cPerfil no cargado aún. Intenta en un momento.");
             return false;
         }
-        // The NPC quest sets isOnboardingComplete before opening this GUI as part of the narrative flow.
-        // Players who reach here without the quest (returning players, direct /branch) can still proceed
-        // — the quest is a guide, not a hard prerequisite.
-        Set<Branch> selected = pendingSelections.computeIfAbsent(player.getUniqueId(), _k -> new HashSet<>());
+
+        // CANON: onboarding is a one-time mutation. If the player already
+        // confirmed their 4 branches, reject the GUI open — only admin reset
+        // or the endgame 5th-branch unlock (handled elsewhere) may modify them.
+        if (profile.hasBranchesSelected() && !player.hasPermission("walhalla.admin")) {
+            player.sendMessage("§6[Walhalla] §7Tus ramas ya están selladas:");
+            profile.getBranches().stream()
+                .map(Branch::getDisplayName)
+                .sorted()
+                .forEach(name -> player.sendMessage("  §a✔ §f" + name));
+            player.sendMessage("§8Elección permanente. Contacta a un admin si necesitas reset.");
+            return false;
+        }
+
+        Set<Branch> selected = pendingSelections.computeIfAbsent(
+            player.getUniqueId(), _k -> ConcurrentHashMap.newKeySet());
         player.openInventory(BranchSelectionGui.build(player, selected));
         return true;
     }
@@ -68,7 +87,8 @@ public class BranchSelectionListener implements Listener {
         Branch clicked = BranchSelectionGui.getBranchAtSlot(slot);
         if (clicked == null) return;
 
-        Set<Branch> selected = pendingSelections.computeIfAbsent(player.getUniqueId(), _k -> new HashSet<>());
+        Set<Branch> selected = pendingSelections.computeIfAbsent(
+            player.getUniqueId(), _k -> ConcurrentHashMap.newKeySet());
         if (selected.contains(clicked)) {
             selected.remove(clicked);
         } else {
@@ -104,19 +124,24 @@ public class BranchSelectionListener implements Listener {
             return;
         }
 
-        boolean firstTime = !profile.hasBranchesSelected();
-        if (firstTime) {
-            boolean ok = WalhallaAPI.get().getBranch().selectBranches(player, chosen);
-            if (!ok) {
-                player.sendMessage("§cNo fue posible guardar tus ramas ahora mismo.");
-                return;
-            }
-            profile.setOnboardingComplete(true);
-        } else {
-            for (Branch branch : chosen) profile.addBranch(branch);
-            profile.setOnboardingComplete(true);
-            profile.markDirty();
+        // Re-check under the current server state — guard against a GUI opened
+        // before the admin-only gate existed, or a race between open and confirm.
+        if (profile.hasBranchesSelected() && !player.hasPermission("walhalla.admin")) {
+            player.sendMessage("§cTus ramas ya son permanentes.");
+            pendingSelections.remove(player.getUniqueId());
+            player.closeInventory();
+            return;
         }
+
+        boolean ok = WalhallaAPI.get().getBranch().selectBranches(player, chosen);
+        if (!ok) {
+            player.sendMessage("§cNo fue posible guardar tus ramas ahora mismo.");
+            return;
+        }
+        profile.setOnboardingComplete(true);
+        // selectBranches marks dirty on branch mutation, but the onboarding flag
+        // is a separate field — make sure it reaches the async flusher.
+        profile.markDirty();
 
         pendingSelections.remove(player.getUniqueId());
         player.closeInventory();
