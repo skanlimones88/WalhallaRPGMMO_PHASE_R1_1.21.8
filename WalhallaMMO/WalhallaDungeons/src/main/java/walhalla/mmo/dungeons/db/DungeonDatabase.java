@@ -128,8 +128,10 @@ public class DungeonDatabase {
                 ps.setString(1, uuid.toString());
                 ps.setString(2, dungeonId);
                 ps.setString(3, weekKey);
-                if (ps.executeQuery().next()) {
-                    return false;
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return false;
+                    }
                 }
             } catch (SQLException e) {
                 log.warning("DungeonDatabase recordWeeklyClear check: " + e.getMessage());

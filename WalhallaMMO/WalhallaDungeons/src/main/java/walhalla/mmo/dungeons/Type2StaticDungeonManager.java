@@ -518,8 +518,13 @@ public final class Type2StaticDungeonManager {
         double scaled = Math.max(1.0D, base * multiplier);
         instance.setBaseValue(scaled);
         if (refillHealth && attribute == Attribute.MAX_HEALTH) {
-            double max = instance.getValue();
-            entity.setHealth(Math.max(1.0D, max));
+            double effectiveMax = instance.getValue();
+            double healthTarget = Math.max(1.0D, Math.min(effectiveMax, scaled));
+            try {
+                entity.setHealth(healthTarget);
+            } catch (IllegalArgumentException ex) {
+                // Attribute modifiers drove effective max below the floor.
+            }
         }
     }
 

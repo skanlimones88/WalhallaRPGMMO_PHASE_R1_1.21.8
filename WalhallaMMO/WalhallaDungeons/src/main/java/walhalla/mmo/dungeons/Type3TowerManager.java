@@ -1105,24 +1105,47 @@ public final class Type3TowerManager {
         if (player.getHealth() - finalDamage > 0.0) {
             return false;
         }
+        if (player.getWorld() == null) {
+            return false;
+        }
+
+        // Spawn the corpse FIRST — if armor-stand spawn fails (chunk not loaded,
+        // world unload mid-damage), we must not have already moved the player to
+        // spectator mode and left them un-cancelled on the damage event.
+        Location corpseLoc = player.getLocation().clone();
+        ArmorStand stand;
+        try {
+            stand = corpseLoc.getWorld().spawn(corpseLoc, ArmorStand.class, armor -> {
+                armor.setVisible(false);
+                armor.setGravity(false);
+                armor.setSmall(true);
+                armor.setMarker(false);
+                armor.setInvulnerable(true);
+                armor.setCustomName("§cCorpse: §f" + player.getName());
+                armor.setCustomNameVisible(true);
+            });
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("[WalhallaDungeons] Tower corpse spawn failed for "
+                + player.getName() + ": " + throwable.getMessage());
+            return false;
+        }
+        if (stand == null || !stand.isValid()) {
+            return false;
+        }
 
         run.alivePlayers.remove(player.getUniqueId());
-        player.setHealth(Math.max(1.0, player.getAttribute(Attribute.MAX_HEALTH) != null
-            ? player.getAttribute(Attribute.MAX_HEALTH).getValue() * 0.25
-            : 5.0));
+        AttributeInstance maxHealthAttr = player.getAttribute(Attribute.MAX_HEALTH);
+        double safeHealth = 5.0;
+        if (maxHealthAttr != null) {
+            safeHealth = Math.max(1.0, Math.min(maxHealthAttr.getValue(), maxHealthAttr.getValue() * 0.25));
+        }
+        try {
+            player.setHealth(safeHealth);
+        } catch (IllegalArgumentException ignored) {
+            // Entity already dead or attribute produced a value out of range.
+        }
         player.setGameMode(org.bukkit.GameMode.SPECTATOR);
         player.setInvulnerable(true);
-
-        Location corpseLoc = player.getLocation().clone();
-        ArmorStand stand = corpseLoc.getWorld().spawn(corpseLoc, ArmorStand.class, armor -> {
-            armor.setVisible(false);
-            armor.setGravity(false);
-            armor.setSmall(true);
-            armor.setMarker(false);
-            armor.setInvulnerable(true);
-            armor.setCustomName("§cCorpse: §f" + player.getName());
-            armor.setCustomNameVisible(true);
-        });
 
         CorpseData corpse = new CorpseData(run.runId, player.getUniqueId(), stand.getUniqueId(), corpseLoc, run.tower.corpseDurationMs);
         if (run.tower.lootOnCorpse) {
@@ -1182,9 +1205,16 @@ public final class Type3TowerManager {
         target.setInvulnerable(false);
         target.setGameMode(org.bukkit.GameMode.SURVIVAL);
         target.teleport(corpse.location.clone());
-        target.setHealth(Math.max(2.0, target.getAttribute(Attribute.MAX_HEALTH) != null
-            ? target.getAttribute(Attribute.MAX_HEALTH).getValue() * 0.35
-            : 7.0));
+        AttributeInstance targetMaxHp = target.getAttribute(Attribute.MAX_HEALTH);
+        double reviveHp = 7.0;
+        if (targetMaxHp != null) {
+            reviveHp = Math.max(2.0, Math.min(targetMaxHp.getValue(), targetMaxHp.getValue() * 0.35));
+        }
+        try {
+            target.setHealth(reviveHp);
+        } catch (IllegalArgumentException ignored) {
+            // Effective max below the revive floor; leave current health.
+        }
         run.alivePlayers.add(target.getUniqueId());
         cleanupCorpse(corpse, false);
         broadcast(run, "§a" + interactor.getName() + " revived " + target.getName() + ".");

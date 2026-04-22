@@ -368,16 +368,33 @@ public class DungeonManager {
         if (party.size() < baseDef.getType().minPlayers) return new PendingSessionResult(StartResult.NOT_ENOUGH_PLAYERS, null);
         if (party.size() > baseDef.getType().maxPlayers) return new PendingSessionResult(StartResult.TOO_MANY_PLAYERS, null);
 
-        for (Player member : party) {
-            if (isInDungeon(member.getUniqueId())) {
+        List<UUID> expected = party.stream().map(Player::getUniqueId).toList();
+
+        // Atomic claim: prevents two concurrent portal clicks from double-booking
+        // overlapping parties into separate pending sessions.
+        UUID placeholder = UUID.randomUUID();
+        List<UUID> claimed = new ArrayList<>(expected.size());
+        for (UUID memberId : expected) {
+            UUID prev = playerSession.putIfAbsent(memberId, placeholder);
+            if (prev != null) {
+                for (UUID done : claimed) playerSession.remove(done, placeholder);
                 return new PendingSessionResult(StartResult.ALREADY_IN_DUNGEON, null);
             }
+            claimed.add(memberId);
         }
 
-        List<UUID> expected = party.stream().map(Player::getUniqueId).toList();
-        DungeonSession session = createPortalSession(baseDef, instanceWorld, expected, false, originZone);
-        session.setManualExitOnly(true);
-        activeSessions.put(session.getSessionId(), session);
+        DungeonSession session;
+        try {
+            session = createPortalSession(baseDef, instanceWorld, expected, false, originZone);
+            session.setManualExitOnly(true);
+            activeSessions.put(session.getSessionId(), session);
+        } catch (RuntimeException ex) {
+            for (UUID done : claimed) playerSession.remove(done, placeholder);
+            throw ex;
+        }
+
+        // Release placeholders — expected players enter lazily via enterPendingSession.
+        for (UUID done : claimed) playerSession.remove(done, placeholder);
 
         if (portalManager != null) {
             Location entry = resolveEntryLocation(session.getDef(), instanceWorld);
@@ -473,32 +490,53 @@ public class DungeonManager {
         if (party.size() < baseDef.getType().minPlayers) return StartResult.NOT_ENOUGH_PLAYERS;
         if (party.size() > baseDef.getType().maxPlayers) return StartResult.TOO_MANY_PLAYERS;
 
-        for (Player member : party) {
-            if (isInDungeon(member.getUniqueId())) return StartResult.ALREADY_IN_DUNGEON;
-        }
-
-        if (!bypassKeyRequirement && !consumeKey(initiator, dungeonId)) return StartResult.NO_KEY;
-
         List<UUID> uuids = party.stream().map(Player::getUniqueId).toList();
-        DungeonSession session = createPortalSession(baseDef, instanceWorld, uuids, true, null);
-        for (Player member : party) {
-            Location returnAnchor = member.getLocation();
-            session.setReturnLocation(member.getUniqueId(), findSafeReturnLocation(returnAnchor));
-        }
 
-        activeSessions.put(session.getSessionId(), session);
-        uuids.forEach(uuid -> playerSession.put(uuid, session.getSessionId()));
-
-        teleportPartyToDungeon(session, instanceWorld, party);
-        session.markEncounterStarted();
-        spawnEncounter(session, instanceWorld, party);
-        if (remainingEncounterObjectives(session) == 0) {
-            session.markEncounterCleared();
-            if (!spawnBossForSession(session)) {
-                completeSession(session.getSessionId());
+        // Atomic claim: reserve every party member under a placeholder session id.
+        // Any concurrent start for the same player fails on putIfAbsent, and we
+        // roll back the partial reservation before returning ALREADY_IN_DUNGEON.
+        UUID placeholder = UUID.randomUUID();
+        List<UUID> claimed = new ArrayList<>(uuids.size());
+        try {
+            for (UUID memberId : uuids) {
+                UUID prev = playerSession.putIfAbsent(memberId, placeholder);
+                if (prev != null) {
+                    for (UUID done : claimed) playerSession.remove(done, placeholder);
+                    return StartResult.ALREADY_IN_DUNGEON;
+                }
+                claimed.add(memberId);
             }
+
+            if (!bypassKeyRequirement && !consumeKey(initiator, dungeonId)) {
+                for (UUID done : claimed) playerSession.remove(done, placeholder);
+                return StartResult.NO_KEY;
+            }
+
+            DungeonSession session = createPortalSession(baseDef, instanceWorld, uuids, true, null);
+            for (Player member : party) {
+                Location returnAnchor = member.getLocation();
+                session.setReturnLocation(member.getUniqueId(), findSafeReturnLocation(returnAnchor));
+            }
+
+            activeSessions.put(session.getSessionId(), session);
+            for (UUID memberId : uuids) {
+                playerSession.replace(memberId, placeholder, session.getSessionId());
+            }
+
+            teleportPartyToDungeon(session, instanceWorld, party);
+            session.markEncounterStarted();
+            spawnEncounter(session, instanceWorld, party);
+            if (remainingEncounterObjectives(session) == 0) {
+                session.markEncounterCleared();
+                if (!spawnBossForSession(session)) {
+                    completeSession(session.getSessionId());
+                }
+            }
+            return StartResult.OK;
+        } catch (RuntimeException ex) {
+            for (UUID done : claimed) playerSession.remove(done, placeholder);
+            throw ex;
         }
-        return StartResult.OK;
     }
 
     public void completeSession(UUID sessionId) {
@@ -1187,8 +1225,16 @@ public class DungeonManager {
         if (maxHealth != null) {
             double scaledMaxHealth = Math.max(2.0, maxHealth.getBaseValue() * Math.max(0.2, healthMultiplier));
             maxHealth.setBaseValue(scaledMaxHealth);
-            mob.setHealth(Math.min(scaledMaxHealth, mob.getHealth()));
-            mob.setHealth(scaledMaxHealth);
+            // setHealth() throws if the target exceeds the effective max (attribute
+            // modifiers can push it below the base value). Clamp and guard so a
+            // half-initialised mob cannot leak out of the spawn loop.
+            double effectiveMax = maxHealth.getValue();
+            double healthTarget = Math.max(1.0, Math.min(effectiveMax, scaledMaxHealth));
+            try {
+                mob.setHealth(healthTarget);
+            } catch (IllegalArgumentException ignored) {
+                // Effective max driven below 1 by modifiers; leave vanilla health.
+            }
         }
         AttributeInstance attackDamage = mob.getAttribute(Attribute.ATTACK_DAMAGE);
         if (attackDamage != null) {
