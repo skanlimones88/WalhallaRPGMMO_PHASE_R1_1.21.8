@@ -82,6 +82,12 @@ public class SkillEngine implements SkillContext {
      * Core trigger with an explicit weaponKey.
      * Used by SkillListener so the Q key (drop event) can pass the
      * dropped item's weapon key instead of reading from an empty hand.
+     *
+     * <p><b>Mana &amp; cooldown ordering:</b> cooldown is applied at cast start
+     * (to prevent spamming a long cast), but mana is <b>only</b> consumed when
+     * the skill actually executes (see {@link #executeSkill(Player, SkillDefinition)}).
+     * If the cast is interrupted, the cooldown is cleared so the player isn't
+     * punished twice (no mana lost, no CD stuck).</p>
      */
     public void trigger(Player player, SkillSlot slot, String weaponKey) {
         PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(player);
@@ -119,18 +125,23 @@ public class SkillEngine implements SkillContext {
             return;
         }
 
+        // Mana pre-check (but do NOT consume here — consumption happens in executeSkill
+        // so an interrupted cast doesn't waste mana).
         int manaCost = getSkillManaCost(skill);
         var manaProvider = WalhallaAPI.get().getManaProvider();
         if (manaProvider != null && manaCost > 0) {
-            if (!manaProvider.consume(player.getUniqueId(), manaCost)) {
+            int currentMana = manaProvider.getMana(player.getUniqueId());
+            if (currentMana < manaCost) {
                 player.sendActionBar(Component.text(
-                    "§cManá insuficiente §8(" + manaProvider.getMana(player.getUniqueId())
+                    "§cManá insuficiente §8(" + currentMana
                         + "§7/§e" + manaCost + " MP§8)"
                 ));
                 return;
             }
         }
 
+        // Cooldown applied at cast start to prevent spam. If the cast is
+        // interrupted, interruptCast() clears it.
         cooldowns.setCooldown(player.getUniqueId(), skill.id, skill.cooldownTicks);
 
         if (skill.castTimeTicks > 0) {
@@ -183,6 +194,9 @@ public class SkillEngine implements SkillContext {
 
     /**
      * Interrupt a cast in progress.
+     * Clears the cooldown that was applied at cast-start so the player can
+     * retry (mana was never consumed — it's only consumed on execution).
+     *
      * @param reason message suffix shown to the player; null = silent (used when starting a new cast).
      * @return true if a cast was actually interrupted.
      */
@@ -191,6 +205,8 @@ public class SkillEngine implements SkillContext {
         if (state == null) return false;
         state.castTask().cancel();
         state.castBar().removeAll();
+        // Refund the pre-applied cooldown since execution never happened.
+        cooldowns.clearCooldown(player.getUniqueId(), state.skill().id);
         if (reason != null) {
             player.sendActionBar(Component.text("§c✗ §f" + state.skill().displayName
                 + " §7— §c" + reason));
@@ -206,6 +222,23 @@ public class SkillEngine implements SkillContext {
     }
 
     private void executeSkill(Player player, SkillDefinition skill) {
+        // Consume mana only now — successful execution. An interrupted cast
+        // never reaches this method, so no mana is lost.
+        int manaCost = getSkillManaCost(skill);
+        var manaProvider = WalhallaAPI.get().getManaProvider();
+        if (manaProvider != null && manaCost > 0) {
+            if (!manaProvider.consume(player.getUniqueId(), manaCost)) {
+                // Rare race: mana was drained between trigger check and execution.
+                player.sendActionBar(Component.text(
+                    "§cManá insuficiente §8(" + manaProvider.getMana(player.getUniqueId())
+                        + "§7/§e" + manaCost + " MP§8)"
+                ));
+                // Refund cooldown — execution never happened.
+                cooldowns.clearCooldown(player.getUniqueId(), skill.id);
+                return;
+            }
+        }
+
         player.sendActionBar(Component.text("§6⚔ §f" + skill.displayName));
         spawnSkillCastEffect(player, skill.slot, skill.displayName);
         skill.executor.accept(player, this);

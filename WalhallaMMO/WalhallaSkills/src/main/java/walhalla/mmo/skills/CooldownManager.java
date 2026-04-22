@@ -32,5 +32,10 @@ public class CooldownManager {
             .put(skillId, System.currentTimeMillis() + (long) ticks * 50);
     }
 
+    public void clearCooldown(UUID uuid, String skillId) {
+        Map<String, Long> map = data.get(uuid);
+        if (map != null) map.remove(skillId);
+    }
+
     public void clearAll(UUID uuid) { data.remove(uuid); }
 }
