@@ -18,11 +18,11 @@ public class PlayerProfile {
     private final Map<Branch, Long> branchXP = new EnumMap<>(Branch.class);
 
     // Economy
-    private long wcoin;
-    private long wcraft;
+    private volatile long wcoin;
+    private volatile long wcraft;
     // Mana snapshot persisted across sessions (-1 means uninitialized/non-mage yet).
-    private int currentMana = -1;
-    private long manaUpdatedAt = 0L;
+    private volatile int currentMana = -1;
+    private volatile long manaUpdatedAt = 0L;
 
     // Weapon affinity: material name → affinity points
     private final Map<String, Integer> weaponAffinity = new ConcurrentHashMap<>();
@@ -34,11 +34,11 @@ public class PlayerProfile {
     private volatile boolean dirty = false;
 
     // Set to true when profile was just created (first ever join)
-    private boolean firstJoin = false;
+    private volatile boolean firstJoin = false;
     // Set to true once onboarding flow has been completed.
-    private boolean onboardingComplete = false;
+    private volatile boolean onboardingComplete = false;
     // Endgame progression loop: prestige count (voluntary resets).
-    private int prestigeLevel = 0;
+    private volatile int prestigeLevel = 0;
 
     public PlayerProfile(UUID uuid, String playerName) {
         this.uuid = uuid;
@@ -49,21 +49,25 @@ public class PlayerProfile {
 
     // ── Branch ──────────────────────────────────────────────────────────────
 
-    public boolean hasBranchesSelected() {
+    public synchronized boolean hasBranchesSelected() {
         return !branches.isEmpty();
     }
 
-    public boolean hasBranch(Branch branch) {
+    public synchronized boolean hasBranch(Branch branch) {
         return branches.contains(branch);
     }
 
-    public Set<Branch> getBranches() {
-        return Collections.unmodifiableSet(branches);
+    public synchronized Set<Branch> getBranches() {
+        if (branches.isEmpty()) {
+            return Collections.unmodifiableSet(EnumSet.noneOf(Branch.class));
+        }
+        return Collections.unmodifiableSet(EnumSet.copyOf(branches));
     }
 
     /** Select initial branches. Can only be called when no branches are set. */
-    public boolean selectBranches(Set<Branch> selected) {
+    public synchronized boolean selectBranches(Set<Branch> selected) {
         if (!branches.isEmpty()) return false;
+        if (selected == null) return false;
         if (selected.size() != 4) return false;
         branches.addAll(selected);
         for (Branch b : selected) branchXP.put(b, 0L);
@@ -72,17 +76,19 @@ public class PlayerProfile {
     }
 
     /** Admin-only: force-add a single branch (e.g. unlock 5th branch). */
-    public void addBranch(Branch branch) {
+    public synchronized void addBranch(Branch branch) {
+        if (branch == null) return;
         branches.add(branch);
         branchXP.putIfAbsent(branch, 0L);
         dirty = true;
     }
 
-    public long getBranchXP(Branch branch) {
+    public synchronized long getBranchXP(Branch branch) {
         return branchXP.getOrDefault(branch, 0L);
     }
 
-    public void addBranchXP(Branch branch, long amount) {
+    public synchronized void addBranchXP(Branch branch, long amount) {
+        if (amount <= 0L) return;
         if (!branches.contains(branch)) return;
         branchXP.merge(branch, amount, Long::sum);
         dirty = true;
@@ -90,39 +96,50 @@ public class PlayerProfile {
 
     // ── Economy ─────────────────────────────────────────────────────────────
 
-    public long getWcoin() { return wcoin; }
-    public long getWcraft() { return wcraft; }
+    public synchronized long getWcoin() { return wcoin; }
+    public synchronized long getWcraft() { return wcraft; }
 
-    public void setWcoin(long amount) { wcoin = Math.max(0, amount); dirty = true; }
-    public void setWcraft(long amount) { wcraft = Math.max(0, amount); dirty = true; }
-    public int getCurrentMana() { return currentMana; }
-    public long getManaUpdatedAt() { return manaUpdatedAt; }
-    public boolean hasStoredMana() { return currentMana >= 0; }
-    public void setCurrentMana(int amount) {
+    public synchronized void setWcoin(long amount) { wcoin = Math.max(0, amount); dirty = true; }
+    public synchronized void setWcraft(long amount) { wcraft = Math.max(0, amount); dirty = true; }
+    public synchronized int getCurrentMana() { return currentMana; }
+    public synchronized long getManaUpdatedAt() { return manaUpdatedAt; }
+    public synchronized boolean hasStoredMana() { return currentMana >= 0; }
+    public synchronized void setCurrentMana(int amount) {
         currentMana = Math.max(-1, amount);
         dirty = true;
     }
-    public void setManaUpdatedAt(long timestamp) {
+    public synchronized void setManaUpdatedAt(long timestamp) {
         manaUpdatedAt = Math.max(0L, timestamp);
         dirty = true;
     }
 
-    public boolean withdrawWcoin(long amount) {
+    public synchronized boolean withdrawWcoin(long amount) {
+        if (amount <= 0L) return false;
         if (wcoin < amount) return false;
         wcoin -= amount;
         dirty = true;
         return true;
     }
 
-    public boolean withdrawWcraft(long amount) {
+    public synchronized boolean withdrawWcraft(long amount) {
+        if (amount <= 0L) return false;
         if (wcraft < amount) return false;
         wcraft -= amount;
         dirty = true;
         return true;
     }
 
-    public void depositWcoin(long amount) { wcoin += Math.max(0, amount); dirty = true; }
-    public void depositWcraft(long amount) { wcraft += Math.max(0, amount); dirty = true; }
+    public synchronized void depositWcoin(long amount) {
+        if (amount <= 0L) return;
+        wcoin += amount;
+        dirty = true;
+    }
+
+    public synchronized void depositWcraft(long amount) {
+        if (amount <= 0L) return;
+        wcraft += amount;
+        dirty = true;
+    }
 
     // ── Weapon Affinity ──────────────────────────────────────────────────────
 
@@ -148,32 +165,34 @@ public class PlayerProfile {
     public void markClean() { dirty = false; }
     public void markDirty() { dirty = true; }
 
-    public boolean isFirstJoin() { return firstJoin; }
-    public void setFirstJoin(boolean firstJoin) { this.firstJoin = firstJoin; }
+    public synchronized boolean isFirstJoin() { return firstJoin; }
+    public synchronized void setFirstJoin(boolean firstJoin) { this.firstJoin = firstJoin; }
 
-    public boolean isOnboardingComplete() { return onboardingComplete; }
-    public void setOnboardingComplete(boolean onboardingComplete) {
+    public synchronized boolean isOnboardingComplete() { return onboardingComplete; }
+    public synchronized void setOnboardingComplete(boolean onboardingComplete) {
         this.onboardingComplete = onboardingComplete;
         dirty = true;
     }
 
-    public int getPrestigeLevel() { return prestigeLevel; }
-    public void setPrestigeLevel(int prestigeLevel) {
+    public synchronized int getPrestigeLevel() { return prestigeLevel; }
+    public synchronized void setPrestigeLevel(int prestigeLevel) {
         this.prestigeLevel = Math.max(0, prestigeLevel);
         dirty = true;
     }
-    public void incrementPrestige() {
+    public synchronized void incrementPrestige() {
         this.prestigeLevel++;
         dirty = true;
     }
 
     // Used when loading from DB
-    public void loadBranch(Branch branch, long xp) {
+    public synchronized void loadBranch(Branch branch, long xp) {
+        if (branch == null) return;
         branches.add(branch);
-        branchXP.put(branch, xp);
+        branchXP.put(branch, Math.max(0L, xp));
     }
 
-    public void setBranchXP(Branch branch, long xp) {
+    public synchronized void setBranchXP(Branch branch, long xp) {
+        if (branch == null) return;
         if (!branches.contains(branch)) return;
         branchXP.put(branch, Math.max(0L, xp));
         dirty = true;
@@ -183,7 +202,7 @@ public class PlayerProfile {
         weaponAffinity.put(weaponKey, points);
     }
 
-    public void loadManaSnapshot(int currentMana, long manaUpdatedAt) {
+    public synchronized void loadManaSnapshot(int currentMana, long manaUpdatedAt) {
         this.currentMana = Math.max(-1, currentMana);
         this.manaUpdatedAt = Math.max(0L, manaUpdatedAt);
     }
