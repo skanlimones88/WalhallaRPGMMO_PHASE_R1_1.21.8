@@ -180,6 +180,7 @@ public class WorldBossManager {
                 rewardedPlayers.add(uuid);
                 IntegrationBus.fireDailyObjectiveIncrement(uuid, "WORLD_EVENT", 1);
                 IntegrationBus.fireQuestProgress(uuid, "KILL_BOSS", type.name(), 1);
+                IntegrationBus.fireGuildContribution(uuid, "WORLDBOSS_PARTICIPATE");
             }
         }
 

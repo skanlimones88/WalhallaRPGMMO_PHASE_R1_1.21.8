@@ -19,6 +19,7 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.i18n.GameplayI18n;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
+import walhalla.mmo.core.integration.IntegrationBus;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -207,6 +208,13 @@ public final class CraftingService {
 
         // Material return roll (#108)
         rollMaterialReturn(player, recipe, craftable, mastery);
+
+        // Guild contribution for T6+ crafts (CANON §10: +20 GEXP per member, per item).
+        if (recipe.getTier() >= 6) {
+            for (int i = 0; i < craftable; i++) {
+                IntegrationBus.fireGuildContribution(player.getUniqueId(), "CRAFT_T6_PLUS");
+            }
+        }
 
         // Increment mastery after a successful craft
         int newMastery = masteryManager != null

@@ -2,7 +2,9 @@ package walhalla.mmo.dungeons;
 
 import walhalla.mmo.dungeons.db.DungeonDatabase;
 import walhalla.mmo.dungeons.model.DungeonSession;
+import walhalla.mmo.dungeons.model.DungeonType;
 import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.integration.IntegrationBus;
 import walhalla.mmo.zones.api.ZoneType;
 
 import org.bukkit.Bukkit;
@@ -95,6 +97,12 @@ public class TokenManager {
                     String bonusMsg = result.firstClearThisWeek() ? " §6(+first-clear bonus!)" : "";
                     online.sendMessage("§aDungeon Clear! §e+" + result.baseWcoin()
                         + " WCOIN §7| §b+" + result.tokenReward() + " tokens" + bonusMsg + zoneSuffix);
+                }
+                // Fire guild contributions for Dangerous-tier clears (CANON §10: +50 GEXP per member).
+                if (def.getType() == DungeonType.DANGEROUS) {
+                    for (RewardResult result : results) {
+                        IntegrationBus.fireGuildContribution(result.uuid(), "DUNGEON_DANGEROUS_CLEAR");
+                    }
                 }
             });
         });

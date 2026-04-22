@@ -198,6 +198,12 @@ public class TerritoryManager {
                 IntegrationBus.fireGloriaAward(member, conquestConfig.gloriaBonus(), "guild_conquest");
             }
         }
+        // Guild contribution: CANON §10 grants +500 GEXP to the conquering guild (fire once,
+        // via any present member — XPManager resolves by member → guild).
+        UUID anyMember = attackerGuild.getMembers().keySet().stream().findFirst().orElse(null);
+        if (anyMember != null) {
+            IntegrationBus.fireGuildContribution(anyMember, "TERRITORY_CONQUEST");
+        }
 
         Bukkit.broadcastMessage(
             "§6[Conquest] §e" + attackerGuild.getName()
