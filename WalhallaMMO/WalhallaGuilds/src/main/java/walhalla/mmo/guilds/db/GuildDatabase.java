@@ -99,6 +99,11 @@ public class GuildDatabase {
             ensureColumn(connection, "guild_territories", "xp_bonus", "REAL NOT NULL DEFAULT 0.0");
             ensureColumn(connection, "guild_territories", "wcoin_bonus", "REAL NOT NULL DEFAULT 0.0");
             ensureColumn(connection, "guild_territories", "market_tax_reduction_bps", "INTEGER NOT NULL DEFAULT 0");
+
+            // issue #164 — guild progression columns
+            ensureColumn(connection, "guilds", "guild_xp", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(connection, "guilds", "level", "INTEGER NOT NULL DEFAULT 1");
+            ensureColumn(connection, "guild_members", "joined_at_ms", "INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -135,13 +140,15 @@ public class GuildDatabase {
     public void saveGuild(Guild guild) {
         synchronized (dbLock) {
             String sql = """
-                INSERT INTO guilds (id, name, leader_uuid, bank_wcoin, territory_id)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO guilds (id, name, leader_uuid, bank_wcoin, territory_id, guild_xp, level)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     leader_uuid = excluded.leader_uuid,
                     bank_wcoin = excluded.bank_wcoin,
-                    territory_id = excluded.territory_id
+                    territory_id = excluded.territory_id,
+                    guild_xp = excluded.guild_xp,
+                    level = excluded.level
                 """;
             try (Connection connection = getConnection()) {
                 boolean previousAutoCommit = connection.getAutoCommit();
@@ -153,16 +160,19 @@ public class GuildDatabase {
                         ps.setString(3, guild.getLeaderUuid().toString());
                         ps.setLong(4, guild.getBankWcoin());
                         ps.setString(5, guild.getTerritoryId());
+                        ps.setLong(6, guild.getGuildXp());
+                        ps.setInt(7, guild.getLevel());
                         ps.executeUpdate();
                     }
 
                     deleteMembersFor(connection, guild.getId());
-                    String msql = "INSERT INTO guild_members (guild_id, uuid, role) VALUES (?, ?, ?)";
+                    String msql = "INSERT INTO guild_members (guild_id, uuid, role, joined_at_ms) VALUES (?, ?, ?, ?)";
                     try (PreparedStatement mp = connection.prepareStatement(msql)) {
                         for (Map.Entry<UUID, GuildRole> e : guild.getMembers().entrySet()) {
                             mp.setInt(1, guild.getId());
                             mp.setString(2, e.getKey().toString());
                             mp.setString(3, e.getValue().canonical().name());
+                            mp.setLong(4, guild.getJoinedAt(e.getKey()));
                             mp.addBatch();
                         }
                         mp.executeBatch();
@@ -227,10 +237,14 @@ public class GuildDatabase {
                         UUID leader = UUID.fromString(rs.getString("leader_uuid"));
                         long bank = rs.getLong("bank_wcoin");
                         String terrId = rs.getString("territory_id");
+                        long guildXp = rs.getLong("guild_xp");
+                        int level = rs.getInt("level");
 
                         Guild g = new Guild(id, name, leader);
                         g.setBankWcoin(bank);
                         g.setTerritoryId(terrId);
+                        g.setGuildXp(guildXp);
+                        g.setLevel(level);
                         map.put(id, g);
                     }
                 } catch (SQLException e) {
@@ -243,8 +257,9 @@ public class GuildDatabase {
                         int guildId = rs.getInt("guild_id");
                         UUID uuid = UUID.fromString(rs.getString("uuid"));
                         GuildRole role = GuildRole.fromStorage(rs.getString("role"));
+                        long joinedAt = rs.getLong("joined_at_ms");
                         Guild g = map.get(guildId);
-                        if (g != null) g.addMember(uuid, role);
+                        if (g != null) g.hydrateMember(uuid, role, joinedAt);
                     }
                 } catch (SQLException e) {
                     log.warning("GuildDatabase loadAllGuilds (members): " + e.getMessage());
