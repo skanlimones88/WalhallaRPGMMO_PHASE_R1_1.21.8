@@ -297,16 +297,16 @@ public class DailyObjectiveManager {
 
     public void rerollAsync(Player player, int slot, Consumer<RerollResult> callback) {
         UUID uuid = player.getUniqueId();
+        if (slot < 1 || slot > objectivesPerDay) {
+            callback.accept(RerollResult.SLOT_INVALID);
+            return;
+        }
         if (!rerollInFlight.add(uuid)) {
             callback.accept(RerollResult.ERROR);
             return;
         }
-        if (slot < 1 || slot > objectivesPerDay) {
-            rerollInFlight.remove(uuid);
-            callback.accept(RerollResult.SLOT_INVALID);
-            return;
-        }
 
+        // Charge only after slot validation + in-flight guard are acquired; prevents dupe-charge spam.
         if (rerollCostWcoin > 0 && !WalhallaAPI.get().getEconomy().withdrawWcoin(player, rerollCostWcoin)) {
             rerollInFlight.remove(uuid);
             callback.accept(RerollResult.INSUFFICIENT_FUNDS);
@@ -314,6 +314,13 @@ public class DailyObjectiveManager {
         }
 
         String today = todayKey();
+        // If the plugin is disabling, the scheduler will refuse the task and the player keeps losing wcoin.
+        if (!plugin.isEnabled()) {
+            refundReroll(player);
+            rerollInFlight.remove(uuid);
+            callback.accept(RerollResult.ERROR);
+            return;
+        }
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
                 if (db.hasUsedDailyReroll(uuid, today)) {

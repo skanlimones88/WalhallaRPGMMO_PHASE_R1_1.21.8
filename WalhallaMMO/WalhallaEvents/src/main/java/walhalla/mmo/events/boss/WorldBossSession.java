@@ -3,6 +3,8 @@ package walhalla.mmo.events.boss;
 import org.bukkit.entity.LivingEntity;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * An active world boss encounter.
@@ -15,16 +17,22 @@ public class WorldBossSession {
     private final long startedAt = System.currentTimeMillis();
 
     /** playerUUID → total damage dealt */
-    private final Map<UUID, Double> playerDamage = new LinkedHashMap<>();
+    private final Map<UUID, Double> playerDamage = new ConcurrentHashMap<>();
     /** guildId (int as string, or player name for unguilded) → total damage */
-    private final Map<String, Double> guildDamage = new LinkedHashMap<>();
+    private final Map<String, Double> guildDamage = new ConcurrentHashMap<>();
 
-    private boolean enraged = false;
-    private boolean concluded = false;
+    private final AtomicBoolean enraged = new AtomicBoolean(false);
+    private final AtomicBoolean concluded = new AtomicBoolean(false);
 
     public WorldBossSession(WorldBossType type, LivingEntity entity) {
         this.type   = type;
         this.entity = entity;
+    }
+
+    /** Atomic single-winner gate — only the first caller gets true, closing
+     *  the dupe-reward race between EntityDeathEvent and enrage/despawn paths. */
+    public boolean tryConclude() {
+        return concluded.compareAndSet(false, true);
     }
 
     // ── Damage tracking ───────────────────────────────────────────────────────
@@ -68,8 +76,10 @@ public class WorldBossSession {
     public WorldBossType getType()      { return type; }
     public LivingEntity getEntity()     { return entity; }
     public long getStartedAt()          { return startedAt; }
-    public boolean isEnraged()          { return enraged; }
-    public void setEnraged(boolean v)   { enraged = v; }
-    public boolean isConcluded()        { return concluded; }
-    public void conclude()              { concluded = true; }
+    public boolean isEnraged()          { return enraged.get(); }
+    public void setEnraged(boolean v)   { enraged.set(v); }
+    public boolean isConcluded()        { return concluded.get(); }
+    /** @deprecated use {@link #tryConclude()} for atomic single-winner semantics. */
+    @Deprecated
+    public void conclude()              { concluded.set(true); }
 }

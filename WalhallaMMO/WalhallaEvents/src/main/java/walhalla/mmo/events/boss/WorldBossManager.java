@@ -13,6 +13,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * Spawns, tracks and concludes World Boss encounters.
@@ -30,7 +32,7 @@ public class WorldBossManager {
     private final Plugin plugin;
 
     /** bossEntityId → session */
-    private final Map<UUID, WorldBossSession> activeSessions = new LinkedHashMap<>();
+    private final ConcurrentMap<UUID, WorldBossSession> activeSessions = new ConcurrentHashMap<>();
 
     public WorldBossManager(GloriaManager gloriaManager, Plugin plugin) {
         this.gloriaManager = gloriaManager;
@@ -40,9 +42,18 @@ public class WorldBossManager {
     // ── Spawn ─────────────────────────────────────────────────────────────────
 
     public WorldBossSession spawnBoss(WorldBossType type, Location location) {
-        // Announce 10 min before spawn is handled by caller (scheduler).
-        // Here we just do the actual spawn.
-        LivingEntity entity = (LivingEntity) location.getWorld().spawnEntity(location, type.entityType);
+        if (location == null || location.getWorld() == null) {
+            plugin.getLogger().warning("World Boss spawn aborted: invalid location for type " + type);
+            return null;
+        }
+        location.getChunk().load(true);
+
+        org.bukkit.entity.Entity spawned = location.getWorld().spawnEntity(location, type.entityType);
+        if (!(spawned instanceof LivingEntity entity)) {
+            plugin.getLogger().warning("World Boss spawn aborted: entityType " + type.entityType + " did not yield a LivingEntity");
+            if (spawned != null) spawned.remove();
+            return null;
+        }
 
         // Max HP
         var maxHpAttr = entity.getAttribute(Attribute.MAX_HEALTH);
@@ -102,8 +113,9 @@ public class WorldBossManager {
 
     public void concludeBoss(UUID entityId) {
         WorldBossSession session = activeSessions.remove(entityId);
-        if (session == null || session.isConcluded()) return;
-        session.conclude();
+        if (session == null) return;
+        // Atomic single-winner: only the first caller proceeds.
+        if (!session.tryConclude()) return;
 
         WorldBossType type = session.getType();
         double totalDamage  = session.getTotalDamage();

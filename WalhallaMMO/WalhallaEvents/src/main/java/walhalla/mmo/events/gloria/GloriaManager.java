@@ -73,14 +73,16 @@ public class GloriaManager {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             db.addGloria(uuid, amount);
             long total = db.getGloria(uuid);
-            gloriaCache.put(uuid, total);
+            // Only advance cache monotonically — avoids clobbering concurrent in-flight increments.
+            gloriaCache.merge(uuid, total, Math::max);
+            long previous = Math.max(0L, total - amount);
             refreshTop10Async();
 
             Bukkit.getScheduler().runTask(plugin, () -> {
                 Player online = Bukkit.getPlayer(uuid);
                 if (online != null) {
                     online.sendMessage("§6+" + amount + " Gloria §7(" + reason + ") §8— total: §e" + total);
-                    checkRankUp(online, total, total - amount);
+                    checkRankUp(online, total, previous);
                 }
             });
         });

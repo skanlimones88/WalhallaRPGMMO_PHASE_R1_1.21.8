@@ -53,13 +53,10 @@ public class WalhallaEventsPlugin extends JavaPlugin {
         pm.registerEvents(new IntegrationGloriaListener(gloriaManager), this);
         pm.registerEvents(new DailyPreloadListener(dailyManager), this);
 
-        // Commands
-        getCommand("event").setExecutor(new EventCommand(bossManager));
-        getCommand("event").setTabCompleter(new EventCommand(bossManager));
-        getCommand("gloria").setExecutor(new GloriaCommand(gloriaManager));
-        getCommand("gloria").setTabCompleter(new GloriaCommand(gloriaManager));
-        getCommand("daily").setExecutor(new DailyCommand(dailyManager));
-        getCommand("daily").setTabCompleter(new DailyCommand(dailyManager));
+        // Commands (reuse single instances; tolerate missing plugin.yml declarations)
+        registerCommand("event",  new EventCommand(bossManager));
+        registerCommand("gloria", new GloriaCommand(gloriaManager));
+        registerCommand("daily",  new DailyCommand(dailyManager));
 
         // Weekly boss scheduler
         scheduleWeeklyBossAnnouncements();
@@ -71,6 +68,17 @@ public class WalhallaEventsPlugin extends JavaPlugin {
     public void onDisable() {
         if (db != null) db.close();
         getLogger().info("WalhallaEvents disabled.");
+    }
+
+    private <T extends org.bukkit.command.CommandExecutor & org.bukkit.command.TabCompleter>
+    void registerCommand(String name, T handler) {
+        org.bukkit.command.PluginCommand cmd = getCommand(name);
+        if (cmd == null) {
+            getLogger().warning("Command '" + name + "' is not declared in plugin.yml — skipping registration");
+            return;
+        }
+        cmd.setExecutor(handler);
+        cmd.setTabCompleter(handler);
     }
 
     // ── Weekly boss scheduler ─────────────────────────────────────────────────
