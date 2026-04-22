@@ -7,6 +7,7 @@ import java.sql.*;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 /**
@@ -49,6 +50,9 @@ public final class RecipeMasteryManager {
     private final Map<String, Integer> cache = new ConcurrentHashMap<>();
     /** "uuid:recipeId" → mastery — dirty values pending DB flush */
     private final Map<String, Integer> dirty = new ConcurrentHashMap<>();
+    /** Coalesces multiple increments into one debounced async flush. */
+    private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
+    private volatile boolean closed = false;
 
     public RecipeMasteryManager(File dataFolder, Plugin plugin) throws SQLException {
         this.plugin = plugin;
@@ -96,17 +100,61 @@ public final class RecipeMasteryManager {
         String key = uuid + ":" + recipeId;
         int next = cache.merge(key, 1, (old, delta) -> Math.min(old + delta, MAX_MASTERY));
         dirty.put(key, next);
-        flushAsync();
+        scheduleFlush();
         return next;
     }
 
-    /** Flushes all dirty mastery values to SQLite asynchronously. */
-    private void flushAsync() {
+    /** Debounces async flushes — coalesces bursts of increments into a single batch every ~5s. */
+    private void scheduleFlush() {
+        if (closed) return;
         if (dirty.isEmpty()) return;
-        Map<String, Integer> snapshot = Map.copyOf(dirty);
-        dirty.clear();
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            synchronized (dbLock) {
+        if (!flushScheduled.compareAndSet(false, true)) return;
+        plugin.getServer().getScheduler().runTaskLaterAsynchronously(plugin, () -> {
+            flushScheduled.set(false);
+            flushNow();
+        }, 100L);
+    }
+
+    /** Writes dirty entries to SQLite under dbLock; keeps entries dirty on failure for retry. */
+    private void flushNow() {
+        if (closed) return;
+        Map<String, Integer> snapshot = new java.util.HashMap<>();
+        for (Map.Entry<String, Integer> entry : dirty.entrySet()) {
+            snapshot.put(entry.getKey(), entry.getValue());
+        }
+        if (snapshot.isEmpty()) return;
+
+        synchronized (dbLock) {
+            if (closed || connection == null) return;
+            String sql = "INSERT OR REPLACE INTO recipe_mastery (uuid, recipe_id, mastery) VALUES (?, ?, ?)";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
+                    String[] parts = entry.getKey().split(":", 2);
+                    if (parts.length < 2) continue;
+                    ps.setString(1, parts[0]);
+                    ps.setString(2, parts[1]);
+                    ps.setInt(3, entry.getValue());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+                // Only remove entries whose value hasn't been superseded by a newer increment.
+                for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
+                    dirty.remove(entry.getKey(), entry.getValue());
+                }
+            } catch (SQLException e) {
+                log.warning("RecipeMasteryManager flush: " + e.getMessage());
+                // Entries stay in `dirty`; next scheduleFlush() will retry.
+            }
+        }
+    }
+
+    public void close() {
+        closed = true;
+        synchronized (dbLock) {
+            if (connection == null) return;
+            Map<String, Integer> snapshot = new java.util.HashMap<>(dirty);
+            dirty.clear();
+            if (!snapshot.isEmpty()) {
                 String sql = "INSERT OR REPLACE INTO recipe_mastery (uuid, recipe_id, mastery) VALUES (?, ?, ?)";
                 try (PreparedStatement ps = connection.prepareStatement(sql)) {
                     for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
@@ -119,31 +167,11 @@ public final class RecipeMasteryManager {
                     }
                     ps.executeBatch();
                 } catch (SQLException e) {
-                    log.warning("RecipeMasteryManager flush: " + e.getMessage());
+                    log.warning("RecipeMasteryManager close flush: " + e.getMessage());
                 }
             }
-        });
-    }
-
-    public void close() {
-        // Flush dirty synchronously before shutdown
-        if (!dirty.isEmpty()) {
-            String sql = "INSERT OR REPLACE INTO recipe_mastery (uuid, recipe_id, mastery) VALUES (?, ?, ?)";
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                for (Map.Entry<String, Integer> entry : dirty.entrySet()) {
-                    String[] parts = entry.getKey().split(":", 2);
-                    if (parts.length < 2) continue;
-                    ps.setString(1, parts[0]);
-                    ps.setString(2, parts[1]);
-                    ps.setInt(3, entry.getValue());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            } catch (SQLException e) {
-                log.warning("RecipeMasteryManager close flush: " + e.getMessage());
-            }
-            dirty.clear();
+            try { connection.close(); } catch (SQLException ignored) {}
+            connection = null;
         }
-        try { connection.close(); } catch (SQLException ignored) {}
     }
 }

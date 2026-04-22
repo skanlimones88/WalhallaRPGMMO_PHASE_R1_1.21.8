@@ -174,27 +174,28 @@ public final class CraftingService {
             return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_wcraft"), 0);
         }
 
-        ItemStack[] storageSnapshot = cloneStorage(player.getInventory().getStorageContents());
-        long wcraftBefore = profile.getWcraft();
-        consumeInputs(player, recipe, craftable);
         long totalCost = (long)(recipe.getWcraftCost() * craftable * costMult);
-        if (totalCost > 0L) {
-            if (!profile.withdrawWcraft(totalCost)) {
-                player.getInventory().setStorageContents(storageSnapshot);
-                return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_wcraft"), 0);
-            }
+        // Atomic economy check-and-withdraw BEFORE inventory mutation so the rollback path is symmetric.
+        if (totalCost > 0L && !profile.withdrawWcraft(totalCost)) {
+            return new CraftResult(false, GameplayI18n.text(player, "crafting.error.not_enough_wcraft"), 0);
         }
 
+        ItemStack[] storageSnapshot = cloneStorage(player.getInventory().getStorageContents());
+        consumeInputs(player, recipe, craftable);
+
         if (!giveOutput(player, recipe, craftable)) {
+            // Restore inventory snapshot and refund via deposit so concurrent wcraft changes aren't clobbered.
             player.getInventory().setStorageContents(storageSnapshot);
-            profile.setWcraft(wcraftBefore);
+            if (totalCost > 0L) {
+                profile.depositWcraft(totalCost);
+            }
             return new CraftResult(false, GameplayI18n.text(player, "crafting.error.cancelled_no_space"), 0);
         }
 
-        // Mastery bonus output (bonus silently skipped if no space)
+        // Mastery bonus output — drops on ground rather than vanishing silently when inventory is full.
         int bonusPerCraft = walhalla.mmo.professions.managers.RecipeMasteryManager.bonusOutput(mastery);
         if (bonusPerCraft > 0) {
-            giveOutput(player, recipe, bonusPerCraft * craftable);
+            giveOrDropOutput(player, recipe.getOutputMaterial(), bonusPerCraft * craftable);
         }
 
         int totalXp = recipe.getBranchXpReward() * craftable;
@@ -319,17 +320,44 @@ public final class CraftingService {
     private boolean giveOutput(Player player, CraftingRecipe recipe, int crafts) {
         int total = recipe.getOutputAmount() * crafts;
         Material output = recipe.getOutputMaterial();
+        int maxStack = output.getMaxStackSize();
+        if (maxStack <= 0) return false;
+
+        // Refuse to partially fill: craftable is already sized by maxCraftsByOutputSpace, but re-check
+        // in case something slipped (e.g., inventory churn between compute and execute).
+        if (maxCraftsByOutputSpace(player, recipe) * recipe.getOutputAmount() < total) {
+            return false;
+        }
 
         while (total > 0) {
-            int stackSize = Math.min(total, output.getMaxStackSize());
-            ItemStack out = new ItemStack(output, stackSize);
-            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(out);
-            if (!leftovers.isEmpty()) {
-                return false;
+            int stackSize = Math.min(total, maxStack);
+            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(new ItemStack(output, stackSize));
+            for (ItemStack leftover : leftovers.values()) {
+                if (leftover != null && !leftover.getType().isAir()) {
+                    // Last-resort safety after the pre-check — drop rather than vanish.
+                    player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+                }
             }
             total -= stackSize;
         }
         return true;
+    }
+
+    private void giveOrDropOutput(Player player, Material material, int amount) {
+        if (amount <= 0 || material == null) return;
+        int maxStack = material.getMaxStackSize();
+        if (maxStack <= 0) return;
+        int remaining = amount;
+        while (remaining > 0) {
+            int stackSize = Math.min(remaining, maxStack);
+            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(new ItemStack(material, stackSize));
+            for (ItemStack leftover : leftovers.values()) {
+                if (leftover != null && !leftover.getType().isAir()) {
+                    player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+                }
+            }
+            remaining -= stackSize;
+        }
     }
 
     // ── Material Return Rate (#108) ────────────────────────────────────────────
@@ -365,7 +393,7 @@ public final class CraftingService {
                 if (RETURN_RNG.nextDouble() < chance) returned++;
             }
             if (returned > 0) {
-                player.getInventory().addItem(new ItemStack(mat, returned));
+                giveOrDropOutput(player, mat, returned);
             }
         }
     }
