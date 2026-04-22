@@ -146,6 +146,10 @@ type3:
   stage-paste-ignore-air: true
   # If a schematic volume exceeds this value and ignore-air is false, it will auto-force ignore-air.
   stage-paste-volume-hard-limit: 2500000
+  # Incremental stage paste budget to avoid long main-thread watchdog stalls.
+  # Lower values = safer TPS, slower room preparation.
+  stage-paste-blocks-per-tick: 8000
+  stage-paste-max-millis-per-tick: 8
   # Number of stages to preload when entering an instanced run.
   # 1 is safest for heavy schematics (remaining stages paste on first access).
   preload-stages-on-entry: 1

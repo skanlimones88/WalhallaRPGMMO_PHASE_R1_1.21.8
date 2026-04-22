@@ -1816,7 +1816,11 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
-        plugin.getConfig().set(stageRoot + ".spawn-radius", Math.max(8, radius));
+        int appliedRadius = Math.max(8, Math.min(96, radius));
+        plugin.getConfig().set(stageRoot + ".spawn-radius", appliedRadius);
+        if (appliedRadius != radius) {
+            player.sendMessage("\u00A77Spawn radius clamped to \u00A7f" + appliedRadius + "\u00A77 (allowed: 8-96).");
+        }
         saveTowerConfigOnly(player, "\u00A7aStage radius updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 

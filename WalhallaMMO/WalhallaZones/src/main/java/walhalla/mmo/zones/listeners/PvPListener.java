@@ -1,6 +1,11 @@
 package walhalla.mmo.zones.listeners;
 
+import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Tameable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -27,8 +32,8 @@ public class PvPListener implements Listener {
 
         if (!pvpManager.canAttack(attacker, victim)) {
             event.setCancelled(true);
-            attacker.sendMessage("§c[Walhalla] PvP is not active here. " +
-                (pvpManager.isPvpFlagged(attacker) ? "" : "Use /pvp to flag yourself."));
+            attacker.sendMessage(ChatColor.RED + "[Walhalla] PvP is not active here. "
+                + (pvpManager.isPvpFlagged(attacker) ? "" : "Use /pvp to flag yourself."));
             return;
         }
 
@@ -42,20 +47,17 @@ public class PvPListener implements Listener {
     private Player resolveAttacker(org.bukkit.entity.Entity damager) {
         if (damager == null) return null;
         if (damager instanceof Player direct) return direct;
-        if (damager instanceof org.bukkit.entity.Projectile projectile) {
+        if (damager instanceof Projectile projectile) {
             if (projectile.getShooter() instanceof Player shooter) return shooter;
             return null;
         }
-        if (damager instanceof org.bukkit.entity.TNTPrimed tnt
-                && tnt.getSource() instanceof Player igniter) {
+        if (damager instanceof TNTPrimed tnt && tnt.getSource() instanceof Player igniter) {
             return igniter;
         }
-        if (damager instanceof org.bukkit.entity.AreaEffectCloud cloud
-                && cloud.getSource() instanceof Player source) {
+        if (damager instanceof AreaEffectCloud cloud && cloud.getSource() instanceof Player source) {
             return source;
         }
-        if (damager instanceof org.bukkit.entity.Tameable tameable
-                && tameable.getOwner() instanceof Player owner) {
+        if (damager instanceof Tameable tameable && tameable.getOwner() instanceof Player owner) {
             return owner;
         }
         return null;
