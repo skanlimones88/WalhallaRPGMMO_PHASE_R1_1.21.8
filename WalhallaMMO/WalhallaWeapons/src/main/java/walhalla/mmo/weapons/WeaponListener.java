@@ -25,36 +25,57 @@ public class WeaponListener implements Listener {
         this.dropTable  = dropTable;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onEntityDeath(EntityDeathEvent e) {
         LivingEntity entity = e.getEntity();
         Player killer = entity.getKiller();
 
         // ── Affinity XP for custom weapon kill ───────────────────────────────
-        if (killer != null) {
+        if (killer != null
+                && killer.getGameMode() != org.bukkit.GameMode.CREATIVE
+                && killer.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
             ItemStack held = killer.getInventory().getItemInMainHand();
             Optional<String> weaponId = weaponItem.getWeaponId(held);
             if (weaponId.isPresent()) {
-                registry.get(weaponId.get()).ifPresent(def ->
-                    WalhallaAPI.get().getWeaponPath()
-                        .grantAffinity(killer, def.weaponKey, def.affinityXpPerKill));
+                try {
+                    var api = WalhallaAPI.get();
+                    if (api != null && api.getWeaponPath() != null) {
+                        registry.get(weaponId.get()).ifPresent(def ->
+                            api.getWeaponPath()
+                                .grantAffinity(killer, def.weaponKey, def.affinityXpPerKill));
+                    }
+                } catch (RuntimeException ignored) {
+                    // Core not ready or shutting down — skip silently.
+                }
             }
         }
 
         // ── Custom weapon drop ────────────────────────────────────────────────
+        if (!shouldRollDrop(entity, killer)) return;
+
         String dropId = dropTable.roll(entity.getType());
-        if (dropId != null) {
-            registry.get(dropId).ifPresent(def -> {
-                ItemStack drop = weaponItem.create(def);
-                e.getDrops().add(drop);
-                // Announce if EPIC or LEGENDARY quality (base quality on definition)
-                if (def.quality.ordinal() >= walhalla.mmo.weapons.model.WeaponQuality.EPIC.ordinal()) {
-                    entity.getWorld().getNearbyPlayers(entity.getLocation(), 40)
-                        .forEach(p -> p.sendMessage(
-                            def.quality.color + "§l[DROP RARO] §r" + def.quality.color
-                            + def.displayName + " §7cayó de §e" + entity.getName() + "§7!"));
-                }
-            });
-        }
+        if (dropId == null) return;
+
+        registry.get(dropId).ifPresent(def -> {
+            ItemStack drop = weaponItem.create(def);
+            e.getDrops().add(drop);
+            if (def.quality.ordinal() >= walhalla.mmo.weapons.model.WeaponQuality.EPIC.ordinal()) {
+                entity.getWorld().getNearbyPlayers(entity.getLocation(), 40)
+                    .forEach(p -> p.sendMessage(
+                        def.quality.color + "§l[DROP RARO] §r" + def.quality.color
+                        + def.displayName + " §7cayó de §e" + entity.getName() + "§7!"));
+            }
+        });
+    }
+
+    private boolean shouldRollDrop(LivingEntity entity, Player killer) {
+        if (killer == null) return false;
+        org.bukkit.GameMode mode = killer.getGameMode();
+        if (mode == org.bukkit.GameMode.CREATIVE || mode == org.bukkit.GameMode.SPECTATOR) return false;
+        if (entity.fromMobSpawner()) return false;
+        String worldName = entity.getWorld().getName().toLowerCase();
+        if (worldName.startsWith("dungeon_") || worldName.startsWith("walhalla_dungeon")
+                || worldName.contains("tower_instance")) return false;
+        return true;
     }
 }

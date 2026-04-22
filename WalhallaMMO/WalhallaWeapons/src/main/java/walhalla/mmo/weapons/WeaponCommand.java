@@ -86,13 +86,23 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
 
         Player target;
         if (args.length >= 3) {
-            target = s instanceof Player p ? p.getServer().getPlayerExact(args[2]) : null;
-            if (target == null) { s.sendMessage("§cJugador no encontrado."); return; }
+            target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null || !target.isOnline()) {
+                s.sendMessage("§cJugador no encontrado: §e" + args[2]);
+                return;
+            }
         } else {
-            if (!(s instanceof Player p)) { s.sendMessage("§cEspecifica un jugador."); return; }
+            if (!(s instanceof Player p)) {
+                s.sendMessage("§cEspecifica un jugador: /weapon give <id> <jugador>");
+                return;
+            }
             target = p;
         }
-        target.getInventory().addItem(weaponItem.create(def));
+        var leftover = target.getInventory().addItem(weaponItem.create(def));
+        if (!leftover.isEmpty()) {
+            leftover.values().forEach(it -> target.getWorld().dropItemNaturally(target.getLocation(), it));
+            s.sendMessage("§eInventario lleno — arma dejada en el suelo.");
+        }
         target.sendMessage("§aRecibiste: " + def.quality.color + def.displayName);
         if (!target.equals(s)) s.sendMessage("§aArma entregada a §f" + target.getName() + "§a.");
     }

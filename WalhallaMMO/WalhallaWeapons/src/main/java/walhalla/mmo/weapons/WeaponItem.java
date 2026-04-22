@@ -47,7 +47,11 @@ public class WeaponItem {
     private static final NamespacedKey KEY_GLOBAL_ELEMENTS =
         new NamespacedKey("walhalla", "walhalla_elements");
 
-    private final NamespacedKey KEY_WEAPON_ID;
+    /** Authoritative effective damage — readable from projectile/spell listeners. */
+    static final NamespacedKey KEY_BASE_DAMAGE =
+        new NamespacedKey("walhalla", "weapon_base_damage");
+
+    final NamespacedKey KEY_WEAPON_ID;
     private final NamespacedKey KEY_DAMAGE_MOD;
     private final NamespacedKey KEY_SPEED_MOD;
 
@@ -75,6 +79,7 @@ public class WeaponItem {
     public ItemStack create(WeaponDefinition def, WeaponQuality quality) {
         ItemStack item = new ItemStack(def.material);
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
 
         meta.setDisplayName(quality.color + def.displayName);
         meta.setLore(buildLore(def, quality, 0));
@@ -86,25 +91,40 @@ public class WeaponItem {
         pdc.set(KEY_ITEM_LEVEL,   PersistentDataType.INTEGER, def.itemLevel);
         pdc.set(KEY_ITEM_QUALITY, PersistentDataType.STRING,  quality.name());
         pdc.set(KEY_ITEM_GRADE,   PersistentDataType.INTEGER, 0);
+        // Authoritative damage for ranged listeners — ATTACK_DAMAGE is melee-only.
+        pdc.set(KEY_BASE_DAMAGE,  PersistentDataType.DOUBLE,  def.effectiveDamage(quality));
 
         applyDefaultElements(def, meta);
 
-        // Attribute modifiers — use rolled quality for damage
-        meta.addAttributeModifier(Attribute.ATTACK_DAMAGE,
-            new AttributeModifier(KEY_DAMAGE_MOD,
-                def.effectiveDamage(quality), AttributeModifier.Operation.ADD_NUMBER,
-                EquipmentSlotGroup.MAINHAND));
-
-        if (def.baseSpeed != 0) {
-            meta.addAttributeModifier(Attribute.ATTACK_SPEED,
-                new AttributeModifier(KEY_SPEED_MOD,
-                    def.baseSpeed, AttributeModifier.Operation.ADD_NUMBER,
+        // Melee weapons: apply ATTACK_DAMAGE / ATTACK_SPEED attribute modifiers.
+        // Ranged (BOW/CROSSBOW): skip — those attributes don't affect projectile damage.
+        boolean isRanged = "BOW".equals(def.weaponKey) || "CROSSBOW".equals(def.weaponKey);
+        if (!isRanged) {
+            meta.addAttributeModifier(Attribute.ATTACK_DAMAGE,
+                new AttributeModifier(KEY_DAMAGE_MOD,
+                    def.effectiveDamage(quality), AttributeModifier.Operation.ADD_NUMBER,
                     EquipmentSlotGroup.MAINHAND));
+
+            if (def.baseSpeed != 0) {
+                meta.addAttributeModifier(Attribute.ATTACK_SPEED,
+                    new AttributeModifier(KEY_SPEED_MOD,
+                        def.baseSpeed, AttributeModifier.Operation.ADD_NUMBER,
+                        EquipmentSlotGroup.MAINHAND));
+            }
         }
 
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;
+    }
+
+    /** Authoritative effective damage for a live weapon ItemStack (melee or ranged). */
+    public static double getEffectiveDamage(ItemStack item) {
+        if (item == null || item.getType().isAir()) return 0.0;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return 0.0;
+        Double dmg = meta.getPersistentDataContainer().get(KEY_BASE_DAMAGE, PersistentDataType.DOUBLE);
+        return dmg != null ? dmg : 0.0;
     }
 
     // ── Validator ─────────────────────────────────────────────────────────────
@@ -171,19 +191,39 @@ public class WeaponItem {
         if (grade < 0 || grade > 4) return;
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
+
         meta.getPersistentDataContainer().set(KEY_ITEM_GRADE, PersistentDataType.INTEGER, grade);
-        // Rebuild lore to reflect new grade
-        String existingName = meta.getDisplayName();
-        int level   = getItemLevel(item);
-        WeaponQuality quality = getQuality(item);
-        String gradeSuffix = grade > 0 ? "." + grade : "";
-        // Update lore header line only (line 0)
-        List<String> lore = meta.hasLore() && meta.getLore() != null
-            ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-        if (!lore.isEmpty()) {
-            lore.set(0, quality.color + "§l[T" + level + gradeSuffix + " · " + quality.displayName + "]  §8");
+
+        // Rebuild full lore from the canonical definition so IP/damage/header reflect the
+        // new grade (otherwise the lore lies about the weapon's real stats).
+        var plugin = WalhallaWeaponsPlugin.getInstance();
+        if (plugin == null || plugin.getWeaponItem() == null || plugin.getRegistry() == null) {
+            item.setItemMeta(meta);
+            return;
         }
-        meta.setLore(lore);
+        WeaponItem wi = plugin.getWeaponItem();
+        String weaponId = meta.getPersistentDataContainer().get(wi.KEY_WEAPON_ID, PersistentDataType.STRING);
+        if (weaponId == null) {
+            item.setItemMeta(meta);
+            return;
+        }
+        var defOpt = plugin.getRegistry().get(weaponId);
+        if (defOpt.isEmpty()) {
+            item.setItemMeta(meta);
+            return;
+        }
+        WeaponDefinition def = defOpt.get();
+        WeaponQuality quality = getQuality(item);
+        meta.setLore(wi.buildLore(def, quality, grade));
+
+        // Preserve the element footer if an element is on the PDC.
+        String elements = meta.getPersistentDataContainer()
+            .get(KEY_GLOBAL_ELEMENTS, PersistentDataType.STRING);
+        if (elements != null && !elements.isEmpty()) {
+            List<String> l = meta.getLore() != null ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+            l.add("§7Elemento base: §2" + elements);
+            meta.setLore(l);
+        }
         item.setItemMeta(meta);
     }
 
