@@ -2,11 +2,14 @@ package walhalla.mmo.party;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
+import walhalla.mmo.party.db.PartyDatabase;
 import walhalla.mmo.party.model.Party;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,14 @@ import java.util.stream.Collectors;
  * Central in-memory store for active parties and pending invites.
  */
 public class PartyManager {
+
+    private final PartyDatabase db;
+    private final Plugin plugin;
+
+    public PartyManager(PartyDatabase db, Plugin plugin) {
+        this.db = db;
+        this.plugin = plugin;
+    }
 
     private static final String TEAM_PREFIX = "pt_";
 
@@ -40,6 +51,57 @@ public class PartyManager {
     private final Map<UUID, PendingInvite> pendingInvites = new ConcurrentHashMap<>();
     /** targetUUID -> pending TP request (BUG-022: consent-based teleport) */
     private final Map<UUID, TpRequest> pendingTpRequests = new ConcurrentHashMap<>();
+
+    // ── Persistence helpers ───────────────────────────────────────────────────
+
+    /**
+     * Snapshot on the calling (main) thread, then write async.
+     * NEVER iterate party state inside the async lambda.
+     */
+    private void persistAsync(Party party) {
+        if (db == null || plugin == null) return;
+        // Snapshot on calling thread (main) before going async
+        UUID id = party.getId();
+        UUID leader = party.getLeader();
+        Set<UUID> members = party.getMembers(); // immutable snapshot
+        Map<UUID, Boolean> chat = new HashMap<>();
+        for (UUID u : members) chat.put(u, party.isPartyChatOn(u));
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () ->
+            db.saveParty(new PartyDatabase.PartySnapshot(id, leader, chat)));
+    }
+
+    private void deleteAsync(UUID partyId) {
+        if (db == null || plugin == null) return;
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () ->
+            db.deleteParty(partyId));
+    }
+
+    /**
+     * Rehydrate all persisted parties from DB. Called synchronously on startup
+     * before any player is online, so the tiny data set is acceptable.
+     *
+     * @return number of parties loaded
+     */
+    public int loadFromDb() {
+        if (db == null) return 0;
+        int count = 0;
+        for (PartyDatabase.PartySnapshot snap : db.loadAllParties()) {
+            if (snap.members().isEmpty()) {
+                db.deleteParty(snap.partyId()); // orphan row, clean up
+                continue;
+            }
+            if (!snap.members().containsKey(snap.leader())) continue; // corrupt row, skip
+
+            Party party = new Party(snap.partyId(), snap.leader());
+            for (Map.Entry<UUID, Boolean> entry : snap.members().entrySet()) {
+                if (!entry.getKey().equals(snap.leader())) party.addMember(entry.getKey());
+                party.setPartyChat(entry.getKey(), Boolean.TRUE.equals(entry.getValue()));
+            }
+            for (UUID m : party.getMembers()) playerParty.put(m, party);
+            count++;
+        }
+        return count;
+    }
 
     // Lookup
 
@@ -110,6 +172,7 @@ public class PartyManager {
         if (!party.addMember(acceptor.getUniqueId())) return AcceptResult.PARTY_FULL;
         playerParty.put(acceptor.getUniqueId(), party);
         syncPartyTeam(party);
+        persistAsync(party);
         return AcceptResult.OK;
     }
 
@@ -134,8 +197,10 @@ public class PartyManager {
         party.removeMember(uuid);
 
         if (party.size() <= 1) {
+            UUID id = party.getId();
             new HashSet<>(party.getMembers()).forEach(playerParty::remove);
             deletePartyTeam(party);
+            deleteAsync(id);
             return party;
         }
 
@@ -143,6 +208,7 @@ public class PartyManager {
             party.promoteNextLeader();
         }
         syncPartyTeam(party);
+        persistAsync(party);
         return party;
     }
 
@@ -150,8 +216,10 @@ public class PartyManager {
     public Party disband(UUID leaderUuid) {
         Party party = playerParty.get(leaderUuid);
         if (party == null || !party.isLeader(leaderUuid)) return null;
+        UUID id = party.getId();
         new HashSet<>(party.getMembers()).forEach(playerParty::remove);
         deletePartyTeam(party);
+        deleteAsync(id);
         return party;
     }
 
@@ -164,10 +232,13 @@ public class PartyManager {
         playerParty.remove(targetUuid);
 
         if (party.size() <= 1) {
+            UUID id = party.getId();
             new HashSet<>(party.getMembers()).forEach(playerParty::remove);
             deletePartyTeam(party);
+            deleteAsync(id);
         } else {
             syncPartyTeam(party);
+            persistAsync(party);
         }
         return true;
     }
@@ -204,6 +275,19 @@ public class PartyManager {
         if (party != null) {
             syncPartyTeam(party);
         }
+    }
+
+    // Chat toggle
+
+    /**
+     * Toggle party chat for a player and persist the party state.
+     * Callers should use this instead of calling {@link walhalla.mmo.party.model.Party#togglePartyChat(UUID)} directly.
+     */
+    public void togglePartyChat(UUID playerUuid) {
+        Party party = playerParty.get(playerUuid);
+        if (party == null) return;
+        party.togglePartyChat(playerUuid);
+        persistAsync(party);
     }
 
     // Broadcast helpers

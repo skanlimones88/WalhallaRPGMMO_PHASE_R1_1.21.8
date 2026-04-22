@@ -16,13 +16,22 @@ public class Party {
 
     public static final int MAX_SIZE = 25;  // matches DungeonType.CORRUPTED.maxPlayers
 
-    private final UUID id = UUID.randomUUID();
+    private UUID id;
     private volatile UUID leader;
     private final Set<UUID> members = ConcurrentHashMap.newKeySet();
     /** Whether party chat is the default channel for each member. */
     private final Set<UUID> partyChatEnabled = ConcurrentHashMap.newKeySet();
 
     public Party(UUID leader) {
+        this.id = UUID.randomUUID();
+        this.leader = leader;
+        members.add(leader);
+        partyChatEnabled.add(leader);
+    }
+
+    /** Hydration constructor — used by {@code PartyManager.loadFromDb()} to rehydrate persisted parties. */
+    public Party(UUID id, UUID leader) {
+        this.id = id;
         this.leader = leader;
         members.add(leader);
         partyChatEnabled.add(leader);
@@ -62,6 +71,11 @@ public class Party {
         }
     }
 
+    public synchronized void setLeader(UUID uuid) {
+        if (uuid == null || !members.contains(uuid)) return;
+        this.leader = uuid;
+    }
+
     // ── Party chat ────────────────────────────────────────────────────────────
 
     public boolean isPartyChatOn(UUID uuid)   { return partyChatEnabled.contains(uuid); }
@@ -70,6 +84,11 @@ public class Party {
     }
     public void setPartyChat(UUID uuid, boolean on) {
         if (on) partyChatEnabled.add(uuid); else partyChatEnabled.remove(uuid);
+    }
+
+    public void hydratePartyChat(Set<UUID> enabled) {
+        partyChatEnabled.clear();
+        if (enabled != null) partyChatEnabled.addAll(enabled);
     }
 
     // ── Identity ──────────────────────────────────────────────────────────────

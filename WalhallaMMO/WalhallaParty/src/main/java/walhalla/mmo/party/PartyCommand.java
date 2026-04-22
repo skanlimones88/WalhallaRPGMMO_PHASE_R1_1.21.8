@@ -194,7 +194,7 @@ public class PartyCommand implements CommandExecutor, TabCompleter {
     private void cmdChat(Player p) {
         Party party = partyManager.getParty(p.getUniqueId());
         if (party == null) { p.sendMessage("§cYou are not in a party."); return; }
-        party.togglePartyChat(p.getUniqueId());
+        partyManager.togglePartyChat(p.getUniqueId());
         boolean on = party.isPartyChatOn(p.getUniqueId());
         p.sendMessage("§7Party chat §" + (on ? "aON" : "cOFF") + "§7. "
             + (on ? "Messages will go to party." : "Messages go to global chat."));
