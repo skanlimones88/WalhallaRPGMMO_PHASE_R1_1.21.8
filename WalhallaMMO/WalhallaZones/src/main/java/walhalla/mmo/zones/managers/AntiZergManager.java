@@ -83,7 +83,6 @@ public class AntiZergManager {
         for (Player other : nearby) {
             if (other == null || !other.isOnline()) continue;
             if (other.getUniqueId().equals(player.getUniqueId())) continue;
-            if (isExcludedFromZergCount(player, other)) continue;
             countedPlayers++;
         }
 
