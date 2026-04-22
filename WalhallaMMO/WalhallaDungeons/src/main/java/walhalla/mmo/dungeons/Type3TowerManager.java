@@ -84,7 +84,10 @@ public final class Type3TowerManager {
     private static final int INSTANCE_SLOT_COUNT = INSTANCE_GRID_WIDTH * INSTANCE_GRID_WIDTH;
     private static final int INSTANCE_ENTRY_Y = 78;
     private static final int INSTANCE_SLOT_HALF_SPACING = (INSTANCE_GRID_SPACING / 2) - 4;
+    private static final int MIN_STAGE_SPAWN_RADIUS = 8;
     private static final int DEFAULT_STAGE_SPAWN_RADIUS = 24;
+    private static final int MAX_STAGE_SPAWN_RADIUS = 96;
+    private static final int MOB_NODE_RANDOM_RADIUS = 4;
     private static final boolean DEFAULT_STAGE_PASTE_IGNORE_AIR = true;
     private static final int DEFAULT_STAGE_PASTE_VOLUME_HARD_LIMIT = 2_500_000;
     private static final int DEFAULT_STAGE_PASTE_BLOCKS_PER_TICK = 8_000;
@@ -516,7 +519,7 @@ public final class Type3TowerManager {
         run.currentStageSpawn = resolveSafeStageSpawn(run, stage, origin);
         run.currentBossSpawn = offsetLocation(origin, stage.bossOffsetX, stage.bossOffsetY, stage.bossOffsetZ, stage.spawnYaw, stage.spawnPitch);
         run.currentDoorAnchor = offsetLocation(origin, stage.doorOffsetX, stage.doorOffsetY, stage.doorOffsetZ, stage.spawnYaw, stage.spawnPitch);
-        run.currentStageRadius = Math.max(8, stage.spawnRadius);
+        run.currentStageRadius = clamp(stage.spawnRadius, MIN_STAGE_SPAWN_RADIUS, MAX_STAGE_SPAWN_RADIUS);
         run.currentStageMobNodes.clear();
         for (RelativeLocation rel : stage.mobSpawnOffsets) {
             run.currentStageMobNodes.add(offsetLocation(origin, rel.x, rel.y, rel.z, rel.yaw, rel.pitch));
@@ -770,9 +773,7 @@ public final class Type3TowerManager {
     }
 
     private int autoDuplicateStageYOffset(int duplicateOrdinal) {
-        int tier = (duplicateOrdinal + 1) / 2;
-        int direction = (duplicateOrdinal % 2 == 1) ? 1 : -1;
-        return direction * tier * AUTO_DUPLICATE_STAGE_ORIGIN_VERTICAL_GAP;
+        return Math.max(0, duplicateOrdinal) * AUTO_DUPLICATE_STAGE_ORIGIN_VERTICAL_GAP;
     }
 
     private World ensureInstanceWorld() {
@@ -1464,7 +1465,7 @@ public final class Type3TowerManager {
             loc = findSafeStandingLocation(run.currentBossSpawn.clone());
         } else if (!run.currentStageMobNodes.isEmpty()) {
             int idx = ThreadLocalRandom.current().nextInt(run.currentStageMobNodes.size());
-            loc = randomSpawn(run.currentStageMobNodes.get(idx), Math.max(2, run.currentStageRadius / 3));
+            loc = randomSpawn(run.currentStageMobNodes.get(idx), MOB_NODE_RANDOM_RADIUS);
         } else {
             loc = randomSpawn(run.currentStageSpawn, run.currentStageRadius);
         }
@@ -1480,14 +1481,24 @@ public final class Type3TowerManager {
         if (world == null) {
             return center.clone();
         }
+        int horizontalRadius = Math.max(1, radius);
+        int baseY = center.getBlockY();
         for (int i = 0; i < 20; i++) {
-            int x = center.getBlockX() + ThreadLocalRandom.current().nextInt(-radius, radius + 1);
-            int z = center.getBlockZ() + ThreadLocalRandom.current().nextInt(-radius, radius + 1);
-            int y = world.getHighestBlockYAt(x, z) + 1;
-            Location probe = new Location(world, x + 0.5, y, z + 0.5, center.getYaw(), center.getPitch());
-            if (probe.getBlock().isPassable() && probe.clone().add(0.0, 1.0, 0.0).getBlock().isPassable()) {
-                return probe;
+            int x = center.getBlockX() + ThreadLocalRandom.current().nextInt(-horizontalRadius, horizontalRadius + 1);
+            int z = center.getBlockZ() + ThreadLocalRandom.current().nextInt(-horizontalRadius, horizontalRadius + 1);
+            Location probe = new Location(world, x + 0.5, baseY, z + 0.5, center.getYaw(), center.getPitch());
+            Location safe = findSafeStandingLocation(probe);
+            if (isSafeStandingPosition(safe)) {
+                safe.setYaw(center.getYaw());
+                safe.setPitch(center.getPitch());
+                return safe;
             }
+        }
+        Location fallback = findSafeStandingLocation(center.clone());
+        if (isSafeStandingPosition(fallback)) {
+            fallback.setYaw(center.getYaw());
+            fallback.setPitch(center.getPitch());
+            return fallback;
         }
         return center.clone();
     }
@@ -1883,7 +1894,7 @@ public final class Type3TowerManager {
                     doorDefault
                 );
 
-                int stageRadius = Math.max(8, stageSection.getInt("spawn-radius", defaultSpawnRadius));
+                int stageRadius = clamp(stageSection.getInt("spawn-radius", defaultSpawnRadius), MIN_STAGE_SPAWN_RADIUS, MAX_STAGE_SPAWN_RADIUS);
                 List<RelativeLocation> mobOffsets = readRelativeLocations(stageSection.getMapList("mob-spawns"));
                 stages.add(new StageConfig(
                     key,
