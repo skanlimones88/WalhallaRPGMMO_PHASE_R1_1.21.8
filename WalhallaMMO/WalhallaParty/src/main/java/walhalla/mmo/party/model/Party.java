@@ -1,20 +1,26 @@
 package walhalla.mmo.party.model;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An in-memory party session. Parties are ephemeral — no DB persistence.
  * Max size is enforced by PartyManager.
+ *
+ * <p>Thread-safe: async chat listener iterates {@link #getMembers()} while
+ * main-thread commands ({@code /party leave}, {@code /party kick}, quit handler)
+ * mutate membership. All member state uses concurrent collections, and
+ * {@link #getMembers()} returns a snapshot.
  */
 public class Party {
 
     public static final int MAX_SIZE = 25;  // matches DungeonType.CORRUPTED.maxPlayers
 
     private final UUID id = UUID.randomUUID();
-    private UUID leader;
-    private final Set<UUID> members = new LinkedHashSet<>();
+    private volatile UUID leader;
+    private final Set<UUID> members = ConcurrentHashMap.newKeySet();
     /** Whether party chat is the default channel for each member. */
-    private final Set<UUID> partyChatEnabled = new HashSet<>();
+    private final Set<UUID> partyChatEnabled = ConcurrentHashMap.newKeySet();
 
     public Party(UUID leader) {
         this.leader = leader;
@@ -24,19 +30,19 @@ public class Party {
 
     // ── Members ───────────────────────────────────────────────────────────────
 
-    public boolean addMember(UUID uuid) {
+    public synchronized boolean addMember(UUID uuid) {
         if (members.size() >= MAX_SIZE) return false;
-        members.add(uuid);
-        return true;
+        return members.add(uuid);
     }
 
-    public void removeMember(UUID uuid) {
+    public synchronized void removeMember(UUID uuid) {
         members.remove(uuid);
         partyChatEnabled.remove(uuid);
     }
 
     public boolean hasMember(UUID uuid)       { return members.contains(uuid); }
-    public Set<UUID> getMembers()             { return Collections.unmodifiableSet(members); }
+    /** Returns an immutable snapshot — safe to iterate without holding any lock. */
+    public Set<UUID> getMembers()             { return Set.copyOf(members); }
     public int size()                         { return members.size(); }
     public boolean isFull()                   { return members.size() >= MAX_SIZE; }
 
@@ -45,12 +51,15 @@ public class Party {
     public UUID getLeader()                   { return leader; }
     public boolean isLeader(UUID uuid)        { return leader.equals(uuid); }
 
-    /** Promotes next member alphabetically if leader is removed. */
-    public void promoteNextLeader() {
-        members.stream()
-            .filter(u -> !u.equals(leader))
-            .findFirst()
-            .ifPresent(u -> leader = u);
+    /** Promotes next member if leader is removed. */
+    public synchronized void promoteNextLeader() {
+        UUID current = leader;
+        for (UUID u : members) {
+            if (!u.equals(current)) {
+                leader = u;
+                return;
+            }
+        }
     }
 
     // ── Party chat ────────────────────────────────────────────────────────────

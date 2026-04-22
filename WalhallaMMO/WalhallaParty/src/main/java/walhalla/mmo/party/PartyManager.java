@@ -28,10 +28,16 @@ public class PartyManager {
         boolean isExpired() { return System.currentTimeMillis() > expiresAt; }
     }
 
+    private static final long INVITE_TTL_MS = 60_000L;
+
+    private record PendingInvite(UUID inviter, long expiresAt) {
+        boolean isExpired() { return System.currentTimeMillis() > expiresAt; }
+    }
+
     /** playerUUID -> Party */
     private final Map<UUID, Party> playerParty = new ConcurrentHashMap<>();
-    /** inviteeUUID -> inviterUUID */
-    private final Map<UUID, UUID> pendingInvites = new ConcurrentHashMap<>();
+    /** inviteeUUID -> pending invite (inviter + expiry) */
+    private final Map<UUID, PendingInvite> pendingInvites = new ConcurrentHashMap<>();
     /** targetUUID -> pending TP request (BUG-022: consent-based teleport) */
     private final Map<UUID, TpRequest> pendingTpRequests = new ConcurrentHashMap<>();
 
@@ -59,14 +65,17 @@ public class PartyManager {
     public enum InviteResult { OK, ALREADY_IN_PARTY, TARGET_IN_PARTY, PARTY_FULL, SELF }
 
     public InviteResult invite(Player inviter, Player target) {
-        if (inviter.equals(target))                       return InviteResult.SELF;
-        if (isInParty(target.getUniqueId()))              return InviteResult.TARGET_IN_PARTY;
+        if (inviter.getUniqueId().equals(target.getUniqueId())) return InviteResult.SELF;
+        if (isInParty(target.getUniqueId()))                    return InviteResult.TARGET_IN_PARTY;
         Party p = playerParty.get(inviter.getUniqueId());
         if (p != null && !p.isLeader(inviter.getUniqueId()))
             return InviteResult.ALREADY_IN_PARTY; // only leader invites
-        if (p != null && p.isFull())                      return InviteResult.PARTY_FULL;
+        if (p != null && p.isFull())                            return InviteResult.PARTY_FULL;
 
-        pendingInvites.put(target.getUniqueId(), inviter.getUniqueId());
+        // Overwrite any stale invite intentionally — the newest invite wins.
+        pendingInvites.put(target.getUniqueId(),
+            new PendingInvite(inviter.getUniqueId(),
+                System.currentTimeMillis() + INVITE_TTL_MS));
         return InviteResult.OK;
     }
 
@@ -78,22 +87,27 @@ public class PartyManager {
             return AcceptResult.ALREADY_IN_PARTY;
         }
 
-        UUID inviterUuid = pendingInvites.remove(acceptor.getUniqueId());
-        if (inviterUuid == null) return AcceptResult.NO_INVITE;
+        PendingInvite invite = pendingInvites.remove(acceptor.getUniqueId());
+        if (invite == null || invite.isExpired()) return AcceptResult.NO_INVITE;
+        UUID inviterUuid = invite.inviter();
+
+        Player inviter = Bukkit.getPlayer(inviterUuid);
+        if (inviter == null || !inviter.isOnline()) return AcceptResult.INVITER_UNAVAILABLE;
 
         Party party = playerParty.get(inviterUuid);
+        if (party != null && !party.isLeader(inviterUuid)) {
+            // Inviter is no longer leader of the party they invited from.
+            // Reject rather than silently adding acceptor to a different leader's party.
+            return AcceptResult.INVITER_UNAVAILABLE;
+        }
         if (party == null) {
-            Player inviter = Bukkit.getPlayer(inviterUuid);
-            if (inviter == null || !inviter.isOnline()) return AcceptResult.INVITER_UNAVAILABLE;
             party = new Party(inviterUuid);
             playerParty.put(inviterUuid, party);
             syncPartyTeam(party);
         }
 
-        if (isInParty(acceptor.getUniqueId())) return AcceptResult.ALREADY_IN_PARTY;
         if (party.isFull()) return AcceptResult.PARTY_FULL;
-
-        party.addMember(acceptor.getUniqueId());
+        if (!party.addMember(acceptor.getUniqueId())) return AcceptResult.PARTY_FULL;
         playerParty.put(acceptor.getUniqueId(), party);
         syncPartyTeam(party);
         return AcceptResult.OK;
