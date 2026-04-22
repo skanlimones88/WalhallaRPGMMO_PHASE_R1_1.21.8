@@ -14,7 +14,14 @@ public enum MarketSortMode {
         int byPrice = Long.compare(b.getPriceWcoin(), a.getPriceWcoin());
         return byPrice != 0 ? byPrice : Long.compare(b.getCreatedAt(), a.getCreatedAt());
     }),
-    ENDING_SOON("Expiran antes", Comparator.comparingLong(MarketListing::getExpiresAt));
+    ENDING_SOON("Expiran antes", (a, b) -> {
+        long now = System.currentTimeMillis();
+        long aRem = Math.max(0L, a.getExpiresAt() - now);
+        long bRem = Math.max(0L, b.getExpiresAt() - now);
+        int cmp = Long.compare(aRem, bRem);
+        if (cmp != 0) return cmp;
+        return Long.compare(b.getCreatedAt(), a.getCreatedAt());
+    });
 
     private final String display;
     private final Comparator<MarketListing> comparator;

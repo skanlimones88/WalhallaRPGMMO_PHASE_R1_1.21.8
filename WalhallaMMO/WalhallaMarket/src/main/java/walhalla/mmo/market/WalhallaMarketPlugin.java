@@ -41,13 +41,21 @@ public class WalhallaMarketPlugin extends JavaPlugin {
         guiListener = new MarketGuiListener(this, marketManager);
         WalhallaAPI.get().registerPendingPayoutProvider(marketManager::claimPendingPayouts);
 
+        // Initial purge soon (30s) to reconcile any stale rows from last shutdown,
+        // then run every 5 minutes to keep the table lean.
         purgeTask = getServer().getScheduler().runTaskTimerAsynchronously(
-            this, marketManager::purgeExpired, 20L * 60 * 10, 20L * 60 * 10
+            this, marketManager::purgeExpired, 20L * 30, 20L * 60 * 5
         );
 
         MarketCommand marketCmd = new MarketCommand(marketManager, this, guiListener);
-        getCommand("market").setExecutor(marketCmd);
-        getCommand("market").setTabCompleter(marketCmd);
+        var cmd = getCommand("market");
+        if (cmd == null) {
+            getLogger().severe("Command 'market' is not declared in plugin.yml — disabling.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        cmd.setExecutor(marketCmd);
+        cmd.setTabCompleter(marketCmd);
         getServer().getPluginManager().registerEvents(guiListener, this);
 
         getLogger().info("WalhallaMarket enabled.");
@@ -55,13 +63,24 @@ public class WalhallaMarketPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        if (purgeTask != null) purgeTask.cancel();
-        try {
-            WalhallaAPI.get().registerPendingPayoutProvider(null);
-        } catch (IllegalStateException ignored) {
-            // Core already shut down.
+        if (purgeTask != null) {
+            try { purgeTask.cancel(); } catch (Exception ignored) {}
+            purgeTask = null;
         }
-        if (db != null) db.disconnect();
+        try {
+            // Only unregister if Core is still alive and we own the provider.
+            if (marketManager != null) {
+                WalhallaAPI.get().registerPendingPayoutProvider(null);
+            }
+        } catch (IllegalStateException ignored) {
+            // Core already shut down — nothing to clear.
+        } catch (Exception e) {
+            getLogger().warning("Failed to deregister pending payout provider: " + e.getMessage());
+        }
+        if (db != null) {
+            db.disconnect();
+            db = null;
+        }
         getLogger().info("WalhallaMarket disabled.");
     }
 

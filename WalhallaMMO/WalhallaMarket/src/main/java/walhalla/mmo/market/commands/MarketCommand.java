@@ -67,6 +67,8 @@ public class MarketCommand implements CommandExecutor, TabCompleter {
         };
     }
 
+    private static final long MAX_PRICE = 1_000_000_000L;
+
     private boolean cmdSell(Player player, String[] args) {
         if (args.length < 2) {
             player.sendMessage(m(player, "market.usage.sell"));
@@ -81,6 +83,10 @@ public class MarketCommand implements CommandExecutor, TabCompleter {
         }
         if (price <= 0) {
             player.sendMessage(m(player, "market.error.price_positive"));
+            return true;
+        }
+        if (price > MAX_PRICE) {
+            player.sendMessage(m(player, "market.error.price_too_high", MAX_PRICE));
             return true;
         }
 

@@ -55,6 +55,29 @@ public class MarketGuiListener implements Listener {
     private final Map<UUID, Integer> pendingBuyListing = new HashMap<>();
     private final Map<UUID, Integer> pendingCancelListing = new HashMap<>();
 
+    // Track which GUI each player has open so we don't depend on title strings.
+    private final Map<UUID, String> openView = new HashMap<>();
+
+    private void markView(Player player, String view) { openView.put(player.getUniqueId(), view); }
+    private String currentView(Player player) { return openView.get(player.getUniqueId()); }
+
+    // Lightweight in-memory cache to avoid re-loading every listing on each page click.
+    private volatile java.util.List<MarketListing> cachedListings = java.util.List.of();
+    private volatile long cachedListingsAt = 0L;
+    private static final long LISTING_CACHE_MS = 3_000L;
+
+    private java.util.concurrent.CompletableFuture<java.util.List<MarketListing>> loadBrowseListings(boolean forceRefresh) {
+        long now = System.currentTimeMillis();
+        if (!forceRefresh && (now - cachedListingsAt) < LISTING_CACHE_MS) {
+            return java.util.concurrent.CompletableFuture.completedFuture(cachedListings);
+        }
+        return market.getAllActiveListings().thenApply(list -> {
+            cachedListings = list;
+            cachedListingsAt = System.currentTimeMillis();
+            return list;
+        });
+    }
+
     public MarketGuiListener(Plugin plugin, MarketManager market) {
         this.plugin = plugin;
         this.market = market;
@@ -90,6 +113,7 @@ public class MarketGuiListener implements Listener {
             "",
             "§aClick para abrir"), "main-mine"));
         inv.setItem(49, action(simple(Material.BARRIER, "§cCerrar"), "close"));
+        markView(player, TITLE_MAIN);
         player.openInventory(inv);
         playOpen(player);
     }
@@ -100,7 +124,8 @@ public class MarketGuiListener implements Listener {
     }
 
     private void openBrowse(Player player, MarketBrowseState state) {
-        market.getAllActiveListings().thenAccept(listings ->
+        // Refresh cache only on the explicit browse-refresh action; otherwise reuse.
+        loadBrowseListings(false).thenAccept(listings ->
             plugin.getServer().getScheduler().runTask(plugin, () -> {
                 if (!player.isOnline()) return;
                 List<MarketListing> filtered = filterListings(listings, state);
@@ -144,6 +169,7 @@ public class MarketGuiListener implements Listener {
                     }
                 }
 
+                markView(player, TITLE_BROWSE);
                 player.openInventory(inv);
                 playOpen(player);
             })
@@ -187,6 +213,7 @@ public class MarketGuiListener implements Listener {
             "",
             "§aClick para publicar"), "sell-confirm"));
         inv.setItem(53, action(simple(Material.SUNFLOWER, "§eActualizar objeto en mano"), "sell-refresh"));
+        markView(player, TITLE_SELL);
         player.openInventory(inv);
         playOpen(player);
     }
@@ -223,6 +250,7 @@ public class MarketGuiListener implements Listener {
                     }
                 }
 
+                markView(player, TITLE_MINE);
                 player.openInventory(inv);
                 playOpen(player);
             })
@@ -250,6 +278,7 @@ public class MarketGuiListener implements Listener {
                 inv.setItem(15, action(simple(Material.LIME_CONCRETE, "§a§lConfirmar compra"), "buy-confirm"));
                 inv.setItem(18, action(simple(Material.ARROW, "§7Volver"), "buy-back"));
                 inv.setItem(26, action(simple(Material.BARRIER, "§cCerrar"), "close"));
+                markView(player, TITLE_BUY_CONFIRM);
                 player.openInventory(inv);
                 playOpen(player);
             })
@@ -276,6 +305,7 @@ public class MarketGuiListener implements Listener {
                 inv.setItem(15, action(simple(Material.ORANGE_CONCRETE, "§6§lConfirmar retirada"), "cancel-confirm"));
                 inv.setItem(18, action(simple(Material.ARROW, "§7Volver"), "cancel-back"));
                 inv.setItem(26, action(simple(Material.BARRIER, "§cCerrar"), "close"));
+                markView(player, TITLE_CANCEL_CONFIRM);
                 player.openInventory(inv);
                 playOpen(player);
             })
@@ -306,6 +336,7 @@ public class MarketGuiListener implements Listener {
                 ));
                 inv.setItem(18, action(simple(Material.ARROW, "§7Volver"), "detail-back"));
                 inv.setItem(26, action(simple(Material.BARRIER, "§cCerrar"), "close"));
+                markView(player, TITLE_MINE_DETAIL);
                 player.openInventory(inv);
                 playOpen(player);
             })
@@ -315,15 +346,37 @@ public class MarketGuiListener implements Listener {
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        String title = event.getView().getTitle();
-        if (!isMarketTitle(title)) return;
+        String view = currentView(player);
+        if (view == null) return;
 
+        // Cancel every click type immediately — covers DOUBLE_CLICK, NUMBER_KEY,
+        // SWAP_OFFHAND, COLLECT_TO_CURSOR, shift-click into market inv, drop key, etc.
         event.setCancelled(true);
+        event.setResult(org.bukkit.event.Event.Result.DENY);
+
+        // Explicitly block any click that would move items in/out of the GUI
+        // via the bottom (player) inventory, even if the top is a market GUI.
+        ClickType click = event.getClick();
+        if (click == ClickType.DOUBLE_CLICK
+                || click == ClickType.NUMBER_KEY
+                || click == ClickType.SWAP_OFFHAND
+                || click == ClickType.DROP
+                || click == ClickType.CONTROL_DROP
+                || click == ClickType.CREATIVE) {
+            return;
+        }
+
+        // Only process clicks that actually happened in the top (market) inventory.
+        if (event.getClickedInventory() == null
+                || event.getClickedInventory().getType() == org.bukkit.event.inventory.InventoryType.PLAYER) {
+            return;
+        }
+
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) return;
         String action = actionOf(clicked);
 
-        if (TITLE_MAIN.equals(title)) {
+        if (TITLE_MAIN.equals(view)) {
             if ("main-browse".equals(action)) {
                 openBrowse(player);
             } else if ("main-sell".equals(action)) {
@@ -336,32 +389,32 @@ public class MarketGuiListener implements Listener {
             return;
         }
 
-        if (TITLE_BROWSE.equals(title)) {
+        if (TITLE_BROWSE.equals(view)) {
             handleBrowseClick(player, clicked, action);
             return;
         }
 
-        if (TITLE_SELL.equals(title)) {
+        if (TITLE_SELL.equals(view)) {
             handleSellClick(player, action);
             return;
         }
 
-        if (TITLE_MINE.equals(title)) {
+        if (TITLE_MINE.equals(view)) {
             handleMineClick(player, clicked, action, event.getClick());
             return;
         }
 
-        if (TITLE_MINE_DETAIL.equals(title)) {
+        if (TITLE_MINE_DETAIL.equals(view)) {
             handleMineDetailClick(player, clicked, action);
             return;
         }
 
-        if (TITLE_BUY_CONFIRM.equals(title)) {
+        if (TITLE_BUY_CONFIRM.equals(view)) {
             handleBuyConfirmClick(player, action);
             return;
         }
 
-        if (TITLE_CANCEL_CONFIRM.equals(title)) {
+        if (TITLE_CANCEL_CONFIRM.equals(view)) {
             handleCancelConfirmClick(player, action);
         }
     }
@@ -376,12 +429,20 @@ public class MarketGuiListener implements Listener {
         if (TITLE_CANCEL_CONFIRM.equals(title)) {
             pendingCancelListing.remove(player.getUniqueId());
         }
+        openView.remove(player.getUniqueId());
     }
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (isMarketTitle(event.getView().getTitle())) {
-            event.setCancelled(true);
+        if (!isMarketTitle(event.getView().getTitle())) return;
+        int topSize = event.getView().getTopInventory().getSize();
+        // Cancel if drag touches ANY top-inventory slot (the market GUI).
+        for (int slot : event.getRawSlots()) {
+            if (slot < topSize) {
+                event.setCancelled(true);
+                event.setResult(org.bukkit.event.Event.Result.DENY);
+                return;
+            }
         }
     }
 
@@ -393,6 +454,7 @@ public class MarketGuiListener implements Listener {
         sellPrices.remove(uuid);
         myPages.remove(uuid);
         browseStates.remove(uuid);
+        openView.remove(uuid);
     }
 
     private void handleBrowseClick(Player player, ItemStack clicked, String action) {
@@ -407,7 +469,10 @@ public class MarketGuiListener implements Listener {
                     state.setSortMode(state.getSortMode().next());
                     openBrowse(player, state);
                 }
-                case "browse-refresh" -> openBrowse(player, state);
+                case "browse-refresh" -> {
+                    cachedListingsAt = 0L; // force next open to refetch
+                    openBrowse(player, state);
+                }
                 case "browse-prev" -> {
                     state.setPage(state.getPage() - 1);
                     openBrowse(player, state);
@@ -675,6 +740,7 @@ public class MarketGuiListener implements Listener {
     private ItemStack simple(Material material, String name, String... lore) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
         meta.setDisplayName(name);
         if (lore != null && lore.length > 0) {
             meta.setLore(List.of(lore));
@@ -685,6 +751,7 @@ public class MarketGuiListener implements Listener {
 
     private ItemStack action(ItemStack item, String action) {
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
         setAction(meta.getPersistentDataContainer(), action);
         item.setItemMeta(meta);
         return item;
@@ -692,6 +759,7 @@ public class MarketGuiListener implements Listener {
 
     private ItemStack actionWithListing(ItemStack item, String action, int listingId) {
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
         setAction(meta.getPersistentDataContainer(), action);
         meta.getPersistentDataContainer().set(listingIdKey, PersistentDataType.INTEGER, listingId);
         item.setItemMeta(meta);

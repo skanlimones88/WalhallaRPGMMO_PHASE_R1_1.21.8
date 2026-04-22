@@ -20,6 +20,8 @@ public class MarketDatabase {
 
     private static final int DEFAULT_POOL_SIZE = 8;
 
+    public static final long MAX_PRICE_WCOIN = 1_000_000_000L; // 1B WCOIN hard cap.
+
     private HikariDataSource dataSource;
     private final File dbFile;
     private final Logger log;
@@ -126,18 +128,29 @@ public class MarketDatabase {
                     timestamp   INTEGER NOT NULL
                 )
             """);
+            // Hot-path indices.
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_listings_expires ON market_listings(expires_at)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_listings_seller  ON market_listings(seller_uuid, expires_at)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_listings_created ON market_listings(created_at)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_payouts_uuid     ON pending_payouts(uuid)");
         }
     }
 
     public int insertListing(UUID seller, String sellerName, byte[] itemData,
                              String itemDesc, long priceWcoin,
                              long createdAt, long expiresAt) throws SQLException {
+        if (priceWcoin <= 0 || priceWcoin > MAX_PRICE_WCOIN) {
+            throw new SQLException("Invalid listing price: " + priceWcoin);
+        }
+        if (itemData == null || itemData.length == 0) {
+            throw new SQLException("Empty itemData for listing");
+        }
         try (Connection connection = getConnection();
              PreparedStatement ps = connection.prepareStatement(
                  "INSERT INTO market_listings (seller_uuid,seller_name,item_data,item_desc,price_wcoin,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
                  Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, seller.toString());
-            ps.setString(2, sellerName);
+            ps.setString(2, sellerName == null ? "unknown" : sellerName);
             ps.setBytes(3, itemData);
             ps.setString(4, itemDesc);
             ps.setLong(5, priceWcoin);
