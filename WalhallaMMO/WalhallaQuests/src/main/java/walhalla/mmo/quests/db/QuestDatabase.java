@@ -133,6 +133,42 @@ public class QuestDatabase {
         } catch (SQLException e) { log.warning("[WalhallaQuests] deleteQuest: " + e.getMessage()); }
     }
 
+    /**
+     * CAS transition COMPLETE -> CLAIMED. Returns true iff exactly one row updated,
+     * meaning the caller won the claim. Closes the spam-click dupe window.
+     */
+    public boolean atomicClaim(UUID uuid, String questId) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE player_quests SET status='CLAIMED' WHERE uuid=? AND quest_id=? AND status='COMPLETE'")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, questId);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            log.warning("[WalhallaQuests] atomicClaim: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Insert a fresh ACTIVE row only if no row exists for (uuid, quest_id).
+     * Returns true iff exactly one row was inserted.
+     */
+    public boolean atomicStart(UUID uuid, String questId, int objectiveCount) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < objectiveCount; i++) { if (i > 0) sb.append(","); sb.append("0"); }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT OR IGNORE INTO player_quests (uuid, quest_id, status, progress, started_at) "
+                + "VALUES (?,?,'ACTIVE',?, strftime('%s','now'))")) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, questId);
+            ps.setString(3, sb.toString());
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            log.warning("[WalhallaQuests] atomicStart: " + e.getMessage());
+            return false;
+        }
+    }
+
     private QuestRow parseRow(ResultSet rs) throws SQLException {
         String questId = rs.getString("quest_id");
         String status  = rs.getString("status");

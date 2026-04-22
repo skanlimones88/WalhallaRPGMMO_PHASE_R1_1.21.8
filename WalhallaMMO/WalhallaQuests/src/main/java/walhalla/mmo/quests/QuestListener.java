@@ -48,6 +48,9 @@ public class QuestListener implements Listener {
         } catch (IllegalArgumentException ex) {
             return;
         }
+        // KILL_MOB is owned by QuestMobKillListener (via WalhallaMobKillEvent). Processing
+        // it here as well would double-count kills any time a bridge emits both events.
+        if (type == ObjectiveType.KILL_MOB) return;
         questManager.progressAsync(
             event.getPlayerUuid(),
             type,

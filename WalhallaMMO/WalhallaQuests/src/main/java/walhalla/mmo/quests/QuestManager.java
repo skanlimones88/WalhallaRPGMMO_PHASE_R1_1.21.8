@@ -82,6 +82,10 @@ public class QuestManager {
             plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(StartResult.NOT_FOUND));
             return;
         }
+        // Canonical id (registry is the source of truth) — DB keys must match this,
+        // otherwise case variants from command input create orphan rows.
+        final String canonicalId = def.id;
+        final UUID uuid = player.getUniqueId();
 
         if (def.minAffinityTier > 0) {
             var profile = WalhallaAPI.get().getPlayerData().get(player);
@@ -101,10 +105,9 @@ public class QuestManager {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             StartResult result = StartResult.OK;
             synchronized (dbLock) {
-                // Check prerequisites
                 if (!def.prerequisites.isEmpty()) {
                     for (String prereqId : def.prerequisites) {
-                        var prereqRow = db.getQuest(player.getUniqueId(), prereqId);
+                        var prereqRow = db.getQuest(uuid, prereqId);
                         if (prereqRow.isEmpty() || !"CLAIMED".equals(prereqRow.get().status())) {
                             result = StartResult.PREREQUISITE_NOT_MET;
                             break;
@@ -113,24 +116,27 @@ public class QuestManager {
                 }
 
                 if (result == StartResult.OK) {
-                    var existing = db.getQuest(player.getUniqueId(), questId);
+                    var existing = db.getQuest(uuid, canonicalId);
                     if (existing.isPresent()) {
                         String status = existing.get().status();
                         if ("ACTIVE".equals(status)) {
                             result = StartResult.ALREADY_ACTIVE;
                         } else if ("CLAIMED".equals(status) && !def.repeatable) {
                             result = StartResult.ALREADY_CLAIMED;
-                        } else if ("CLAIMED".equals(status)) {
-                            db.deleteQuest(player.getUniqueId(), questId);
+                        } else {
+                            // CLAIMED+repeatable or EXPIRED → reset before starting anew.
+                            db.deleteQuest(uuid, canonicalId);
                         }
                     }
                 }
                 if (result == StartResult.OK) {
-                    db.startQuest(player.getUniqueId(), questId, def.objectives.size());
+                    if (!db.atomicStart(uuid, canonicalId, def.objectives.size())) {
+                        result = StartResult.ALREADY_ACTIVE;
+                    }
                 }
             }
 
-            StartResult finalResult = result;
+            final StartResult finalResult = result;
             plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(finalResult));
         });
     }
@@ -253,41 +259,49 @@ public class QuestManager {
             plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_FOUND));
             return;
         }
+        final String canonicalId = def.id;
+        final UUID uuid = player.getUniqueId();
 
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            QuestDatabase.QuestRow row;
+            // CAS COMPLETE → CLAIMED. Only the thread whose UPDATE actually changes
+            // a row may grant rewards. Closes the /quest claim spam-click dupe window.
+            final boolean claimed;
             synchronized (dbLock) {
-                row = db.getQuest(player.getUniqueId(), questId).orElse(null);
+                claimed = db.atomicClaim(uuid, canonicalId);
             }
-            if (row == null || "ACTIVE".equals(row.status())) {
-                plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_ACTIVE));
-                return;
-            }
-            if (!"COMPLETE".equals(row.status())) {
-                plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.NOT_COMPLETE));
+            if (!claimed) {
+                // Either the row was never COMPLETE, or another click already claimed.
+                // Disambiguate for a cleaner UX message.
+                final QuestDatabase.QuestRow row;
+                synchronized (dbLock) {
+                    row = db.getQuest(uuid, canonicalId).orElse(null);
+                }
+                final ClaimResult reason;
+                if (row == null)                       reason = ClaimResult.NOT_FOUND;
+                else if ("ACTIVE".equals(row.status())) reason = ClaimResult.NOT_ACTIVE;
+                else                                    reason = ClaimResult.NOT_COMPLETE;
+                plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(reason));
                 return;
             }
 
             plugin.getServer().getScheduler().runTask(plugin, () -> {
-                if (!player.isOnline()) {
-                    callback.accept(ClaimResult.NOT_ACTIVE);
-                    return;
-                }
-                WalhallaAPI.get().getEconomy().depositWcoin(player, def.rewardWcoin);
-                if (def.rewardAffinityKey != null && def.rewardAffinityXp > 0) {
-                    WalhallaAPI.get().getWeaponPath().grantAffinity(player, def.rewardAffinityKey, def.rewardAffinityXp);
-                }
-
-                if (def.rewardGloria > 0) {
-                    IntegrationBus.fireGloriaAward(player.getUniqueId(), def.rewardGloria, "Quest: " + def.id);
-                }
-
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    synchronized (dbLock) {
-                        db.setStatus(player.getUniqueId(), questId, "CLAIMED");
+                if (player.isOnline()) {
+                    WalhallaAPI.get().getEconomy().depositWcoin(player, def.rewardWcoin);
+                    if (def.rewardAffinityKey != null && def.rewardAffinityXp > 0) {
+                        WalhallaAPI.get().getWeaponPath().grantAffinity(player, def.rewardAffinityKey, def.rewardAffinityXp);
                     }
-                    plugin.getServer().getScheduler().runTask(plugin, () -> callback.accept(ClaimResult.OK));
-                });
+                    if (def.rewardGloria > 0) {
+                        IntegrationBus.fireGloriaAward(uuid, def.rewardGloria, "Quest: " + canonicalId);
+                    }
+                } else {
+                    // Row is already CLAIMED — if the player went offline between CAS and
+                    // payout, log the forfeit so an admin can reconcile manually.
+                    plugin.getLogger().warning("[WalhallaQuests] Player " + uuid
+                        + " went offline before reward payout for claimed quest '"
+                        + canonicalId + "' (wcoin=" + def.rewardWcoin
+                        + ", gloria=" + def.rewardGloria + ").");
+                }
+                callback.accept(ClaimResult.OK);
             });
         });
     }
