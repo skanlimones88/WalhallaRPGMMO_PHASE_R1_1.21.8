@@ -64,7 +64,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.stream.Stream;
 import java.util.logging.Level;
 
 public final class Type3TowerManager {
@@ -499,8 +501,14 @@ public final class Type3TowerManager {
             return false;
         }
         Location origin = preparedOrigin.clone();
+        World stageWorld = origin.getWorld();
+        if (stageWorld == null) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage world missing for " + run.tower.id + " stage " + stage.id);
+            return false;
+        }
 
         run.currentStageIndex = normalizedStage;
+        run.currentStageWorld = stageWorld;
         run.currentStageOrigin = origin;
         run.currentStageSpawn = resolveSafeStageSpawn(run, stage, origin);
         run.currentBossSpawn = offsetLocation(origin, stage.bossOffsetX, stage.bossOffsetY, stage.bossOffsetZ, stage.spawnYaw, stage.spawnPitch);
@@ -651,16 +659,22 @@ public final class Type3TowerManager {
             return false;
         }
 
-        int duplicateOrdinal = duplicateOriginOrdinal(run.tower.stages, normalizedStage);
-        Location origin = resolveStageOrigin(run, stage, duplicateOrdinal);
-        if (duplicateOrdinal > 0) {
+        World stageWorld = ensureRunStageWorld(run, normalizedStage);
+        if (stageWorld == null) {
+            plugin.getLogger().warning("[WalhallaDungeons] Type3 stage world unavailable for " + run.tower.id + " stage " + stage.id);
+            return false;
+        }
+
+        int duplicateOrdinal = run.slot >= 0 ? 0 : duplicateOriginOrdinal(run.tower.stages, normalizedStage);
+        Location origin = resolveStageOrigin(run, stage, duplicateOrdinal, stageWorld);
+        if (run.slot < 0 && duplicateOrdinal > 0) {
             plugin.getLogger().warning("[WalhallaDungeons] Auto-separated duplicate Type3 stage origin for "
                 + run.tower.id + " stage " + stage.id + " by Y " + autoDuplicateStageYOffset(duplicateOrdinal)
                 + " to avoid stage overlap. Configure explicit origin-offsets to override this.");
         }
 
-        if (!pasteSchematic(run.instanceWorld, schematic, origin, stagePasteIgnoreAir)) {
-            if (!stagePasteIgnoreAir && pasteSchematic(run.instanceWorld, schematic, origin, true)) {
+        if (!pasteSchematic(stageWorld, schematic, origin, stagePasteIgnoreAir)) {
+            if (!stagePasteIgnoreAir && pasteSchematic(stageWorld, schematic, origin, true)) {
                 plugin.getLogger().warning("[WalhallaDungeons] Type3 stage pasted with ignoreAir fallback for " + run.tower.id + ": " + schematic.getName());
             } else {
                 plugin.getLogger().warning("[WalhallaDungeons] Type3 stage paste failed for " + run.tower.id + ": " + schematic.getName());
@@ -669,15 +683,55 @@ public final class Type3TowerManager {
         }
 
         run.preparedStageOrigins.put(normalizedStage, origin.clone());
+        run.preparedStageWorldNames.put(normalizedStage, stageWorld.getName());
         return true;
     }
 
-    private Location resolveStageOrigin(TowerRun run, StageConfig stage, int duplicateOrdinal) {
-        Location origin = run.slotOrigin.clone().add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
+    private Location resolveStageOrigin(TowerRun run, StageConfig stage, int duplicateOrdinal, World stageWorld) {
+        Location origin = run.slotOrigin.clone();
+        origin.setWorld(stageWorld);
+        origin.add(stage.originOffsetX, stage.originOffsetY, stage.originOffsetZ);
         if (run.slot >= 0 && duplicateOrdinal > 0) {
             origin.add(0.0, autoDuplicateStageYOffset(duplicateOrdinal), 0.0);
         }
         return origin;
+    }
+
+    private World ensureRunStageWorld(TowerRun run, int normalizedStage) {
+        if (run == null) {
+            return null;
+        }
+        if (run.slot < 0) {
+            return run.instanceWorld;
+        }
+
+        String worldName = run.preparedStageWorldNames.get(normalizedStage);
+        if (worldName == null || worldName.isBlank()) {
+            worldName = buildRunStageWorldName(run, normalizedStage);
+            run.preparedStageWorldNames.put(normalizedStage, worldName);
+            run.ownedStageWorldNames.add(worldName);
+        }
+
+        World loaded = Bukkit.getWorld(worldName);
+        if (loaded != null) {
+            configureInstanceWorld(loaded);
+            return loaded;
+        }
+
+        World created = tryCreateInstanceWorld(worldName);
+        if (created != null) {
+            configureInstanceWorld(created);
+            return created;
+        }
+        return null;
+    }
+
+    private String buildRunStageWorldName(TowerRun run, int normalizedStage) {
+        String runToken = run.runId.toString().replace("-", "");
+        if (runToken.length() > 10) {
+            runToken = runToken.substring(0, 10);
+        }
+        return activeInstanceWorldName + "_run_" + runToken + "_s" + (normalizedStage + 1);
     }
 
     private int duplicateOriginOrdinal(List<StageConfig> stages, int stageIndex) {
@@ -763,6 +817,52 @@ public final class Type3TowerManager {
         world.setStorm(false);
         world.setThundering(false);
         world.setTime(6000L);
+    }
+
+    private void cleanupRunStageWorlds(TowerRun run) {
+        if (run == null || run.slot < 0 || run.ownedStageWorldNames.isEmpty()) {
+            return;
+        }
+        File worldContainer = Bukkit.getWorldContainer();
+        for (String worldName : new HashSet<>(run.ownedStageWorldNames)) {
+            if (worldName == null || worldName.isBlank()) {
+                continue;
+            }
+            World world = Bukkit.getWorld(worldName);
+            if (world != null && !Bukkit.unloadWorld(world, false)) {
+                plugin.getLogger().warning("[WalhallaDungeons] Could not unload stage world: " + worldName);
+                continue;
+            }
+            File worldFolder = new File(worldContainer, worldName);
+            deleteWorldFolderSafely(worldContainer, worldFolder);
+        }
+        run.ownedStageWorldNames.clear();
+        run.preparedStageWorldNames.clear();
+    }
+
+    private void deleteWorldFolderSafely(File worldContainer, File worldFolder) {
+        if (worldContainer == null || worldFolder == null || !worldFolder.exists()) {
+            return;
+        }
+        try {
+            Path containerPath = worldContainer.getCanonicalFile().toPath().normalize();
+            Path worldPath = worldFolder.getCanonicalFile().toPath().normalize();
+            if (!worldPath.startsWith(containerPath) || worldPath.equals(containerPath)) {
+                plugin.getLogger().warning("[WalhallaDungeons] Refused to delete suspicious stage world path: " + worldPath);
+                return;
+            }
+            try (Stream<Path> walk = Files.walk(worldPath)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ex) {
+                        plugin.getLogger().warning("[WalhallaDungeons] Could not delete stage world path: " + path + " (" + ex.getMessage() + ")");
+                    }
+                });
+            }
+        } catch (IOException ex) {
+            plugin.getLogger().warning("[WalhallaDungeons] Could not cleanup stage world folder " + worldFolder.getName() + ": " + ex.getMessage());
+        }
     }
 
     private int allocateFreeSlot() {
@@ -981,9 +1081,13 @@ public final class Type3TowerManager {
         run.bossEntityId = null;
         run.votedExit.clear();
         int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
-        if (!loadStage(run, nextStage, false)) {
-            closeRun(run, true, "\u00A7cCould not load next stage.");
-        }
+        loadStageAsync(
+            run,
+            nextStage,
+            false,
+            "\u00A77Preparing next room (admin)...",
+            "\u00A7cCould not load next stage."
+        );
         return true;
     }
 
@@ -1324,6 +1428,7 @@ public final class Type3TowerManager {
         despawnTracked(run.waveMobs);
         despawnEntity(run.bossEntityId);
         unregisterRunExitPortal(run.runId);
+        cleanupRunStageWorlds(run);
         runs.remove(run.runId);
         if (run.slot >= 0) {
             slotRun.remove(run.slot, run.runId);
@@ -1369,7 +1474,7 @@ public final class Type3TowerManager {
     }
 
     private LivingEntity spawnMob(TowerRun run, EntityType type, boolean boss) {
-        World world = run.instanceWorld;
+        World world = run.currentStageWorld != null ? run.currentStageWorld : run.instanceWorld;
         if (world == null) {
             return null;
         }
@@ -2308,7 +2413,10 @@ public final class Type3TowerManager {
         private final int slot;
         private final Location slotOrigin;
         private final Map<Integer, Location> preparedStageOrigins = new HashMap<>();
+        private final Map<Integer, String> preparedStageWorldNames = new HashMap<>();
+        private final Set<String> ownedStageWorldNames = new HashSet<>();
         private int currentStageIndex = 0;
+        private World currentStageWorld;
         private Location currentStageOrigin;
         private Location currentStageSpawn;
         private Location currentBossSpawn;
@@ -2329,6 +2437,7 @@ public final class Type3TowerManager {
             this.instanceWorld = instanceWorld;
             this.slot = slot;
             this.slotOrigin = slotOrigin == null ? tower.entry.clone() : slotOrigin.clone();
+            this.currentStageWorld = instanceWorld;
             this.currentStageSpawn = tower.arenaSpawn.clone();
             this.currentBossSpawn = tower.arenaSpawn.clone().add(8.0, 0.0, 0.0);
             this.currentDoorAnchor = tower.arenaSpawn.clone().add(-4.0, -1.0, 0.0);
