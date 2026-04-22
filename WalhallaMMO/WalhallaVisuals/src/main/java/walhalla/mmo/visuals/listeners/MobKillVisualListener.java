@@ -30,6 +30,17 @@ public class MobKillVisualListener implements Listener {
         this.pulseService = pulseService;
     }
 
+    /** Free per-player streak state when they disconnect so the map does not leak. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        streaks.remove(event.getPlayer().getUniqueId());
+    }
+
+    /** Clear all streak state — call from plugin onDisable/reload. */
+    public void clear() {
+        streaks.clear();
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMobKill(WalhallaMobKillEvent event) {
         Player killer = event.getKiller();
@@ -50,9 +61,12 @@ public class MobKillVisualListener implements Listener {
 
         if ("BLACK".equalsIgnoreCase(event.getZoneType())
                 && plugin.getConfig().getBoolean("mob-kill.black-zone-pulse", true)) {
-            var loc = event.getDeathLocation().add(0, 1.1, 0);
-            loc.getWorld().spawnParticle(Particle.SOUL, loc, 8, 0.35, 0.4, 0.35, 0.03);
-            loc.getWorld().spawnParticle(Particle.LARGE_SMOKE, loc, 6, 0.25, 0.35, 0.25, 0.01);
+            org.bukkit.Location dLoc = event.getDeathLocation();
+            if (dLoc != null && dLoc.getWorld() != null) {
+                org.bukkit.Location loc = dLoc.clone().add(0, 1.1, 0);
+                loc.getWorld().spawnParticle(Particle.SOUL, loc, 8, 0.35, 0.4, 0.35, 0.03);
+                loc.getWorld().spawnParticle(Particle.LARGE_SMOKE, loc, 6, 0.25, 0.35, 0.25, 0.01);
+            }
         }
 
         if (isStreakMilestone(streak)) {
@@ -112,13 +126,15 @@ public class MobKillVisualListener implements Listener {
         long windowMs = Math.max(1000L, plugin.getConfig().getLong("mob-kill.streak.window-ms", 7000L));
 
         KillStreak state = streaks.computeIfAbsent(uuid, _k -> new KillStreak());
-        if ((now - state.lastKillAt) <= windowMs) {
-            state.count++;
-        } else {
-            state.count = 1;
+        synchronized (state) {
+            if ((now - state.lastKillAt) <= windowMs) {
+                state.count++;
+            } else {
+                state.count = 1;
+            }
+            state.lastKillAt = now;
+            return state.count;
         }
-        state.lastKillAt = now;
-        return state.count;
     }
 
     private boolean isStreakMilestone(int streak) {
@@ -140,7 +156,7 @@ public class MobKillVisualListener implements Listener {
     }
 
     private static final class KillStreak {
-        int count = 0;
-        long lastKillAt = 0L;
+        volatile int count = 0;
+        volatile long lastKillAt = 0L;
     }
 }

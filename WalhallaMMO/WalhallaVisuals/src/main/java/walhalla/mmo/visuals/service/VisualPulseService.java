@@ -19,16 +19,22 @@ public class VisualPulseService {
 
     private final JavaPlugin plugin;
     private final Map<UUID, ArrayDeque<String>> actionbarQueues = new ConcurrentHashMap<>();
-    private BukkitTask pumpTask;
+    private volatile BukkitTask pumpTask;
+    private volatile boolean enabled;
+    private volatile int intervalTicksCached = 8;
+    private volatile int maxPerPlayerCached = 6;
 
     public VisualPulseService(JavaPlugin plugin) {
         this.plugin = plugin;
     }
 
     public void start() {
-        if (!plugin.getConfig().getBoolean("pulse-queue.enabled", true)) return;
-        int intervalTicks = Math.max(2, plugin.getConfig().getInt("pulse-queue.interval-ticks", 8));
-        pumpTask = plugin.getServer().getScheduler().runTaskTimer(plugin, this::flushOnePulsePerPlayer, intervalTicks, intervalTicks);
+        this.enabled = plugin.getConfig().getBoolean("pulse-queue.enabled", true);
+        this.intervalTicksCached = Math.max(2, plugin.getConfig().getInt("pulse-queue.interval-ticks", 8));
+        this.maxPerPlayerCached  = Math.max(1, plugin.getConfig().getInt("pulse-queue.max-per-player", 6));
+        if (!enabled) return;
+        pumpTask = plugin.getServer().getScheduler().runTaskTimer(
+            plugin, this::flushOnePulsePerPlayer, intervalTicksCached, intervalTicksCached);
     }
 
     public void stop() {
@@ -37,13 +43,21 @@ public class VisualPulseService {
             pumpTask = null;
         }
         actionbarQueues.clear();
+        enabled = false;
     }
 
     public void enqueueActionBar(Player player, String message) {
         if (player == null || !player.isOnline()) return;
         if (message == null || message.isBlank()) return;
 
-        int maxQueue = Math.max(1, plugin.getConfig().getInt("pulse-queue.max-per-player", 6));
+        // Pump disabled → bypass the queue entirely (otherwise we'd leak queues that
+        // are never drained). Send directly so listeners still produce feedback.
+        if (!enabled) {
+            player.sendActionBar(net.kyori.adventure.text.Component.text(message));
+            return;
+        }
+
+        int maxQueue = maxPerPlayerCached;
         ArrayDeque<String> queue = actionbarQueues.computeIfAbsent(player.getUniqueId(), _k -> new ArrayDeque<>());
         synchronized (queue) {
             String tail = queue.peekLast();
@@ -54,28 +68,38 @@ public class VisualPulseService {
     }
 
     private void flushOnePulsePerPlayer() {
-        int intervalTicks = Math.max(2, plugin.getConfig().getInt("pulse-queue.interval-ticks", 8));
+        final int intervalTicks = intervalTicksCached;
 
-        actionbarQueues.keySet().removeIf(uuid -> {
-            Player p = plugin.getServer().getPlayer(uuid);
-            return p == null || !p.isOnline();
-        });
+        ActionBarCoordinator ab;
+        try {
+            ab = WalhallaAPI.get().getActionBar();
+        } catch (Throwable t) {
+            ab = null;
+        }
 
-        ActionBarCoordinator ab = WalhallaAPI.get().getActionBar();
+        // Iterate only players that have queues — O(queued) instead of O(online).
+        for (UUID uuid : actionbarQueues.keySet()) {
+            Player player = plugin.getServer().getPlayer(uuid);
+            if (player == null || !player.isOnline()) {
+                actionbarQueues.remove(uuid);
+                continue;
+            }
 
-        for (Player player : plugin.getServer().getOnlinePlayers()) {
-            ArrayDeque<String> queue = actionbarQueues.get(player.getUniqueId());
+            ArrayDeque<String> queue = actionbarQueues.get(uuid);
             if (queue == null) continue;
 
             String next;
+            boolean emptied;
             synchronized (queue) {
                 next = queue.pollFirst();
+                emptied = queue.isEmpty();
             }
+            if (emptied) actionbarQueues.remove(uuid, queue);
+
             if (next == null || next.isBlank()) continue;
 
             if (ab != null) {
-                // Route through coordinator so combat/spell messages can preempt this
-                ab.post(player.getUniqueId(), ActionBarCoordinator.Priority.PROGRESS, next, intervalTicks + 4);
+                ab.post(uuid, ActionBarCoordinator.Priority.PROGRESS, next, intervalTicks + 4);
             } else {
                 player.sendActionBar(net.kyori.adventure.text.Component.text(next));
             }
