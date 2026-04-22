@@ -12,6 +12,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.dungeons.merchant.TokenMerchantGui;
 import walhalla.mmo.dungeons.model.DungeonDefinition;
 import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.dungeons.model.DungeonSession;
@@ -42,6 +43,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private final Type2StaticDungeonManager staticDungeonManager;
     private final Type3TowerManager towerManager;
     private final JavaPlugin plugin;
+    private final TokenMerchantGui merchantGui;
     private final Map<UUID, PendingPartyStart> pendingPartyStartsByLeader = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> pendingPartyStartInviteToLeader = new ConcurrentHashMap<>();
 
@@ -74,7 +76,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         TokenManager tokenManager,
         DungeonPortalManager portalManager,
         Type2StaticDungeonManager staticDungeonManager,
-        Type3TowerManager towerManager
+        Type3TowerManager towerManager,
+        TokenMerchantGui merchantGui
     ) {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
@@ -82,6 +85,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         this.portalManager = portalManager;
         this.staticDungeonManager = staticDungeonManager;
         this.towerManager = towerManager;
+        this.merchantGui = merchantGui;
     }
 
     @Override
@@ -121,6 +125,9 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             case "portal" -> cmdPortal(player, args);
             case "static" -> cmdStatic(player, args);
             case "tower" -> cmdTower(player, args);
+            case "merchant" -> {
+                merchantGui.open(player);
+            }
             default -> sendHelp(player);
         }
         return true;
@@ -2273,7 +2280,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
         if (args.length == 1) {
-            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal", "static", "tower");
+            return List.of("list", "info", "start", "accept", "deny", "status", "instancestatus", "exit", "worldcheck", "tokens", "complete", "key", "portal", "static", "tower", "merchant");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return new ArrayList<>(dungeonManager.getAllDefinitions().stream().map(DungeonDefinition::getId).toList());

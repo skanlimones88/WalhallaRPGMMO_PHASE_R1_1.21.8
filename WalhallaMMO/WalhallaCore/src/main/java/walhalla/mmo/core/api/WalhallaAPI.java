@@ -31,6 +31,8 @@ public final class WalhallaAPI {
     private ActionBarCoordinator actionBarCoordinator;
     /** Registered by WalhallaSkills on enable. Null if Skills not loaded. */
     private SkillRegistrationApi skillRegistrationApi;
+    /** Registered by WalhallaProfessions on enable. Null if Professions not loaded. */
+    private ProfessionsAPI professionsAPI;
 
     private final CombatStatsProvider combatStatsProvider = new CombatStatsProvider();
 
@@ -87,4 +89,8 @@ public final class WalhallaAPI {
     public void registerSkillApi(SkillRegistrationApi api) { this.skillRegistrationApi = api; }
     /** May be null if WalhallaSkills is not loaded — always null-check. */
     public SkillRegistrationApi getSkillApi() { return skillRegistrationApi; }
+
+    public void registerProfessions(ProfessionsAPI api) { this.professionsAPI = api; }
+    /** May be null if WalhallaProfessions is not loaded — always null-check. */
+    public ProfessionsAPI getProfessions() { return professionsAPI; }
 }

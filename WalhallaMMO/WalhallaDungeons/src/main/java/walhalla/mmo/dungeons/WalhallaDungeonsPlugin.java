@@ -2,6 +2,8 @@ package walhalla.mmo.dungeons;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.dungeons.db.DungeonDatabase;
+import walhalla.mmo.dungeons.merchant.TokenMerchantGui;
+import walhalla.mmo.dungeons.merchant.TokenMerchantListener;
 import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.party.PartyManager;
 import walhalla.mmo.party.WalhallaPartyPlugin;
@@ -56,13 +58,19 @@ public class WalhallaDungeonsPlugin extends JavaPlugin {
         portalManager = new DungeonPortalManager(this, dungeonManager, staticDungeonManager, towerManager);
         dungeonManager.setPortalManager(portalManager);
 
+        // Token merchant wiring
+        TokenMerchantGui merchantGui = new TokenMerchantGui(this, tokenManager);
+        getServer().getPluginManager().registerEvents(
+            new TokenMerchantListener(this, tokenManager, merchantGui), this);
+
         DungeonCommand dungeonCmd = new DungeonCommand(
             this,
             dungeonManager,
             tokenManager,
             portalManager,
             staticDungeonManager,
-            towerManager
+            towerManager,
+            merchantGui
         );
         getCommand("dungeon").setExecutor(dungeonCmd);
         getCommand("dungeon").setTabCompleter(dungeonCmd);

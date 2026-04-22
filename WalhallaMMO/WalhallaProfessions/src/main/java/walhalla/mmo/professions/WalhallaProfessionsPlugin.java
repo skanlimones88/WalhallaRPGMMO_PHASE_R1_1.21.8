@@ -8,16 +8,19 @@ import walhalla.mmo.professions.commands.RepairCommand;
 import walhalla.mmo.professions.crafting.CraftingConfig;
 import walhalla.mmo.professions.crafting.CraftingService;
 import walhalla.mmo.professions.gui.CraftingGui;
+import walhalla.mmo.professions.api.ProfessionsAPIImpl;
 import walhalla.mmo.professions.listeners.CraftingStationListener;
 import walhalla.mmo.professions.listeners.GatheringListener;
 import walhalla.mmo.professions.managers.ProfessionXPManager;
 import walhalla.mmo.professions.managers.RecipeMasteryManager;
+import walhalla.mmo.professions.managers.RecipeUnlockManager;
 import walhalla.mmo.professions.managers.RepairManager;
 import walhalla.mmo.professions.managers.ProfessionResourceDropManager;
 
 public class WalhallaProfessionsPlugin extends JavaPlugin {
 
     private CraftingService craftingService;
+    private RecipeUnlockManager unlockManager;
 
     @Override
     public void onEnable() {
@@ -39,6 +42,18 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
         } catch (java.sql.SQLException e) {
             getLogger().warning("RecipeMasteryManager failed to init, mastery disabled: " + e.getMessage());
         }
+        try {
+            unlockManager = new RecipeUnlockManager(getDataFolder(), this);
+        } catch (java.sql.SQLException e) {
+            getLogger().severe("RecipeUnlockManager failed to init: " + e.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        // Register Professions API
+        ProfessionsAPIImpl professionsAPI = new ProfessionsAPIImpl(craftingService, unlockManager);
+        WalhallaAPI.get().registerProfessions(professionsAPI);
+
         CraftingGui craftingGui = new CraftingGui(this, craftingService);
         CraftCommand craftCommand = new CraftCommand(craftingService);
 
@@ -59,6 +74,9 @@ public class WalhallaProfessionsPlugin extends JavaPlugin {
     public void onDisable() {
         if (craftingService != null && craftingService.getMasteryManager() != null) {
             craftingService.getMasteryManager().close();
+        }
+        if (unlockManager != null) {
+            unlockManager.close();
         }
         getLogger().info("WalhallaProfessions disabled.");
     }
