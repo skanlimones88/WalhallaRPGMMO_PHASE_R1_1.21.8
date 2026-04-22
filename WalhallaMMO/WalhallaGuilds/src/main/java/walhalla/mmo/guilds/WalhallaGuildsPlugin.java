@@ -1,6 +1,8 @@
 package walhalla.mmo.guilds;
 
 import walhalla.mmo.guilds.db.GuildDatabase;
+import walhalla.mmo.guilds.listeners.GuildXPListener;
+import walhalla.mmo.guilds.managers.GuildXPManager;
 
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -12,6 +14,7 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
     private GuildDatabase db;
     private GuildManager guildManager;
     private TerritoryManager territoryManager;
+    private GuildXPManager xpManager;
 
     @Override
     public void onEnable() {
@@ -29,7 +32,11 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
         }
 
         guildManager = new GuildManager(db);
+        guildManager.setPlugin(this);
         territoryManager = new TerritoryManager(db, guildManager, this, getConfig());
+
+        xpManager = new GuildXPManager(this, guildManager);
+        getServer().getPluginManager().registerEvents(new GuildXPListener(xpManager), this);
 
         GuildCommand guildCommand = new GuildCommand(guildManager, territoryManager, this);
         getCommand("guild").setExecutor(guildCommand);
@@ -42,6 +49,7 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
 
     public GuildManager getGuildManager()         { return guildManager; }
     public TerritoryManager getTerritoryManager() { return territoryManager; }
+    public GuildXPManager getXpManager()          { return xpManager; }
 
     @Override
     public void onDisable() {

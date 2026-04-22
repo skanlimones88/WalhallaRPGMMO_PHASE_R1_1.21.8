@@ -4,6 +4,8 @@ import walhalla.mmo.guilds.db.GuildDatabase;
 import walhalla.mmo.guilds.model.Guild;
 import walhalla.mmo.guilds.model.GuildRole;
 
+import org.bukkit.plugin.Plugin;
+
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -16,6 +18,7 @@ public class GuildManager {
     private static final int MIN_GUILD_NAME_LENGTH = 3;
 
     private final GuildDatabase db;
+    private Plugin plugin;
     /** guildId → Guild */
     private final Map<Integer, Guild> guilds = new ConcurrentHashMap<>();
     /** playerUUID → guildId (fast reverse lookup) */
@@ -27,6 +30,15 @@ public class GuildManager {
             guilds.put(g.getId(), g);
             g.getMembers().keySet().forEach(uuid -> playerGuildIndex.put(uuid, g.getId()));
         }
+    }
+
+    /** Called by WalhallaGuildsPlugin after construction to enable async persistence. */
+    public void setPlugin(Plugin plugin) { this.plugin = plugin; }
+
+    /** Schedules an async save of this guild. No-op if plugin reference is not set. */
+    public void persistAsync(Guild guild) {
+        if (plugin == null) { db.saveGuild(guild); return; }
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> db.saveGuild(guild));
     }
 
     // ── Queries ───────────────────────────────────────────────────────────────
