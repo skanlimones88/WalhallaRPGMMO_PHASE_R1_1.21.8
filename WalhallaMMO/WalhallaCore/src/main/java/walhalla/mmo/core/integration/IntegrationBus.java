@@ -5,6 +5,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import walhalla.mmo.core.api.events.DailyObjectiveIncrementEvent;
 import walhalla.mmo.core.api.events.GloriaAwardEvent;
+import walhalla.mmo.core.api.events.GuildContributionEvent;
 import walhalla.mmo.core.api.events.QuestProgressEvent;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
 import walhalla.mmo.core.api.player.Branch;
@@ -70,6 +71,16 @@ public final class IntegrationBus {
      */
     public static GloriaAwardEvent fireGloriaAward(UUID playerUuid, long amount, String reason) {
         GloriaAwardEvent event = new GloriaAwardEvent(playerUuid, amount, reason);
+        Bukkit.getPluginManager().callEvent(event);
+        return event;
+    }
+
+    /**
+     * Publish a guild-contribution signal so WalhallaGuilds can award GEXP to the member's guild.
+     * Must be called from the main thread.
+     */
+    public static GuildContributionEvent fireGuildContribution(UUID contributorUuid, String kind) {
+        GuildContributionEvent event = new GuildContributionEvent(contributorUuid, kind);
         Bukkit.getPluginManager().callEvent(event);
         return event;
     }
