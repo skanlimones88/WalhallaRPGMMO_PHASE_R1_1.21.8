@@ -57,10 +57,11 @@ public class ModApplicationListener implements Listener {
             p.sendMessage("§cSostén un arma Walhalla en la mano principal.");
             return;
         }
-        // Also require a custom instance ID — items with only weapon_key but no instance
-        // (e.g. vanilla items accidentally matching) cannot receive mods.
-        if (!modManager.getInstanceId(mainHand).isPresent()) {
-            p.sendMessage("§cEsta arma no puede ser modificada.");
+        // Require a Walhalla-forged weapon (has weapon_id PDC stamped by WalhallaWeapons).
+        // Vanilla items can match weaponKey via material fallback, so we need this stricter gate.
+        // The instance_id is created on the FIRST successful apply() — do NOT require it here.
+        if (!isWalhallaForged(mainHand)) {
+            p.sendMessage("§cEsta arma no puede ser modificada (no forjada por Walhalla).");
             return;
         }
 
@@ -83,5 +84,20 @@ public class ModApplicationListener implements Listener {
             case MOD_INCOMPATIBLE -> p.sendMessage("§cEste mod no es compatible con §e" + weaponKey + "§c.");
             case WEAPON_NOT_CUSTOM -> p.sendMessage("§cSolo armas Walhalla pueden ser modificadas.");
         }
+    }
+
+    /** True if the item has a Walhalla-stamped weapon id in its PDC (set by WalhallaWeapons on creation). */
+    private boolean isWalhallaForged(ItemStack item) {
+        if (item == null) return false;
+        var meta = item.getItemMeta();
+        if (meta == null) return false;
+        var pdc  = meta.getPersistentDataContainer();
+        // Check both known marker keys; either one proves custom-forged origin.
+        org.bukkit.NamespacedKey keyId   = org.bukkit.NamespacedKey.fromString("walhalla_weapons:weapon_id");
+        org.bukkit.NamespacedKey keyKey  = org.bukkit.NamespacedKey.fromString("walhalla_weapons:weapon_key");
+        if (keyId  != null && pdc.has(keyId,  org.bukkit.persistence.PersistentDataType.STRING)) return true;
+        if (keyKey != null && pdc.has(keyKey, org.bukkit.persistence.PersistentDataType.STRING)) return true;
+        // Fallback: if an instance_id is already stamped from a prior mod, accept it.
+        return modManager.getInstanceId(item).isPresent();
     }
 }

@@ -29,6 +29,10 @@ public class ModManager {
     private final ModRegistry   registry;
     private final Plugin        plugin;
 
+    /** In-memory cache: instance_id -> resolved mod list. Avoids SQLite hit on every attack event. */
+    private final java.util.concurrent.ConcurrentMap<String, List<WeaponMod>> modCache =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
     public ModManager(ModDatabase db, ModRegistry registry, Plugin plugin) {
         this.db            = db;
         this.registry      = registry;
@@ -85,6 +89,9 @@ public class ModManager {
         boolean stored = db.addMod(instanceId, mod.id);
         if (!stored) return ApplyResult.SLOTS_FULL;
 
+        // Invalidate cache for this instance — next read will refresh from DB.
+        modCache.remove(instanceId);
+
         // Update item lore
         appendModLore(weapon, mod, count);
         // Apply attribute modifier for speed mods
@@ -94,13 +101,13 @@ public class ModManager {
         return ApplyResult.SUCCESS;
     }
 
-    /** Returns resolved mods for a weapon instance. */
+    /** Returns resolved mods for a weapon instance. Reads from cache; DB touched only on miss. */
     public List<WeaponMod> getAppliedMods(ItemStack weapon) {
         return getInstanceId(weapon)
-            .map(id -> db.getAppliedMods(id).stream()
+            .map(id -> modCache.computeIfAbsent(id, key -> db.getAppliedMods(key).stream()
                 .map(modId -> registry.get(modId).orElse(null))
                 .filter(java.util.Objects::nonNull)
-                .collect(Collectors.toList()))
+                .collect(Collectors.toUnmodifiableList())))
             .orElseGet(List::of);
     }
 
