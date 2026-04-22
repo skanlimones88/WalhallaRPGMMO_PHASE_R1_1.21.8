@@ -237,6 +237,7 @@ public class DatabaseManager {
         PlayerProfile profile = new PlayerProfile(uuid, name);
 
         runInTransaction(connection -> {
+            boolean firstJoinCandidate;
             try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
@@ -247,10 +248,32 @@ public class DatabaseManager {
                         profile.loadManaSnapshot(rs.getInt("current_mana"), rs.getLong("mana_updated_at"));
                         profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
                         profile.setPrestigeLevel(rs.getInt("prestige_level"));
+                        firstJoinCandidate = false;
                     } else {
-                        insertPlayer(connection, uuid, name, FIRST_JOIN_BONUS_WCOIN);
-                        profile.setWcoin(FIRST_JOIN_BONUS_WCOIN);
-                        profile.setFirstJoin(true);
+                        firstJoinCandidate = true;
+                    }
+                }
+            }
+
+            if (firstJoinCandidate) {
+                boolean actuallyInserted = insertPlayer(connection, uuid, name, FIRST_JOIN_BONUS_WCOIN);
+                if (actuallyInserted) {
+                    profile.setWcoin(FIRST_JOIN_BONUS_WCOIN);
+                    profile.setFirstJoin(true);
+                } else {
+                    // Row pre-existed (race with another source). Re-read to get canonical values.
+                    try (PreparedStatement ps = connection.prepareStatement(
+                        "SELECT wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level FROM players WHERE uuid = ?")) {
+                        ps.setString(1, uuid.toString());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                profile.setWcoin(rs.getLong("wcoin"));
+                                profile.setWcraft(rs.getLong("wcraft"));
+                                profile.loadManaSnapshot(rs.getInt("current_mana"), rs.getLong("mana_updated_at"));
+                                profile.setOnboardingComplete(rs.getInt("onboarding_complete") == 1);
+                                profile.setPrestigeLevel(rs.getInt("prestige_level"));
+                            }
+                        }
                     }
                 }
             }
@@ -301,19 +324,29 @@ public class DatabaseManager {
         return profile;
     }
 
-    private void insertPlayer(Connection connection, UUID uuid, String name, long initialWcoin) throws SQLException {
+    /**
+     * Inserts the player row and first-join ledger entry only if the row was actually
+     * created. Returns true when a new row was inserted (i.e. genuine first join).
+     */
+    private boolean insertPlayer(Connection connection, UUID uuid, String name, long initialWcoin) throws SQLException {
         String sql = (dialect == DbDialect.MYSQL)
             ? "INSERT IGNORE INTO players (uuid, name, wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level) VALUES (?, ?, ?, 0, -1, 0, 0, 0)"
             : "INSERT OR IGNORE INTO players (uuid, name, wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level) VALUES (?, ?, ?, 0, -1, 0, 0, 0)";
+        int rows;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, uuid.toString());
             ps.setString(2, name);
             ps.setLong(3, Math.max(0L, initialWcoin));
-            ps.executeUpdate();
+            rows = ps.executeUpdate();
+        }
+        if (rows <= 0) {
+            // Row pre-existed — do NOT credit welcome bonus again.
+            return false;
         }
         if (initialWcoin > 0L) {
             insertWcoinLedger(connection, uuid, name, initialWcoin, "first_join_bonus", System.currentTimeMillis());
         }
+        return true;
     }
 
     private void insertWcoinLedger(Connection connection, UUID uuid, String name, long amount, String reason, long timestamp)
@@ -337,6 +370,9 @@ public class DatabaseManager {
     public void saveProfile(PlayerProfile profile) throws SQLException {
         String uuid = profile.getUuid().toString();
 
+        // Consistent snapshot of branch XP — avoids CME / torn reads during async save.
+        Map<Branch, Long> branchXpSnapshot = profile.snapshotBranchXP();
+
         runInTransaction(connection -> {
             String playersSql = upsertSql(
                 "INSERT INTO players (uuid, name, wcoin, wcraft, current_mana, mana_updated_at, onboarding_complete, prestige_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ",
@@ -358,11 +394,11 @@ public class DatabaseManager {
                 "INSERT INTO player_branches (uuid, branch, xp) VALUES (?, ?, ?) ",
                 "ON CONFLICT(uuid, branch) DO UPDATE SET xp=excluded.xp",
                 "ON DUPLICATE KEY UPDATE xp=VALUES(xp)");
-            for (Branch branch : profile.getBranches()) {
+            for (Map.Entry<Branch, Long> entry : branchXpSnapshot.entrySet()) {
                 try (PreparedStatement ps = connection.prepareStatement(branchesSql)) {
                     ps.setString(1, uuid);
-                    ps.setString(2, branch.name());
-                    ps.setLong(3, profile.getBranchXP(branch));
+                    ps.setString(2, entry.getKey().name());
+                    ps.setLong(3, entry.getValue() == null ? 0L : entry.getValue());
                     ps.executeUpdate();
                 }
             }

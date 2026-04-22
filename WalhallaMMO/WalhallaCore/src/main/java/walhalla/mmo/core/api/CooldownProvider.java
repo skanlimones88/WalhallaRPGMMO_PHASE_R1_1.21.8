@@ -16,4 +16,3 @@ public interface CooldownProvider {
     /** Sets cooldown duration in milliseconds for the given skill. */
     void setCooldown(UUID playerUuid, String skillId, long durationMs);
 }
-

@@ -13,16 +13,21 @@ public class PlayerProfile {
     private final UUID uuid;
     private final String playerName;
 
-    // Branch system — chosen once, irreversible
+    // Branch system — chosen once, irreversible.
+    // Guarded by `branchLock` — mutations and iterations both need the lock.
+    private final Object branchLock = new Object();
     private final Set<Branch> branches = EnumSet.noneOf(Branch.class);
     private final Map<Branch, Long> branchXP = new EnumMap<>(Branch.class);
 
-    // Economy
-    private long wcoin;
-    private long wcraft;
+    // Economy — primitives are volatile so other threads see latest value;
+    // atomic withdrawals are guarded by `economyLock`.
+    private final Object economyLock = new Object();
+    private volatile long wcoin;
+    private volatile long wcraft;
+
     // Mana snapshot persisted across sessions (-1 means uninitialized/non-mage yet).
-    private int currentMana = -1;
-    private long manaUpdatedAt = 0L;
+    private volatile int currentMana = -1;
+    private volatile long manaUpdatedAt = 0L;
 
     // Weapon affinity: material name → affinity points
     private final Map<String, Integer> weaponAffinity = new ConcurrentHashMap<>();
@@ -34,11 +39,11 @@ public class PlayerProfile {
     private volatile boolean dirty = false;
 
     // Set to true when profile was just created (first ever join)
-    private boolean firstJoin = false;
+    private volatile boolean firstJoin = false;
     // Set to true once onboarding flow has been completed.
-    private boolean onboardingComplete = false;
+    private volatile boolean onboardingComplete = false;
     // Endgame progression loop: prestige count (voluntary resets).
-    private int prestigeLevel = 0;
+    private volatile int prestigeLevel = 0;
 
     public PlayerProfile(UUID uuid, String playerName) {
         this.uuid = uuid;
@@ -50,41 +55,60 @@ public class PlayerProfile {
     // ── Branch ──────────────────────────────────────────────────────────────
 
     public boolean hasBranchesSelected() {
-        return !branches.isEmpty();
+        synchronized (branchLock) {
+            return !branches.isEmpty();
+        }
     }
 
     public boolean hasBranch(Branch branch) {
-        return branches.contains(branch);
+        synchronized (branchLock) {
+            return branches.contains(branch);
+        }
     }
 
+    /** Returns a defensive snapshot — safe for async iteration during save. */
     public Set<Branch> getBranches() {
-        return Collections.unmodifiableSet(branches);
+        synchronized (branchLock) {
+            if (branches.isEmpty()) return Collections.emptySet();
+            return Collections.unmodifiableSet(EnumSet.copyOf(branches));
+        }
     }
 
     /** Select initial branches. Can only be called when no branches are set. */
     public boolean selectBranches(Set<Branch> selected) {
-        if (!branches.isEmpty()) return false;
-        if (selected.size() != 4) return false;
-        branches.addAll(selected);
-        for (Branch b : selected) branchXP.put(b, 0L);
+        if (selected == null || selected.size() != 4) return false;
+        synchronized (branchLock) {
+            if (!branches.isEmpty()) return false;
+            branches.addAll(selected);
+            for (Branch b : selected) branchXP.put(b, 0L);
+        }
         dirty = true;
         return true;
     }
 
     /** Admin-only: force-add a single branch (e.g. unlock 5th branch). */
     public void addBranch(Branch branch) {
-        branches.add(branch);
-        branchXP.putIfAbsent(branch, 0L);
+        if (branch == null) return;
+        synchronized (branchLock) {
+            branches.add(branch);
+            branchXP.putIfAbsent(branch, 0L);
+        }
         dirty = true;
     }
 
     public long getBranchXP(Branch branch) {
-        return branchXP.getOrDefault(branch, 0L);
+        if (branch == null) return 0L;
+        synchronized (branchLock) {
+            return branchXP.getOrDefault(branch, 0L);
+        }
     }
 
     public void addBranchXP(Branch branch, long amount) {
-        if (!branches.contains(branch)) return;
-        branchXP.merge(branch, amount, Long::sum);
+        if (branch == null || amount == 0L) return;
+        synchronized (branchLock) {
+            if (!branches.contains(branch)) return;
+            branchXP.merge(branch, amount, Long::sum);
+        }
         dirty = true;
     }
 
@@ -93,8 +117,18 @@ public class PlayerProfile {
     public long getWcoin() { return wcoin; }
     public long getWcraft() { return wcraft; }
 
-    public void setWcoin(long amount) { wcoin = Math.max(0, amount); dirty = true; }
-    public void setWcraft(long amount) { wcraft = Math.max(0, amount); dirty = true; }
+    public void setWcoin(long amount) {
+        synchronized (economyLock) {
+            wcoin = Math.max(0, amount);
+        }
+        dirty = true;
+    }
+    public void setWcraft(long amount) {
+        synchronized (economyLock) {
+            wcraft = Math.max(0, amount);
+        }
+        dirty = true;
+    }
     public int getCurrentMana() { return currentMana; }
     public long getManaUpdatedAt() { return manaUpdatedAt; }
     public boolean hasStoredMana() { return currentMana >= 0; }
@@ -107,22 +141,42 @@ public class PlayerProfile {
         dirty = true;
     }
 
+    /** Atomic: either fully withdraws or fails. Safe under concurrent calls. */
     public boolean withdrawWcoin(long amount) {
-        if (wcoin < amount) return false;
-        wcoin -= amount;
+        if (amount <= 0) return amount == 0;
+        synchronized (economyLock) {
+            if (wcoin < amount) return false;
+            wcoin -= amount;
+        }
         dirty = true;
         return true;
     }
 
+    /** Atomic: either fully withdraws or fails. Safe under concurrent calls. */
     public boolean withdrawWcraft(long amount) {
-        if (wcraft < amount) return false;
-        wcraft -= amount;
+        if (amount <= 0) return amount == 0;
+        synchronized (economyLock) {
+            if (wcraft < amount) return false;
+            wcraft -= amount;
+        }
         dirty = true;
         return true;
     }
 
-    public void depositWcoin(long amount) { wcoin += Math.max(0, amount); dirty = true; }
-    public void depositWcraft(long amount) { wcraft += Math.max(0, amount); dirty = true; }
+    public void depositWcoin(long amount) {
+        if (amount <= 0) return;
+        synchronized (economyLock) {
+            wcoin += amount;
+        }
+        dirty = true;
+    }
+    public void depositWcraft(long amount) {
+        if (amount <= 0) return;
+        synchronized (economyLock) {
+            wcraft += amount;
+        }
+        dirty = true;
+    }
 
     // ── Weapon Affinity ──────────────────────────────────────────────────────
 
@@ -169,17 +223,24 @@ public class PlayerProfile {
 
     // Used when loading from DB
     public void loadBranch(Branch branch, long xp) {
-        branches.add(branch);
-        branchXP.put(branch, xp);
+        if (branch == null) return;
+        synchronized (branchLock) {
+            branches.add(branch);
+            branchXP.put(branch, xp);
+        }
     }
 
     public void setBranchXP(Branch branch, long xp) {
-        if (!branches.contains(branch)) return;
-        branchXP.put(branch, Math.max(0L, xp));
+        if (branch == null) return;
+        synchronized (branchLock) {
+            if (!branches.contains(branch)) return;
+            branchXP.put(branch, Math.max(0L, xp));
+        }
         dirty = true;
     }
 
     public void loadWeaponAffinity(String weaponKey, int points) {
+        if (weaponKey == null) return;
         weaponAffinity.put(weaponKey, points);
     }
 
@@ -191,6 +252,17 @@ public class PlayerProfile {
     public void resetAllWeaponAffinity() {
         weaponAffinity.clear();
         dirty = true;
+    }
+
+    /**
+     * Consistent snapshot of branch XP for persistence — returned map can be
+     * iterated safely on any thread.
+     */
+    public Map<Branch, Long> snapshotBranchXP() {
+        synchronized (branchLock) {
+            if (branchXP.isEmpty()) return Collections.emptyMap();
+            return Collections.unmodifiableMap(new EnumMap<>(branchXP));
+        }
     }
 
     // ── Skill XP ─────────────────────────────────────────────────────────────
