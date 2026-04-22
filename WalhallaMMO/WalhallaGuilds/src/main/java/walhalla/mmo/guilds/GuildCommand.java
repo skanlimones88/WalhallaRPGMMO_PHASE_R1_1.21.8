@@ -2,6 +2,7 @@ package walhalla.mmo.guilds;
 
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.guilds.model.Guild;
+import walhalla.mmo.guilds.model.GuildLevels;
 import walhalla.mmo.guilds.model.GuildRole;
 import walhalla.mmo.guilds.model.GuildTerritory;
 
@@ -203,6 +204,13 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         Guild g = guildManager.getGuildOf(p.getUniqueId());
         if (g == null) { p.sendMessage("§cYou are not in a guild."); return; }
 
+        if (!walhalla.mmo.guilds.model.GuildLevels.hasBankAccess(g.getLevel())) {
+            p.sendMessage("§cGuild bank unlocks at level 2."); return;
+        }
+        if (g.daysSinceJoin(p.getUniqueId()) < 7) {
+            p.sendMessage("§cYou must be in this guild for 7 days before accessing the bank."); return;
+        }
+
         long amount = parseLong(args[1]);
         if (amount <= 0) { p.sendMessage("§cInvalid amount."); return; }
 
@@ -227,6 +235,13 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         if (args.length < 2) { p.sendMessage("§eUsage: /guild withdraw <amount>"); return; }
         Guild g = requireGuildWithRole(p, GuildRole.CAPITAN);
         if (g == null) return;
+
+        if (!walhalla.mmo.guilds.model.GuildLevels.hasBankAccess(g.getLevel())) {
+            p.sendMessage("§cGuild bank unlocks at level 2."); return;
+        }
+        if (g.daysSinceJoin(p.getUniqueId()) < 7) {
+            p.sendMessage("§cYou must be in this guild for 7 days before accessing the bank."); return;
+        }
 
         long amount = parseLong(args[1]);
         if (amount <= 0) { p.sendMessage("§cInvalid amount."); return; }
@@ -361,6 +376,19 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
                 if (args.length < 3) { p.sendMessage("§eUsage: /guild territory conquer <id>"); return; }
                 Guild g = requireGuildWithRole(p, GuildRole.LIDER);
                 if (g == null) return;
+                // Level gate: first territory requires level 5, subsequent territories require level 8.
+                // NOTE: the current Guild model only tracks a single territoryId; second-territory
+                // support is gated here defensively but will need model changes to fully materialize.
+                boolean holdsTerritory = g.getTerritoryId() != null;
+                if (!holdsTerritory && !walhalla.mmo.guilds.model.GuildLevels.canConquerFirstTerritory(g.getLevel())) {
+                    p.sendMessage("§cYour guild must be level 5 to conquer a territory."); return;
+                }
+                if (holdsTerritory && !walhalla.mmo.guilds.model.GuildLevels.canConquerSecondTerritory(g.getLevel())) {
+                    p.sendMessage("§cYour guild must be level 8 to conquer a second territory."); return;
+                }
+                if (g.daysSinceJoin(p.getUniqueId()) < 3) {
+                    p.sendMessage("§cYou must be in this guild for 3 days before participating in territory wars."); return;
+                }
                 runAsync(() -> {
                     TerritoryManager.ConquestResult result = territoryManager.conquer(args[2], g.getId());
                     runSync(() -> {
