@@ -9,13 +9,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Tracks damage contribution per mob so assists can receive credit/rewards.
  */
 public class MobContributionTracker {
 
-    private final Map<UUID, ContributionState> states = new HashMap<>();
+    private final Map<UUID, ContributionState> states = new ConcurrentHashMap<>();
     private final long stateTtlMs;
 
     public MobContributionTracker(long stateTtlMs) {
@@ -28,9 +29,11 @@ public class MobContributionTracker {
 
         UUID mobId = victim.getUniqueId();
         ContributionState state = states.computeIfAbsent(mobId, _k -> new ContributionState());
-        state.lastUpdatedAt = System.currentTimeMillis();
-        state.totalDamage += damage;
-        state.byPlayer.merge(attacker.getUniqueId(), damage, Double::sum);
+        synchronized (state) {
+            state.lastUpdatedAt = System.currentTimeMillis();
+            state.totalDamage += damage;
+            state.byPlayer.merge(attacker.getUniqueId(), damage, Double::sum);
+        }
     }
 
     public List<Contribution> consumeAssists(LivingEntity victim,
@@ -40,30 +43,34 @@ public class MobContributionTracker {
                                              int maxRecipients) {
         if (victim == null) return List.of();
         ContributionState state = states.remove(victim.getUniqueId());
-        if (state == null || state.totalDamage <= 0.0) return List.of();
+        if (state == null) return List.of();
 
-        double requiredDamage = Math.max(0.0, minDamage);
-        double requiredShare = clamp(minShare, 0.0, 1.0);
-        int recipientsLimit = Math.max(1, maxRecipients);
+        synchronized (state) {
+            if (state.totalDamage <= 0.0) return List.of();
 
-        List<Contribution> out = new ArrayList<>();
-        for (Map.Entry<UUID, Double> entry : state.byPlayer.entrySet()) {
-            UUID playerUuid = entry.getKey();
-            if (killerUuid != null && killerUuid.equals(playerUuid)) continue;
+            double requiredDamage = Math.max(0.0, minDamage);
+            double requiredShare = clamp(minShare, 0.0, 1.0);
+            int recipientsLimit = Math.max(1, maxRecipients);
 
-            double damage = entry.getValue();
-            if (damage < requiredDamage) continue;
+            List<Contribution> out = new ArrayList<>();
+            for (Map.Entry<UUID, Double> entry : state.byPlayer.entrySet()) {
+                UUID playerUuid = entry.getKey();
+                if (killerUuid != null && killerUuid.equals(playerUuid)) continue;
 
-            double share = damage / state.totalDamage;
-            if (share < requiredShare) continue;
-            out.add(new Contribution(playerUuid, damage, share));
+                double damage = entry.getValue();
+                if (damage < requiredDamage) continue;
+
+                double share = damage / state.totalDamage;
+                if (share < requiredShare) continue;
+                out.add(new Contribution(playerUuid, damage, share));
+            }
+
+            out.sort(Comparator.comparingDouble(Contribution::damage).reversed());
+            if (out.size() > recipientsLimit) {
+                return List.copyOf(out.subList(0, recipientsLimit));
+            }
+            return List.copyOf(out);
         }
-
-        out.sort(Comparator.comparingDouble(Contribution::damage).reversed());
-        if (out.size() > recipientsLimit) {
-            return List.copyOf(out.subList(0, recipientsLimit));
-        }
-        return List.copyOf(out);
     }
 
     public void clear(LivingEntity victim) {

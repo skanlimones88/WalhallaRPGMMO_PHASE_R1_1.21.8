@@ -11,9 +11,13 @@ import walhalla.mmo.combat.api.StatusEffect;
 import walhalla.mmo.combat.service.CombatService;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -50,38 +54,52 @@ public class StatusEffectManager {
     // ── Apply ─────────────────────────────────────────────────────────────────
 
     public void apply(Entity target, StatusEffect effect, int stacks) {
+        if (target == null || effect == null) return;
         UUID id = target.getUniqueId();
-        Map<StatusEffect, ActiveEffect> effects = activeEffects.computeIfAbsent(id, k -> new EnumMap<>(StatusEffect.class));
+        Map<StatusEffect, ActiveEffect> effects = activeEffects.computeIfAbsent(
+            id, _k -> Collections.synchronizedMap(new EnumMap<>(StatusEffect.class)));
 
-        ActiveEffect existing = effects.get(effect);
-        if (existing != null) {
-            existing.refresh(stacks);
-        } else {
-            effects.put(effect, new ActiveEffect(effect, stacks));
-            applyVisualEffect(target, effect);
+        boolean added;
+        synchronized (effects) {
+            ActiveEffect existing = effects.get(effect);
+            if (existing != null) {
+                existing.refresh(stacks);
+                added = false;
+            } else {
+                effects.put(effect, new ActiveEffect(effect, stacks));
+                added = true;
+            }
         }
+        if (added) applyVisualEffect(target, effect);
     }
 
     public void remove(Entity target, StatusEffect effect) {
+        if (target == null || effect == null) return;
         Map<StatusEffect, ActiveEffect> effects = activeEffects.get(target.getUniqueId());
-        if (effects != null) {
-            effects.remove(effect);
-            removeVisualEffect(target, effect);
+        if (effects == null) return;
+        boolean removed;
+        synchronized (effects) {
+            removed = effects.remove(effect) != null;
         }
+        if (removed) removeVisualEffect(target, effect);
     }
 
     public boolean hasEffect(Entity target, StatusEffect effect) {
         Map<StatusEffect, ActiveEffect> effects = activeEffects.get(target.getUniqueId());
         if (effects == null) return false;
-        ActiveEffect ae = effects.get(effect);
-        return ae != null && !ae.isExpired();
+        synchronized (effects) {
+            ActiveEffect ae = effects.get(effect);
+            return ae != null && !ae.isExpired();
+        }
     }
 
     public int getStacks(Entity target, StatusEffect effect) {
         Map<StatusEffect, ActiveEffect> effects = activeEffects.get(target.getUniqueId());
         if (effects == null) return 0;
-        ActiveEffect ae = effects.get(effect);
-        return (ae != null && !ae.isExpired()) ? ae.getStacks() : 0;
+        synchronized (effects) {
+            ActiveEffect ae = effects.get(effect);
+            return (ae != null && !ae.isExpired()) ? ae.getStacks() : 0;
+        }
     }
 
     public void clearAll(Entity target) {
@@ -91,25 +109,42 @@ public class StatusEffectManager {
     // ── Tick ─────────────────────────────────────────────────────────────────
 
     private void tick() {
+        if (activeEffects.isEmpty()) return;
+
+        // Build a UUID→Entity lookup table ONCE per tick instead of calling
+        // Bukkit.getEntity(UUID) (O(n) across all worlds) for every afflicted mob.
+        Set<UUID> targetUuids = new HashSet<>(activeEffects.keySet());
+        Map<UUID, Entity> entityLookup = new HashMap<>(targetUuids.size());
+        for (org.bukkit.World w : plugin.getServer().getWorlds()) {
+            for (Entity e : w.getEntities()) {
+                if (targetUuids.contains(e.getUniqueId())) {
+                    entityLookup.put(e.getUniqueId(), e);
+                }
+            }
+        }
+
         activeEffects.entrySet().removeIf(entry -> {
-            Entity entity = plugin.getServer().getEntity(entry.getKey());
+            Entity entity = entityLookup.get(entry.getKey());
             if (entity == null || !entity.isValid() || entity.isDead()) return true;
 
             Map<StatusEffect, ActiveEffect> effects = entry.getValue();
-            // Snapshot to avoid ConcurrentModificationException if tickEffect
-            // triggers apply/remove on this entity (e.g. damage → counter-effects).
-            List<Map.Entry<StatusEffect, ActiveEffect>> snapshot = new ArrayList<>(effects.entrySet());
+            List<Map.Entry<StatusEffect, ActiveEffect>> snapshot;
+            synchronized (effects) {
+                snapshot = new ArrayList<>(effects.entrySet());
+            }
             for (Map.Entry<StatusEffect, ActiveEffect> e : snapshot) {
                 ActiveEffect ae = e.getValue();
                 if (ae.isExpired()) {
-                    effects.remove(e.getKey());
+                    synchronized (effects) { effects.remove(e.getKey()); }
                     removeVisualEffect(entity, e.getKey());
                 } else {
                     tickEffect(entity, e.getKey(), ae);
                 }
             }
 
-            return effects.isEmpty();
+            boolean empty;
+            synchronized (effects) { empty = effects.isEmpty(); }
+            return empty;
         });
     }
 

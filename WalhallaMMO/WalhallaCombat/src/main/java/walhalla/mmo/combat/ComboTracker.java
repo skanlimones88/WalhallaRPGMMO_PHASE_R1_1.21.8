@@ -7,9 +7,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.plugin.Plugin;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Tracks consecutive hit combos per player.
@@ -23,7 +23,7 @@ public class ComboTracker implements Listener {
 
     private record ComboData(int count, long lastHitMs) {}
 
-    private final Map<UUID, ComboData> combos = new HashMap<>();
+    private final Map<UUID, ComboData> combos = new ConcurrentHashMap<>();
 
     public ComboTracker(Plugin plugin) {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -32,12 +32,13 @@ public class ComboTracker implements Listener {
     /** Record a hit — returns the new combo count. */
     public int recordHit(UUID playerId) {
         long now = System.currentTimeMillis();
-        ComboData prev = combos.get(playerId);
-        int newCount = (prev == null || now - prev.lastHitMs() > COMBO_TIMEOUT_MS)
-            ? 1
-            : prev.count() + 1;
-        combos.put(playerId, new ComboData(newCount, now));
-        return newCount;
+        ComboData updated = combos.compute(playerId, (_k, prev) -> {
+            int newCount = (prev == null || now - prev.lastHitMs() > COMBO_TIMEOUT_MS)
+                ? 1
+                : prev.count() + 1;
+            return new ComboData(newCount, now);
+        });
+        return updated.count();
     }
 
     public int getCombo(UUID playerId) {
@@ -65,5 +66,11 @@ public class ComboTracker implements Listener {
     public void onPlayerHurt(EntityDamageEvent event) {
         if (event.getEntity() instanceof Player p)
             combos.remove(p.getUniqueId());
+    }
+
+    /** Evict per-player state on disconnect so the map cannot grow unbounded. */
+    @EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        combos.remove(event.getPlayer().getUniqueId());
     }
 }

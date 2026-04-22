@@ -111,6 +111,10 @@ public class DamageListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker)) return;
+        // Skip reentrant damage (chain lightning, AoE follow-ups, skill procs).
+        // CombatService already ran the full pipeline for the originating hit;
+        // re-processing here double-counts combos and re-procs status effects.
+        if (CombatService.isReentrantDamage()) return;
         Entity victim = event.getEntity();
 
         ItemStack  weapon     = attacker.getInventory().getItemInMainHand();
