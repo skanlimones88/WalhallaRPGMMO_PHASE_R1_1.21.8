@@ -32,8 +32,13 @@ public class WalhallaSpellsPlugin extends JavaPlugin {
             new GrimoireListener(grimoireItem, spellRegistry, manaManager, spellListener, cooldownManager), this);
 
         var spellCmd = new SpellCommand(spellRegistry, manaManager, scrollItem, grimoireItem);
-        getCommand("spell").setExecutor(spellCmd);
-        getCommand("spell").setTabCompleter(spellCmd);
+        org.bukkit.command.PluginCommand pc = getCommand("spell");
+        if (pc != null) {
+            pc.setExecutor(spellCmd);
+            pc.setTabCompleter(spellCmd);
+        } else {
+            getLogger().severe("Command 'spell' not defined in plugin.yml — /spell will not work.");
+        }
 
         // Register mana provider so WalhallaCore HUD can display mana BossBar
         walhalla.mmo.core.api.WalhallaAPI.get().registerManaProvider(manaManager);
@@ -43,6 +48,27 @@ public class WalhallaSpellsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        // Flush live mana of all online players to profiles so PlayerDataManager saves them.
+        if (manaManager != null) {
+            for (org.bukkit.entity.Player p : getServer().getOnlinePlayers()) {
+                try {
+                    manaManager.remove(p); // persists snapshot before removing from maps
+                } catch (Throwable t) {
+                    getLogger().warning("Failed to persist mana for " + p.getName() + ": " + t.getMessage());
+                }
+            }
+        }
+        // Clear passive potion effects so they don't linger with the wrong school after reload.
+        if (passiveAuraManager != null) {
+            for (org.bukkit.entity.Player p : getServer().getOnlinePlayers()) {
+                try { passiveAuraManager.remove(p.getUniqueId()); } catch (Throwable ignored) {}
+            }
+        }
+        if (cooldownManager != null) {
+            for (org.bukkit.entity.Player p : getServer().getOnlinePlayers()) {
+                cooldownManager.clear(p.getUniqueId());
+            }
+        }
         getLogger().info("WalhallaSpells disabled.");
     }
 

@@ -40,6 +40,7 @@ public class SpellListener implements Listener {
     private final SpellCooldownManager cooldownManager;
     private final walhalla.mmo.combat.service.CombatService combatService;
 
+    private final java.util.Set<UUID> loadingProfiles = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public SpellListener(ManaManager mana, SpellRegistry registry,
                          SpellScrollItem scrollItem, PassiveAuraManager passives,
@@ -66,29 +67,40 @@ public class SpellListener implements Listener {
         }.runTaskTimer(plugin, 40L, 40L);
     }
 
+    private boolean isProfileLoading(UUID uuid) { return loadingProfiles.contains(uuid); }
+
     // ── Login / Logout ────────────────────────────────────────────────────────
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
         UUID uuid = p.getUniqueId();
+        loadingProfiles.add(uuid);
 
-        // Step 1: init immediately at tier 0 — initPlayer handles null profile internally.
-        // Adapted from MagicSpells (nisovin/MagicSpells ManaSystem.createManaBar):
-        // always init on join, then schedule a delayed re-init once async data is ready.
-        manaManager.initPlayer(uuid, 0);
-
-        // Step 2: 40-tick delayed re-init — by then PlayerDataManager async load is done.
+        // Poll every 10 ticks until profile loads, max 200 ticks (10s).
         new BukkitRunnable() {
+            int attempts = 0;
             @Override public void run() {
-                if (!p.isOnline()) return;
+                attempts++;
+                if (!p.isOnline()) { loadingProfiles.remove(uuid); cancel(); return; }
                 PlayerProfile profile = WalhallaAPI.get().getPlayerData().get(p);
-                if (profile == null) return;
-                int tier = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, "STAFF");
-                manaManager.initPlayer(uuid, tier);
-                registerPassiveFromProfile(p, profile);
+                if (profile != null) {
+                    int tier = WalhallaAPI.get().getWeaponPath().getAffinityTier(profile, "STAFF");
+                    manaManager.initPlayer(uuid, tier);
+                    registerPassiveFromProfile(p, profile);
+                    loadingProfiles.remove(uuid);
+                    cancel();
+                    return;
+                }
+                if (attempts >= 20) {
+                    // Fallback: init at tier 0, log warning.
+                    manaManager.initPlayer(uuid, 0);
+                    loadingProfiles.remove(uuid);
+                    plugin.getLogger().warning("Profile load timeout for " + p.getName() + " — mana init at tier 0.");
+                    cancel();
+                }
             }
-        }.runTaskLater(plugin, 40L);
+        }.runTaskTimer(plugin, 10L, 10L);
     }
 
     @EventHandler
@@ -97,6 +109,7 @@ public class SpellListener implements Listener {
         manaManager.remove(p);
         passives.remove(p.getUniqueId());
         cooldownManager.clear(p.getUniqueId());
+        loadingProfiles.remove(p.getUniqueId());
     }
 
     // ── Scroll usage ──────────────────────────────────────────────────────────
@@ -107,6 +120,10 @@ public class SpellListener implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         Player p = e.getPlayer();
+        if (isProfileLoading(p.getUniqueId())) {
+            p.sendMessage("§7Cargando datos...");
+            return;
+        }
         ItemStack held = p.getInventory().getItemInMainHand();
         if (!scrollItem.isScroll(held)) return;
 
@@ -162,8 +179,19 @@ public class SpellListener implements Listener {
             return;
         }
 
-        // Consume one scroll + cooldown only after successful cast.
-        held.setAmount(held.getAmount() - 1);
+        // Re-fetch current main hand to prevent dupe via hotswap during cast.
+        ItemStack currentMain = p.getInventory().getItemInMainHand();
+        if (!scrollItem.isScroll(currentMain)) {
+            // Scroll was moved — refund mana and do NOT apply cooldown to avoid griefing.
+            if (spentMana) manaManager.restore(uuid, spell.manaCost);
+            return;
+        }
+        String currentId = scrollItem.getSpellId(currentMain).orElse(null);
+        if (!spellId.equals(currentId)) {
+            if (spentMana) manaManager.restore(uuid, spell.manaCost);
+            return;
+        }
+        currentMain.setAmount(currentMain.getAmount() - 1);
         setScrollCooldown(uuid, spellId, spell.cooldownTicks);
         p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(pergamino)"));
     }
@@ -172,12 +200,32 @@ public class SpellListener implements Listener {
 
     /** Package-private: shared by GrimoireListener. */
     boolean castSpell(Player caster, SpellDefinition spell) {
-        double ampMult = getSpellAmpMultiplier(caster);
+        double weaponAmp = getSpellAmpMultiplier(caster);
+        double schoolAmp = passives.getDamageMultiplier(caster.getUniqueId());
+        double totalAmp = weaponAmp * schoolAmp;
         return switch (spell.school) {
-            case FUEGO  -> castFuego(caster, spell, ampMult);
-            case HIELO  -> castHielo(caster, spell, ampMult);
-            case RAYO   -> castRayo(caster, spell, ampMult);
-            case ARCANO -> castArcano(caster, spell, ampMult);
+            case FUEGO  -> castFuego(caster, spell, totalAmp);
+            case HIELO  -> castHielo(caster, spell, totalAmp);
+            case RAYO   -> castRayoWithBonus(caster, spell, totalAmp);
+            case ARCANO -> castArcano(caster, spell, totalAmp);
+        };
+    }
+
+    /** Rayo cast wrapper that adds passive chain-target bonus for RAYO school. */
+    private boolean castRayoWithBonus(Player caster, SpellDefinition spell, double amp) {
+        int bonusChain = passives.bonusChainTargets(caster.getUniqueId());
+        return switch (spell.id) {
+            case "rayo_descarga" -> {
+                LivingEntity target = getPrimaryTarget(caster, 16.0);
+                if (target == null) yield false;
+                caster.getWorld().strikeLightningEffect(target.getLocation());
+                dealSpellDamage(caster, target, 8.0 * amp);
+                yield true;
+            }
+            case "rayo_sobrecarga" -> lightningChain(caster, 6 * amp, 4, 3 + bonusChain, 6.0 * amp, 0, 0);
+            case "rayo_tormenta"   -> lightningChain(caster, 6 * amp, 4, (int)(5 * amp) + bonusChain, 7.0 * amp, 0, 0);
+            case "rayo_supernova"  -> lightningChain(caster, 8 * amp, 5, Integer.MAX_VALUE, 10.0 * amp, (int)(40 * amp), 2);
+            default -> false;
         };
     }
 
@@ -188,17 +236,27 @@ public class SpellListener implements Listener {
     static final org.bukkit.NamespacedKey KEY_SPELL_SPAWN =
         new org.bukkit.NamespacedKey("walhalla", "spell_spawn");
 
+    static final org.bukkit.NamespacedKey KEY_ICE_LANCE =
+        new org.bukkit.NamespacedKey("walhalla", "spell_ice_lance");
+
     /**
      * Returns the SPELL_AMP multiplier (1.0 + bonus) from the weapon's PDC.
      * Written by WalhallaWeaponMods when arcane_amp mod is applied — no cross-dep needed.
      */
     private double getSpellAmpMultiplier(Player caster) {
         var held = caster.getInventory().getItemInMainHand();
-        if (held.getType().isAir() || !held.hasItemMeta()) return 1.0;
+        if (held == null || held.getType().isAir() || !held.hasItemMeta()) return 1.0;
         var meta = held.getItemMeta();
-        double bonus = meta.getPersistentDataContainer()
-            .getOrDefault(KEY_SPELL_AMP, org.bukkit.persistence.PersistentDataType.DOUBLE, 0.0);
-        return 1.0 + bonus;
+        if (meta == null) return 1.0;
+        var pdc = meta.getPersistentDataContainer();
+        if (!pdc.has(KEY_SPELL_AMP, org.bukkit.persistence.PersistentDataType.DOUBLE)) return 1.0;
+        try {
+            double bonus = pdc.getOrDefault(KEY_SPELL_AMP, org.bukkit.persistence.PersistentDataType.DOUBLE, 0.0);
+            // Clamp to sane bounds to prevent external plugins from injecting absurd multipliers.
+            return Math.max(1.0, Math.min(2.0, 1.0 + bonus));
+        } catch (IllegalArgumentException ex) {
+            return 1.0;
+        }
     }
 
     // ampMult: 1.0 normally, 1.2 with arcane_amp mod — scales fire ticks, freeze, AoE radius, etc.
@@ -207,25 +265,49 @@ public class SpellListener implements Listener {
         int fireTicks = (int)(60 * amp);
         switch (spell.id) {
             case "fuego_bola" -> {
-                p.launchProjectile(org.bukkit.entity.Fireball.class);
+                try {
+                    org.bukkit.entity.Fireball fb = p.launchProjectile(org.bukkit.entity.Fireball.class);
+                    fb.setShooter(p);
+                    fb.setYield(1.0f);      // small explosion radius
+                    fb.setIsIncendiary(false); // don't ignite terrain
+                    fb.getPersistentDataContainer().set(
+                        KEY_SPELL_SPAWN,
+                        org.bukkit.persistence.PersistentDataType.BYTE,
+                        (byte) 1);
+                } catch (IllegalArgumentException ex) {
+                    return false;
+                }
                 return true;
             }
             case "fuego_muro" -> {
-                var loc = p.getTargetBlockExact(4);
-                if (loc == null) return false;
-                for (int i = -2; i <= 2; i++) {
-                    var blaze = p.getWorld().spawnEntity(loc.getLocation().add(i, 0, 0),
-                        org.bukkit.entity.EntityType.BLAZE);
-                    blaze.getPersistentDataContainer().set(
-                        KEY_SPELL_SPAWN,
-                        org.bukkit.persistence.PersistentDataType.BYTE,
-                        (byte) 1
-                    );
-                }
+                var targetBlock = p.getTargetBlockExact(4);
+                if (targetBlock == null) return false;
+                org.bukkit.Location center = targetBlock.getLocation().add(0.5, 1.0, 0.5);
+                // Instead of spawning hostile Blazes (griefing + ally damage risk),
+                // create a timed fire-damage zone via particles + periodic damage.
+                final int durationTicks = (int)(60 * amp);
+                final double radius = 2.5;
+                new org.bukkit.scheduler.BukkitRunnable() {
+                    int elapsed = 0;
+                    @Override public void run() {
+                        if (elapsed >= durationTicks || !p.isOnline()) { cancel(); return; }
+                        p.getWorld().spawnParticle(org.bukkit.Particle.FLAME, center, 20, radius, 0.5, radius, 0.02);
+                        p.getWorld().spawnParticle(org.bukkit.Particle.LAVA, center, 3, radius, 0.3, radius, 0);
+                        for (var entity : p.getWorld().getNearbyEntities(center, radius, 2, radius)) {
+                            if (entity instanceof org.bukkit.entity.LivingEntity le
+                                    && le != p && !isAlly(p, le)) {
+                                le.setFireTicks(Math.max(le.getFireTicks(), 40));
+                                dealSpellDamage(p, le, 1.5 * amp);
+                            }
+                        }
+                        elapsed += 10;
+                    }
+                }.runTaskTimer(plugin, 0L, 10L);
                 return true;
             }
             case "fuego_meteoro" -> {
                 var fb = p.launchProjectile(org.bukkit.entity.LargeFireball.class);
+                fb.setShooter(p);
                 fb.setYield((float)(3.0 * amp));
                 return true;
             }
@@ -247,84 +329,92 @@ public class SpellListener implements Listener {
     }
 
     private boolean castHielo(Player p, SpellDefinition spell, double amp) {
-        int slowDur = (int)(60 * amp);
-        int freezeTicks = (int)(80 * amp);
-        switch (spell.id) {
+        int bonusCc = passives.bonusCcTicks(p.getUniqueId());
+        int slowDur = (int)(60 * amp) + bonusCc;
+        int freezeTicks = (int)(80 * amp) + bonusCc;
+        return switch (spell.id) {
             case "hielo_lanza" -> {
-                var arrow = p.launchProjectile(org.bukkit.entity.Arrow.class);
-                arrow.setCustomName("§b[IceLance]");
+                org.bukkit.entity.Arrow arrow;
+                try {
+                    arrow = p.launchProjectile(org.bukkit.entity.Arrow.class);
+                } catch (IllegalStateException ex) {
+                    yield false;
+                }
+                if (arrow == null) yield false;
+                arrow.setShooter(p);
+                arrow.customName(Component.text("§b[IceLance]"));
                 arrow.setDamage(6 * amp);
+                // Tag arrow via PDC for the dedicated listener to apply FROZEN status.
+                arrow.getPersistentDataContainer().set(
+                    KEY_ICE_LANCE,
+                    org.bukkit.persistence.PersistentDataType.BYTE,
+                    (byte) 1);
+                yield true;
             }
-            case "hielo_ventisca" -> p.getNearbyEntities(6 * amp, 3, 6 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
-                    dealSpellDamage(p, le, 4.0 * amp);
-                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
-                        org.bukkit.potion.PotionEffectType.SLOWNESS, slowDur, 1));
-                }
-            });
-            case "hielo_tormenta" -> p.getNearbyEntities(5 * amp, 3, 5 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
-                    dealSpellDamage(p, le, 5.0 * amp);
-                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
-                        org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 3));
-                    le.setFreezeTicks(freezeTicks);
-                }
-            });
-            case "hielo_glaciar" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).forEach(e -> {
-                if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le)) {
-                    dealSpellDamage(p, le, 7.0 * amp);
-                    le.setFreezeTicks((int)(100 * amp));
-                    le.addPotionEffect(new org.bukkit.potion.PotionEffect(
-                        org.bukkit.potion.PotionEffectType.SLOWNESS, freezeTicks, 4));
-                }
-            });
-            default -> {
-                return false;
+            case "hielo_ventisca" -> {
+                boolean hit = aoeDamageSlow(p, 6 * amp, 3, 4.0 * amp, slowDur, 1, 0);
+                yield hit;
+            }
+            case "hielo_tormenta" -> {
+                boolean hit = aoeDamageSlow(p, 5 * amp, 3, 5.0 * amp, freezeTicks, 3, freezeTicks);
+                yield hit;
+            }
+            case "hielo_glaciar" -> {
+                boolean hit = aoeDamageSlow(p, 6 * amp, 4, 7.0 * amp, freezeTicks, 4, (int)(100 * amp) + bonusCc);
+                yield hit;
+            }
+            default -> false;
+        };
+    }
+
+    /** AoE helper: damages all non-ally living entities in radius, applies slowness and optional freeze. Returns true if any entity was affected. */
+    private boolean aoeDamageSlow(Player p, double rX, double rY, double damage,
+                                  int slowDurTicks, int slowAmp, int freezeTicks) {
+        boolean any = false;
+        for (var e : p.getNearbyEntities(rX, rY, rX)) {
+            if (e instanceof org.bukkit.entity.LivingEntity le && le != p && !isAlly(p, le) && !le.isDead()) {
+                dealSpellDamage(p, le, damage);
+                le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                    org.bukkit.potion.PotionEffectType.SLOWNESS, slowDurTicks, slowAmp));
+                if (freezeTicks > 0) le.setFreezeTicks(freezeTicks);
+                any = true;
             }
         }
-        return true;
+        return any;
     }
 
     private boolean castRayo(Player p, SpellDefinition spell, double amp) {
-        switch (spell.id) {
+        return switch (spell.id) {
             case "rayo_descarga" -> {
                 LivingEntity target = getPrimaryTarget(p, 16.0);
-                if (target == null) return false;
+                if (target == null) yield false;
                 p.getWorld().strikeLightningEffect(target.getLocation());
                 dealSpellDamage(p, target, 8.0 * amp);
-                return true;
+                yield true;
             }
-            case "rayo_sobrecarga" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
-                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
-                .limit(3)
-                .forEach(e -> {
-                    p.getWorld().strikeLightningEffect(e.getLocation());
-                    dealSpellDamage(p, (LivingEntity) e, 6.0 * amp);
-                });
-            case "rayo_tormenta" -> p.getNearbyEntities(6 * amp, 4, 6 * amp).stream()
-                .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
-                .limit((int)(5 * amp))
-                .forEach(e -> {
-                    p.getWorld().strikeLightningEffect(e.getLocation());
-                    dealSpellDamage(p, (LivingEntity) e, 7.0 * amp);
-                });
-            case "rayo_supernova" -> {
-                p.getNearbyEntities(8 * amp, 5, 8 * amp).stream()
-                    .filter(e -> e instanceof org.bukkit.entity.LivingEntity && e != p && !isAlly(p, e))
-                    .forEach(e -> {
-                        p.getWorld().strikeLightningEffect(e.getLocation());
-                        dealSpellDamage(p, (LivingEntity) e, 10.0 * amp);
-                        ((org.bukkit.entity.LivingEntity) e).addPotionEffect(
-                            new org.bukkit.potion.PotionEffect(
-                                org.bukkit.potion.PotionEffectType.SLOWNESS, (int)(40 * amp), 2));
-                    });
-                return true;
+            case "rayo_sobrecarga" -> lightningChain(p, 6 * amp, 4, 3, 6.0 * amp, 0, 0);
+            case "rayo_tormenta"   -> lightningChain(p, 6 * amp, 4, (int)(5 * amp), 7.0 * amp, 0, 0);
+            case "rayo_supernova"  -> lightningChain(p, 8 * amp, 5, Integer.MAX_VALUE, 10.0 * amp, (int)(40 * amp), 2);
+            default -> false;
+        };
+    }
+
+    /** Strikes lightning on up to `maxTargets` living enemies; applies optional slowness. Returns true if any target hit. */
+    private boolean lightningChain(Player p, double radius, double height, int maxTargets,
+                                   double damage, int slowDurTicks, int slowAmp) {
+        int hit = 0;
+        for (var e : p.getNearbyEntities(radius, height, radius)) {
+            if (hit >= maxTargets) break;
+            if (!(e instanceof LivingEntity le) || le == p || isAlly(p, le) || le.isDead()) continue;
+            p.getWorld().strikeLightningEffect(le.getLocation());
+            dealSpellDamage(p, le, damage);
+            if (slowDurTicks > 0) {
+                le.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                    org.bukkit.potion.PotionEffectType.SLOWNESS, slowDurTicks, slowAmp));
             }
-            default -> {
-                return false;
-            }
+            hit++;
         }
-        return true;
+        return hit > 0;
     }
 
     private boolean castArcano(Player p, SpellDefinition spell, double amp) {
@@ -352,8 +442,20 @@ public class SpellListener implements Listener {
             case "arcano_teletransporte" -> {
                 var target = p.getTargetBlockExact((int)(15 * amp));
                 if (target == null) return false;
-                p.teleport(target.getLocation().add(0.5, 1, 0.5));
-                return true;
+                org.bukkit.Location dest = target.getLocation().add(0.5, 1.0, 0.5);
+                // Safety checks: not inside a solid block, not in lava/void, inside world bounds, chunk loaded.
+                org.bukkit.World world = dest.getWorld();
+                if (world == null) return false;
+                if (dest.getY() < world.getMinHeight() + 1 || dest.getY() > world.getMaxHeight() - 2) return false;
+                if (!dest.getChunk().isLoaded()) dest.getChunk().load(true);
+                org.bukkit.block.Block feet = dest.getBlock();
+                org.bukkit.block.Block head = dest.clone().add(0, 1, 0).getBlock();
+                if (feet.getType().isSolid() || head.getType().isSolid()) return false;
+                if (feet.isLiquid() && feet.getType() == org.bukkit.Material.LAVA) return false;
+                // Prevent teleporting into protected zones / dungeons by respecting PvP/movement plugins via event.
+                dest.setYaw(p.getLocation().getYaw());
+                dest.setPitch(p.getLocation().getPitch());
+                return p.teleport(dest, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.PLUGIN);
             }
             case "arcano_tiempo" -> {
                 p.addPotionEffect(new org.bukkit.potion.PotionEffect(
@@ -373,24 +475,84 @@ public class SpellListener implements Listener {
         }
     }
 
+    // ── Ice Lance hit handler ─────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onIceLanceHit(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (!(e.getDamager() instanceof org.bukkit.entity.Arrow arrow)) return;
+        if (!arrow.getPersistentDataContainer().has(
+                KEY_ICE_LANCE, org.bukkit.persistence.PersistentDataType.BYTE)) return;
+        if (!(e.getEntity() instanceof LivingEntity target)) return;
+        target.setFreezeTicks(100);
+        target.addPotionEffect(new org.bukkit.potion.PotionEffect(
+            org.bukkit.potion.PotionEffectType.SLOWNESS, 60, 3));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /**
-     * Returns true if target is a player on the same scoreboard team as the caster.
-     * Used to prevent AoE spells from hitting party/guild allies.
-     */
-    /**
-     * Returns true if target is an ally of caster (same party or same scoreboard team).
-     * PartyManager.syncPartyTeam() keeps the main scoreboard in sync, so the team check
-     * is sufficient — no reflection needed.
+     * Returns true if target is an ally of caster (same party, guild, PvP-forbidden zone,
+     * or same scoreboard team).
      */
     private boolean isAlly(Player caster, org.bukkit.entity.Entity target) {
         if (!(target instanceof Player targetPlayer)) return false;
+        if (caster.getUniqueId().equals(targetPlayer.getUniqueId())) return true;
+
+        // 1) PvPManager check — if PvP is not allowed between these two, treat as ally.
+        try {
+            var zonesPlugin = org.bukkit.Bukkit.getPluginManager().getPlugin("WalhallaZones");
+            if (zonesPlugin != null && zonesPlugin.isEnabled()) {
+                Object pvp = zonesPlugin.getClass().getMethod("getPvPManager").invoke(zonesPlugin);
+                if (pvp != null) {
+                    Object canAttack = pvp.getClass()
+                        .getMethod("canAttack", Player.class, Player.class)
+                        .invoke(pvp, caster, targetPlayer);
+                    if (canAttack instanceof Boolean b && !b) return true;
+                }
+            }
+        } catch (ReflectiveOperationException ignored) { }
+
+        // 2) PartyManager check — same party = ally always.
+        try {
+            var partyPlugin = org.bukkit.Bukkit.getPluginManager().getPlugin("WalhallaParty");
+            if (partyPlugin != null && partyPlugin.isEnabled()) {
+                Object pm = partyPlugin.getClass().getMethod("getPartyManager").invoke(partyPlugin);
+                if (pm != null) {
+                    Object same = pm.getClass()
+                        .getMethod("areInSameParty", UUID.class, UUID.class)
+                        .invoke(pm, caster.getUniqueId(), targetPlayer.getUniqueId());
+                    if (same instanceof Boolean b && b) return true;
+                }
+            }
+        } catch (ReflectiveOperationException ignored) { }
+
+        // 3) GuildManager check — same guild = ally unless in war zone (guilds module handles nuance).
+        try {
+            var guildsPlugin = org.bukkit.Bukkit.getPluginManager().getPlugin("WalhallaGuilds");
+            if (guildsPlugin != null && guildsPlugin.isEnabled()) {
+                Object gm = guildsPlugin.getClass().getMethod("getGuildManager").invoke(guildsPlugin);
+                if (gm != null) {
+                    Object casterGuild = gm.getClass()
+                        .getMethod("getGuildOf", UUID.class)
+                        .invoke(gm, caster.getUniqueId());
+                    Object targetGuild = gm.getClass()
+                        .getMethod("getGuildOf", UUID.class)
+                        .invoke(gm, targetPlayer.getUniqueId());
+                    if (casterGuild != null && casterGuild == targetGuild) return true;
+                }
+            }
+        } catch (ReflectiveOperationException ignored) { }
+
+        // 4) Scoreboard team fallback.
         var manager = org.bukkit.Bukkit.getScoreboardManager();
-        if (manager == null) return false;
-        org.bukkit.scoreboard.Team casterTeam = manager.getMainScoreboard().getEntryTeam(caster.getName());
-        if (casterTeam == null) return false;
-        return casterTeam.equals(manager.getMainScoreboard().getEntryTeam(targetPlayer.getName()));
+        if (manager != null) {
+            org.bukkit.scoreboard.Team casterTeam = manager.getMainScoreboard().getEntryTeam(caster.getName());
+            if (casterTeam != null
+                && casterTeam.equals(manager.getMainScoreboard().getEntryTeam(targetPlayer.getName()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private LivingEntity getPrimaryTarget(Player caster, double maxDistance) {
@@ -409,12 +571,9 @@ public class SpellListener implements Listener {
         target.damage(baseDamage, caster);
     }
 
-    private void updateActionBar(Player p) {
-        // Only show mana bar if player has mana tracked (MAGO path)
-        if (manaManager.getMaxMana(p.getUniqueId()) > 0) {
-            p.sendActionBar(Component.text(manaManager.buildManaBar(p.getUniqueId())));
-        }
-    }
+    // Removed — mana display is handled by WalhallaCore's WalhallaHud (BossBar).
+    // If a fallback is ever needed, call manaManager.buildManaBar(uuid) and push via ActionBarCoordinator
+    // with priority ActionBarCoordinator.PROGRESS to respect combat/spell messages.
 
     private void registerPassiveFromProfile(Player p, PlayerProfile profile) {
         UUID uuid = p.getUniqueId();
@@ -443,21 +602,30 @@ public class SpellListener implements Listener {
         passives.setSchool(uuid, school);
     }
 
+    private volatile java.lang.reflect.Method cachedGetSkillEngine;
+    private volatile java.lang.reflect.Method cachedGetSubramaManager;
+    private volatile java.lang.reflect.Method cachedGetSubrama;
+
     private String resolveStaffSubrama(UUID uuid) {
         var skillsPlugin = plugin.getServer().getPluginManager().getPlugin("WalhallaSkills");
         if (skillsPlugin == null || !skillsPlugin.isEnabled()) return null;
         try {
-            Object skillEngine = skillsPlugin.getClass().getMethod("getSkillEngine").invoke(skillsPlugin);
+            if (cachedGetSkillEngine == null) {
+                cachedGetSkillEngine = skillsPlugin.getClass().getMethod("getSkillEngine");
+            }
+            Object skillEngine = cachedGetSkillEngine.invoke(skillsPlugin);
             if (skillEngine == null) return null;
 
-            Object subramaManager = skillEngine.getClass()
-                .getMethod("getSubramaManager")
-                .invoke(skillEngine);
+            if (cachedGetSubramaManager == null) {
+                cachedGetSubramaManager = skillEngine.getClass().getMethod("getSubramaManager");
+            }
+            Object subramaManager = cachedGetSubramaManager.invoke(skillEngine);
             if (subramaManager == null) return null;
 
-            Object raw = subramaManager.getClass()
-                .getMethod("getSubrama", UUID.class, String.class)
-                .invoke(subramaManager, uuid, "STAFF");
+            if (cachedGetSubrama == null) {
+                cachedGetSubrama = subramaManager.getClass().getMethod("getSubrama", UUID.class, String.class);
+            }
+            Object raw = cachedGetSubrama.invoke(subramaManager, uuid, "STAFF");
             return raw instanceof String s ? s : null;
         } catch (ReflectiveOperationException ignored) {
             return null;

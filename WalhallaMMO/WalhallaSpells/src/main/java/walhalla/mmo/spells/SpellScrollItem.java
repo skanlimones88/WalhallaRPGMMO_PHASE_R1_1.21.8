@@ -31,16 +31,31 @@ public class SpellScrollItem {
     public ItemStack create(SpellDefinition spell) {
         ItemStack item = new ItemStack(Material.PAPER);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(spell.school.color + "Pergamino: " + spell.displayName);
-        meta.setLore(List.of(
-            "§7" + spell.description,
-            "§8──────────────────",
-            "§7Escuela: " + spell.school.color + spell.school.name(),
-            spell.manaCost > 0 ? "§bCoste de maná: §f" + spell.manaCost : "§7Sin coste de maná",
-            "§7Cooldown: §f" + (spell.cooldownTicks / 20) + "s",
-            "§8──────────────────",
-            "§eUso único — click derecho para lanzar"
-        ));
+        if (meta == null) return item;
+
+        var legacy = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
+        meta.displayName(legacy.deserialize(spell.school.color + "Pergamino: " + spell.displayName)
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+
+        List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+        lore.add(legacy.deserialize("§7" + spell.description)
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize("§8──────────────────")
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize("§7Escuela: " + spell.school.color + spell.school.name())
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize(spell.manaCost > 0
+                ? "§bCoste de maná: §f" + spell.manaCost
+                : "§7Sin coste de maná")
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize("§7Cooldown: §f" + (spell.cooldownTicks / 20) + "s")
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize("§8──────────────────")
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        lore.add(legacy.deserialize("§eUso único — click derecho para lanzar")
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        meta.lore(lore);
+
         meta.getPersistentDataContainer().set(KEY_SPELL_ID, PersistentDataType.STRING, spell.id);
         item.setItemMeta(meta);
         return item;

@@ -29,14 +29,18 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
         new BukkitRunnable() {
             @Override
             public void run() {
-                for (Map.Entry<UUID, Integer> entry : currentMana.entrySet()) {
-                    int max = maxManaCache.getOrDefault(entry.getKey(), BASE_MANA);
-                    int cur = entry.getValue();
-                    int next = cur < max ? Math.min(cur + REGEN_AMOUNT, max) : cur;
-                    if (next != cur) {
-                        currentMana.put(entry.getKey(), next);
+                for (UUID uuid : currentMana.keySet()) {
+                    int max = maxManaCache.getOrDefault(uuid, BASE_MANA);
+                    final boolean[] changed = {false};
+                    Integer updated = currentMana.computeIfPresent(uuid, (k, cur) -> {
+                        if (cur >= max) return cur;
+                        int next = Math.min(cur + REGEN_AMOUNT, max);
+                        changed[0] = (next != cur);
+                        return next;
+                    });
+                    if (changed[0] && updated != null) {
+                        persistSnapshot(uuid, updated);
                     }
-                    persistSnapshot(entry.getKey(), next);
                 }
             }
         }.runTaskTimer(plugin, REGEN_INTERVAL_TICKS, REGEN_INTERVAL_TICKS);
@@ -67,9 +71,18 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
         Integer persistedMana = null;
         if (profile != null && profile.hasStoredMana()) {
             long now = System.currentTimeMillis();
-            long elapsedMs = Math.max(0L, now - profile.getManaUpdatedAt());
+            long lastUpdated = profile.getManaUpdatedAt();
+            long elapsedMs;
+            if (lastUpdated <= 0L || lastUpdated > now) {
+                // Unset or clock skew — assume full regen already (reset to stored mana as-is).
+                elapsedMs = 0L;
+            } else {
+                // Cap to 24h worth of offline regen to prevent abuse and overflow.
+                elapsedMs = Math.min(now - lastUpdated, 24L * 60L * 60L * 1000L);
+            }
             long regenSteps = elapsedMs / REGEN_INTERVAL_MS;
-            long restored = profile.getCurrentMana() + regenSteps * REGEN_AMOUNT;
+            long stored = Math.max(0, profile.getCurrentMana());
+            long restored = stored + regenSteps * REGEN_AMOUNT;
             persistedMana = (int) Math.max(0L, Math.min((long) max, restored));
         }
 
@@ -90,11 +103,20 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
     }
 
     public boolean consume(UUID uuid, int amount) {
-        int cur = getMana(uuid);
-        if (cur < amount) return false;
-        int next = cur - amount;
-        currentMana.put(uuid, next);
-        persistSnapshot(uuid, next);
+        if (amount <= 0) return true;
+        final int[] after = {-1};
+        currentMana.compute(uuid, (k, cur) -> {
+            int current = cur == null ? 0 : cur;
+            if (current < amount) {
+                after[0] = -1;
+                return current;
+            }
+            int next = current - amount;
+            after[0] = next;
+            return next;
+        });
+        if (after[0] < 0) return false;
+        persistSnapshot(uuid, after[0]);
         return true;
     }
 
@@ -140,10 +162,21 @@ public class ManaManager implements walhalla.mmo.core.api.ManaProvider {
         try {
             var profile = walhalla.mmo.core.api.WalhallaAPI.get().getPlayerData().get(uuid);
             if (profile == null) return;
-            profile.setCurrentMana(Math.max(0, manaValue));
+            int safeValue = Math.max(0, manaValue);
+            // Direct call path (fast).
+            profile.setCurrentMana(safeValue);
             profile.setManaUpdatedAt(System.currentTimeMillis());
+        } catch (NoSuchMethodError err) {
+            // PlayerProfile version mismatch — fall back silently and log once.
+            if (!profileMethodWarned) {
+                profileMethodWarned = true;
+                org.bukkit.Bukkit.getLogger().warning(
+                    "[WalhallaSpells] PlayerProfile does not expose mana persistence methods — mana will not survive logout.");
+            }
         } catch (Exception ignored) {
             // Profile may be unavailable during startup/shutdown.
         }
     }
+
+    private volatile boolean profileMethodWarned = false;
 }

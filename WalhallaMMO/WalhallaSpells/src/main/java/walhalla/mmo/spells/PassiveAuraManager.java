@@ -33,13 +33,34 @@ public class PassiveAuraManager {
     // ── Registration ─────────────────────────────────────────────────────────
 
     public void setSchool(UUID uuid, SpellSchool school) {
-        activeSchool.put(uuid, school);
+        SpellSchool previous = activeSchool.put(uuid, school);
         lastRefresh.remove(uuid); // force immediate apply next tick
+        // Remove old school's potion effect if schools differ.
+        if (previous != null && previous != school) {
+            removeSchoolPotion(uuid, previous);
+        }
     }
 
     public void remove(UUID uuid) {
-        activeSchool.remove(uuid);
+        SpellSchool previous = activeSchool.remove(uuid);
         lastRefresh.remove(uuid);
+        if (previous != null) removeSchoolPotion(uuid, previous);
+    }
+
+    private void removeSchoolPotion(UUID uuid, SpellSchool school) {
+        Player p = org.bukkit.Bukkit.getPlayer(uuid);
+        if (p == null || !p.isOnline()) return;
+        PotionEffectType type = switch (school) {
+            case FUEGO  -> PotionEffectType.FIRE_RESISTANCE;
+            case HIELO  -> PotionEffectType.SLOW_FALLING;
+            case RAYO   -> PotionEffectType.SPEED;
+            case ARCANO -> PotionEffectType.NIGHT_VISION;
+        };
+        // Only remove if the ambient/infinite flag matches our application (avoid removing potion brewed by player).
+        PotionEffect existing = p.getPotionEffect(type);
+        if (existing != null && existing.getDuration() >= 100 && !existing.hasParticles()) {
+            p.removePotionEffect(type);
+        }
     }
 
     public SpellSchool getSchool(UUID uuid) {

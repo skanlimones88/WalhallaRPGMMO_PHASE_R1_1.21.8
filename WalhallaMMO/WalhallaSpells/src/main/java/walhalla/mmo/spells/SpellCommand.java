@@ -11,6 +11,7 @@ import org.bukkit.entity.Player;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * /spell               — list all spells by school
@@ -105,11 +106,15 @@ public class SpellCommand implements CommandExecutor, TabCompleter {
 
         Player target;
         if (args.length >= 3) {
-            target = s instanceof Player p ? p.getServer().getPlayerExact(args[2]) : null;
-            if (target == null) { s.sendMessage("§cJugador no encontrado en línea."); return; }
+            target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null) { s.sendMessage("§cJugador no encontrado en línea: §e" + args[2]); return; }
         } else {
-            if (!(s instanceof Player p)) { s.sendMessage("§cEspecifica un jugador."); return; }
+            if (!(s instanceof Player p)) { s.sendMessage("§cDesde consola debes especificar un jugador."); return; }
             target = p;
+        }
+        if (target.getInventory().firstEmpty() == -1) {
+            s.sendMessage("§cInventario de " + target.getName() + " lleno — cancelado.");
+            return;
         }
 
         if (sp.scrollable) {
@@ -126,13 +131,32 @@ public class SpellCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 1) return List.of("list", "info", "mana", "give");
+        if (args.length == 1) {
+            String partial = args[0].toLowerCase();
+            return Stream.of("list", "info", "mana", "give")
+                .filter(s -> s.startsWith(partial))
+                .collect(Collectors.toList());
+        }
         if (args.length == 2) {
+            String partial = args[1].toLowerCase();
             return switch (args[0].toLowerCase()) {
-                case "list" -> Arrays.stream(SpellSchool.values()).map(Enum::name).collect(Collectors.toList());
-                case "info", "give" -> registry.getAll().stream().map(s -> s.id).collect(Collectors.toList());
+                case "list" -> Arrays.stream(SpellSchool.values())
+                    .map(Enum::name)
+                    .filter(s -> s.toLowerCase().startsWith(partial))
+                    .collect(Collectors.toList());
+                case "info", "give" -> registry.getAll().stream()
+                    .map(s -> s.id)
+                    .filter(id -> id.toLowerCase().startsWith(partial))
+                    .collect(Collectors.toList());
                 default -> Collections.emptyList();
             };
+        }
+        if (args.length == 3 && "give".equalsIgnoreCase(args[0]) && sender.hasPermission("walhalla.admin")) {
+            String partial = args[2].toLowerCase();
+            return org.bukkit.Bukkit.getOnlinePlayers().stream()
+                .map(Player::getName)
+                .filter(n -> n.toLowerCase().startsWith(partial))
+                .collect(Collectors.toList());
         }
         return Collections.emptyList();
     }

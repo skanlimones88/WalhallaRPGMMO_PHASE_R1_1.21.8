@@ -23,7 +23,8 @@ public class SpellRegistry {
     // ── Query ─────────────────────────────────────────────────────────────────
 
     public Optional<SpellDefinition> get(String id) {
-        return Optional.ofNullable(byId.get(id.toLowerCase()));
+        if (id == null || id.isEmpty()) return Optional.empty();
+        return Optional.ofNullable(byId.get(id.toLowerCase(java.util.Locale.ROOT)));
     }
 
     public List<SpellDefinition> getAll() {
