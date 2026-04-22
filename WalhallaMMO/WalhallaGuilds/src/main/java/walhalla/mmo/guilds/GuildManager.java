@@ -2,6 +2,7 @@ package walhalla.mmo.guilds;
 
 import walhalla.mmo.guilds.db.GuildDatabase;
 import walhalla.mmo.guilds.model.Guild;
+import walhalla.mmo.guilds.model.GuildLevels;
 import walhalla.mmo.guilds.model.GuildRole;
 
 import org.bukkit.plugin.Plugin;
@@ -80,12 +81,13 @@ public class GuildManager {
         return CreateResult.OK;
     }
 
-    public enum InviteResult { OK, ALREADY_IN_GUILD, GUILD_NOT_FOUND }
+    public enum InviteResult { OK, ALREADY_IN_GUILD, GUILD_NOT_FOUND, GUILD_FULL }
 
     public InviteResult addMember(int guildId, UUID uuid) {
         if (isInGuild(uuid)) return InviteResult.ALREADY_IN_GUILD;
         Guild g = guilds.get(guildId);
         if (g == null) return InviteResult.GUILD_NOT_FOUND;
+        if (g.size() >= GuildLevels.maxMembersFor(g.getLevel())) return InviteResult.GUILD_FULL;
         g.addMember(uuid, GuildRole.RECLUTA);
         playerGuildIndex.put(uuid, guildId);
         db.saveGuild(g);
