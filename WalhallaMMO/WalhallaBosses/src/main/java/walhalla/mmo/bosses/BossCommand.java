@@ -79,13 +79,21 @@ public class BossCommand implements CommandExecutor, TabCompleter {
         if (!s.hasPermission("walhalla.admin")) { s.sendMessage("§cSin permiso."); return; }
         if (!(s instanceof Player p)) { s.sendMessage("§cSolo jugadores."); return; }
 
+        // Only bosses in the same world — Location.distanceSquared throws IAE across worlds.
         bossManager.getAll().stream()
+            .filter(b -> b.isAlive()
+                && b.entity.getWorld() != null
+                && b.entity.getWorld().equals(p.getWorld()))
             .min(java.util.Comparator.comparingDouble(b ->
                 b.entity.getLocation().distanceSquared(p.getLocation())))
             .ifPresentOrElse(boss -> {
-                boss.entity.setHealth(0);
-                s.sendMessage("§aKill forzado: " + boss.definition.displayName);
-            }, () -> s.sendMessage("§7No hay bosses cercanos."));
+                try {
+                    boss.entity.setHealth(0);
+                    s.sendMessage("§aKill forzado: " + boss.definition.displayName);
+                } catch (IllegalArgumentException ex) {
+                    s.sendMessage("§cNo se pudo forzar la muerte del boss: " + ex.getMessage());
+                }
+            }, () -> s.sendMessage("§7No hay bosses cercanos en este mundo."));
     }
 
     private void sendHelp(CommandSender s) {

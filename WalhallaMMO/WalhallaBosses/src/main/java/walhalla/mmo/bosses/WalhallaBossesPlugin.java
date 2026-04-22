@@ -1,6 +1,8 @@
 package walhalla.mmo.bosses;
 
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.bosses.model.ActiveBoss;
 
 public class WalhallaBossesPlugin extends JavaPlugin {
 
@@ -26,6 +28,29 @@ public class WalhallaBossesPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        // Cancel any tasks we scheduled (tick + ability loops) up-front so they stop
+        // referencing activeBosses while we tear it down.
+        Bukkit.getScheduler().cancelTasks(this);
+
+        if (bossManager != null) {
+            var active = new java.util.ArrayList<>(bossManager.getAll());
+            if (!active.isEmpty()) {
+                Bukkit.broadcastMessage("§c§l[BOSS] §7Server reload/shutdown — " + active.size()
+                    + " boss(es) being removed.");
+                for (ActiveBoss boss : active) {
+                    try {
+                        if (boss.entity != null && boss.entity.isValid()) {
+                            boss.entity.remove();
+                        }
+                    } catch (Throwable t) {
+                        getLogger().warning("[WalhallaBosses] Failed to remove boss entity "
+                            + (boss.entity != null ? boss.entity.getUniqueId() : "null")
+                            + ": " + t.getMessage());
+                    }
+                }
+            }
+        }
+
         getLogger().info("WalhallaBosses disabled.");
     }
 

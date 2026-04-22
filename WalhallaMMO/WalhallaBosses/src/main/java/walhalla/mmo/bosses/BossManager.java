@@ -11,6 +11,7 @@ import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.integration.IntegrationBus;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -86,14 +87,23 @@ public class BossManager {
 
     public void checkPhase(ActiveBoss boss) {
         List<BossPhase> phases = boss.definition.phases;
-        double hpFrac = boss.getHpFraction();
+        if (phases.isEmpty()) return;
 
-        for (int i = 0; i < phases.size(); i++) {
-            BossPhase phase = phases.get(i);
-            if (hpFrac <= phase.hpThreshold() && boss.getCurrentPhaseIndex() < i) {
-                activatePhase(boss, phase, i);
-                break;
-            }
+        double hpFrac = boss.getHpFraction();
+        int currentIdx = boss.getCurrentPhaseIndex();
+
+        int nextIdx = currentIdx + 1;
+        if (nextIdx >= phases.size()) return;
+        if (hpFrac > phases.get(nextIdx).hpThreshold()) return;
+
+        int targetIdx = nextIdx;
+        for (int i = nextIdx + 1; i < phases.size(); i++) {
+            if (hpFrac <= phases.get(i).hpThreshold()) targetIdx = i;
+            else break;
+        }
+
+        for (int i = nextIdx; i <= targetIdx; i++) {
+            activatePhase(boss, phases.get(i), i);
         }
     }
 
@@ -126,28 +136,28 @@ public class BossManager {
 
         Bukkit.broadcastMessage("§6§l[BOSS DERROTADO] §r" + def.displayName + " §7fue eliminado!");
 
-        // Reward top 3 contributors
+        // Reward top 3 contributors — WCOIN split: 50% / 30% / 20%
         var topDamage = boss.getTopDamage(3);
+        double[] pcts = {0.50, 0.30, 0.20};
         for (int rank = 0; rank < topDamage.size(); rank++) {
             UUID uuid = topDamage.get(rank).getKey();
-            Player p = Bukkit.getPlayer(uuid);
-            if (p == null) continue;
-
-            // WCOIN split: 50% / 30% / 20%
-            double[] pcts = {0.50, 0.30, 0.20};
             long reward = Math.round(def.wcoinReward * pcts[rank]);
-            WalhallaAPI.get().getEconomy().awardWcoin(
-                p,
-                reward,
-                "boss_kill:" + def.id + "#rank" + (rank + 1)
-            );
+            String reason = "boss_kill:" + def.id + "#rank" + (rank + 1);
 
-            // Affinity XP
-            WalhallaAPI.get().getWeaponPath().grantAffinity(p, def.affinityKey, 50 + (2 - rank) * 25);
-
-            p.sendMessage("§6[Boss] §eTú causaste §f"
-                + String.format("%.0f", topDamage.get(rank).getValue()) + " §edaño. Recompensa: §6"
-                + reward + " WCOIN§e!");
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null && p.isOnline()) {
+                WalhallaAPI.get().getEconomy().awardWcoin(p, reward, reason);
+                WalhallaAPI.get().getWeaponPath().grantAffinity(p, def.affinityKey, 50 + (2 - rank) * 25);
+                p.sendMessage("§6[Boss] §eTú causaste §f"
+                    + String.format("%.0f", topDamage.get(rank).getValue()) + " §edaño. Recompensa: §6"
+                    + reward + " WCOIN§e!");
+            } else {
+                // Offline contributor — no cross-module pending-payout writer is exposed yet.
+                // Log so the reward is visible in the audit trail and can be reconciled manually.
+                plugin.getLogger().warning("[WalhallaBosses] Offline contributor " + uuid
+                    + " forfeited boss-kill payout (" + reward + " WCOIN, " + reason
+                    + "). Reconcile via admin command if needed.");
+            }
         }
 
         // Gloria for all participants
@@ -347,8 +357,10 @@ public class BossManager {
         }
         world.playSound(origin, cue, 0.65f, 1.1f);
 
+        Component actionBar = LegacyComponentSerializer.legacySection()
+            .deserialize("§c⚠ " + warning);
         for (Player nearby : world.getNearbyPlayers(origin, radius + 3.0)) {
-            nearby.sendActionBar(Component.text("§c⚠ " + warning));
+            nearby.sendActionBar(actionBar);
         }
     }
 
