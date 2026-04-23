@@ -123,6 +123,7 @@ public final class Type3TowerManager {
     private final JavaPlugin plugin;
     private final DungeonManager dungeonManager;
     private final TokenManager tokenManager;
+    private final Type3TemplateRuntimeManager templateRuntimeManager;
 
     private final Map<String, TowerConfig> towersByDungeon = new ConcurrentHashMap<>();
     private final Map<UUID, TowerRun> runs = new ConcurrentHashMap<>();
@@ -149,12 +150,14 @@ public final class Type3TowerManager {
         this.plugin = plugin;
         this.dungeonManager = dungeonManager;
         this.tokenManager = tokenManager;
+        this.templateRuntimeManager = new Type3TemplateRuntimeManager(plugin);
         this.abandonItemKey = new NamespacedKey(plugin, "tower_abandon_item");
     }
 
     public void reload(FileConfiguration config) {
         shutdown();
         towersByDungeon.clear();
+        templateRuntimeManager.reload(config);
         activeInstanceWorldName = config.getString("type3.instance-world", DEFAULT_INSTANCE_WORLD);
         if (activeInstanceWorldName == null || activeInstanceWorldName.isBlank()) {
             activeInstanceWorldName = DEFAULT_INSTANCE_WORLD;
@@ -258,6 +261,7 @@ public final class Type3TowerManager {
         runExitTriggers.clear();
         runExitOriginalBlocks.clear();
         slotRun.clear();
+        templateRuntimeManager.shutdown();
     }
 
     public boolean isTowerDungeon(String dungeonId) {
@@ -720,6 +724,17 @@ public final class Type3TowerManager {
         if (run == null || !runs.containsKey(run.runId)) {
             return;
         }
+        String towerId = run.tower == null ? "unknown" : run.tower.id;
+        int normalizedStage = run.tower == null || run.tower.stages.isEmpty()
+            ? stageIndex
+            : Math.floorMod(stageIndex, run.tower.stages.size());
+        long startedAtMs = System.currentTimeMillis();
+        plugin.getLogger().info("[WalhallaDungeons] Type3 stage transition started. tower=" + towerId
+            + ", run=" + run.runId
+            + ", fromStage=" + (run.currentStageIndex + 1)
+            + ", targetStage=" + (normalizedStage + 1)
+            + ", world=" + (run.instanceWorld == null ? "null" : run.instanceWorld.getName())
+            + ", templatesEnabled=" + templateRuntimeManager.isEnabled());
         run.phase = Phase.LOADING;
         run.nextPhaseAt = Long.MAX_VALUE;
         if (prepareMessage != null && !prepareMessage.isBlank()) {
@@ -727,16 +742,31 @@ public final class Type3TowerManager {
         }
         prepareStageAsync(
             run,
-            stageIndex,
+            normalizedStage,
             () -> {
                 if (!runs.containsKey(run.runId)) {
                     return;
                 }
-                if (!loadStage(run, stageIndex, resetWaveCounter)) {
+                if (!loadStage(run, normalizedStage, resetWaveCounter)) {
+                    plugin.getLogger().warning("[WalhallaDungeons] Type3 stage transition failed after preparation. tower=" + towerId
+                        + ", run=" + run.runId
+                        + ", targetStage=" + (normalizedStage + 1)
+                        + ", elapsedMs=" + Math.max(0L, System.currentTimeMillis() - startedAtMs));
                     closeRun(run, true, failMessage);
+                    return;
                 }
+                plugin.getLogger().info("[WalhallaDungeons] Type3 stage transition completed. tower=" + towerId
+                    + ", run=" + run.runId
+                    + ", activeStage=" + (run.currentStageIndex + 1)
+                    + ", elapsedMs=" + Math.max(0L, System.currentTimeMillis() - startedAtMs));
             },
-            () -> closeRun(run, true, failMessage)
+            () -> {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage preparation failed. tower=" + towerId
+                    + ", run=" + run.runId
+                    + ", targetStage=" + (normalizedStage + 1)
+                    + ", elapsedMs=" + Math.max(0L, System.currentTimeMillis() - startedAtMs));
+                closeRun(run, true, failMessage);
+            }
         );
     }
 
@@ -1051,6 +1081,12 @@ public final class Type3TowerManager {
         run.bossEntityId = null;
         run.votedExit.clear();
         int nextStage = Math.floorMod(run.currentStageIndex + 1, run.tower.stages.size());
+        plugin.getLogger().info("[WalhallaDungeons] Type3 adminnext requested. tower=" + run.tower.id
+            + ", run=" + run.runId
+            + ", fromStage=" + (run.currentStageIndex + 1)
+            + ", toStage=" + (nextStage + 1)
+            + ", world=" + (run.instanceWorld == null ? "null" : run.instanceWorld.getName())
+            + ", templatesEnabled=" + templateRuntimeManager.isEnabled());
         loadStageAsync(
             run,
             nextStage,
