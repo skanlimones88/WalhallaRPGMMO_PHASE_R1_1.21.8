@@ -6,6 +6,7 @@ import walhalla.mmo.core.managers.EconomyManager;
 import walhalla.mmo.core.managers.PlayerDataManager;
 import walhalla.mmo.core.managers.WeaponPathManager;
 import walhalla.mmo.core.managers.XPManager;
+import walhalla.mmo.core.stats.AccumulativeStatManager;
 
 /**
  * Global access point for WalhallaCore services.
@@ -37,6 +38,7 @@ public final class WalhallaAPI {
     private GuildsAPI guildsAPI;
 
     private final CombatStatsProvider combatStatsProvider = new CombatStatsProvider();
+    private final AccumulativeStatManager statsManager = new AccumulativeStatManager();
 
     private WalhallaAPI(PlayerDataManager playerDataManager,
                         BranchManager branchManager,
@@ -83,6 +85,13 @@ public final class WalhallaAPI {
     public PendingPayoutProvider getPendingPayoutProvider() { return pendingPayoutProvider; }
 
     public CombatStatsProvider getCombatStats() { return combatStatsProvider; }
+
+    /**
+     * Returns the centralised {@link AccumulativeStatManager}. Never {@code null}
+     * once {@link #init} has run. Read {@link walhalla.mmo.core.stats.Stat} values via
+     * {@code WalhallaAPI.get().stats().get(Stat.ATTACK_DAMAGE, livingEntity)}.
+     */
+    public AccumulativeStatManager stats() { return statsManager; }
 
     public void registerActionBar(ActionBarCoordinator coordinator) { this.actionBarCoordinator = coordinator; }
     /** May be null if WalhallaCore is not fully initialised — always null-check. */

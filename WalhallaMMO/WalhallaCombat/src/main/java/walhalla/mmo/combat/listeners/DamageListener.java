@@ -32,6 +32,7 @@ import walhalla.mmo.combat.status.StatusEffectManager;
 import walhalla.mmo.combat.util.FloatingDamageNumber;
 import walhalla.mmo.combat.util.HitstopManager;
 import walhalla.mmo.combat.service.CombatService;
+import walhalla.mmo.combat.stats.StatsDamageHook;
 import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.CombatStats;
 import walhalla.mmo.core.api.WalhallaAPI;
@@ -176,6 +177,13 @@ public class DamageListener implements Listener {
                 attacker, victim, event.getDamage(), damageType, effectiveWeaponKey, elements, combined);
             if (isCrit) finalDamage *= CRIT_MULTIPLIER;
         }
+
+        // ── Stats pipeline hook (WalhallaCore AccumulativeStatManager) ───────
+        // v1: apply attacker's ATTACK_DAMAGE stat as a flat bonus in front of the
+        // existing DamageCalculator. Crit/elemental/resist stats will be wired in a
+        // later pass — search for "StatsDamageHook" to extend.
+        double statsBonus = StatsDamageHook.extraFlatDamage(attacker);
+        if (statsBonus > 0.0D) finalDamage += statsBonus;
 
         // ── Fire WalhallaDamageEvent ──────────────────────────────────────────
         WalhallaDamageEvent walhallaEvent = new WalhallaDamageEvent(

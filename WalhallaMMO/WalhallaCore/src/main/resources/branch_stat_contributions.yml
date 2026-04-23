@@ -1,0 +1,59 @@
+# WalhallaMMO — per-level stat contributions per branch.
+#
+# Shape: <branch>.<stat>: <per_level_value>
+# - branch  = enum name of walhalla.mmo.core.api.player.Branch (GUERRERO, MAGO, TANQUE,
+#             CAZADOR, LENYADOR, MINERO, HERRERO, PESCADOR, DON_HIERBAS)
+# - stat    = enum name of walhalla.mmo.core.stats.Stat (MAX_HEALTH, ATTACK_DAMAGE, ...)
+# - value   = double; contribution added PER LEVEL earned in that branch.
+#
+# Final contribution  = level * value (additive, pre-clamp).
+#
+# These numbers are v1 baselines tuned for the level-50 cap documented in
+# XPManager.MAX_BRANCH_LEVEL. Designers: tweak freely — no code rebuild required.
+
+GUERRERO:
+  MAX_HEALTH: 1.0
+  ATTACK_DAMAGE: 0.5
+  ARMOR: 0.2
+
+MAGO:
+  MAX_MANA: 4.0
+  MANA_REGEN: 0.05
+  ARCANE_DAMAGE: 0.8
+  FIRE_DAMAGE: 0.4
+  ICE_DAMAGE: 0.4
+  LIGHTNING_DAMAGE: 0.4
+
+TANQUE:
+  MAX_HEALTH: 2.0
+  ARMOR: 0.8
+  MAGIC_RESIST: 0.4
+  THORNS: 0.2
+
+CAZADOR:
+  ATTACK_DAMAGE: 0.3
+  CRIT_CHANCE: 0.5
+  MOVEMENT_SPEED: 0.001
+  ATTACK_SPEED: 0.02
+
+LENYADOR:
+  XP_GAIN_MULT: 0.01
+  LUCK: 0.2
+
+MINERO:
+  COIN_GAIN_MULT: 0.01
+  LUCK: 0.3
+  MAX_HEALTH: 0.4
+
+HERRERO:
+  ARMOR: 0.3
+  COIN_GAIN_MULT: 0.015
+
+PESCADOR:
+  LUCK: 0.5
+  XP_GAIN_MULT: 0.008
+
+DON_HIERBAS:
+  HEALTH_REGEN: 0.03
+  MANA_REGEN: 0.02
+  MAX_MANA: 1.0

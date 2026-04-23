@@ -20,6 +20,12 @@ import walhalla.mmo.core.managers.PlayerDataManager;
 import walhalla.mmo.core.managers.WeaponPathManager;
 import walhalla.mmo.core.managers.XPManager;
 import walhalla.mmo.core.persistence.DatabaseManager;
+import walhalla.mmo.core.stats.AccumulativeStatManager;
+import walhalla.mmo.core.stats.BranchStatContributionsLoader;
+import walhalla.mmo.core.stats.Stat;
+import walhalla.mmo.core.stats.listeners.StatsInvalidationListener;
+import walhalla.mmo.core.stats.sources.EquipmentStatSource;
+import walhalla.mmo.core.stats.sources.PotionEffectStatSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -85,6 +91,29 @@ public class ValhallaCorePlugin extends JavaPlugin {
         // API singleton
         WalhallaAPI.init(playerDataManager, branchManager, weaponPathManager, economyManager, xpManager);
         WalhallaAPI.get().registerActionBar(new ActionBarCoordinator(this));
+
+        // ── Stats pipeline ──────────────────────────────────────────────
+        // Register built-in stat sources: branch-level (YAML), equipment (PDC),
+        // potion effects (v1 minimal set). Then start the invalidation listener.
+        saveResource("branch_stat_contributions.yml", /* replace = */ false);
+        AccumulativeStatManager stats = WalhallaAPI.get().stats();
+        BranchStatContributionsLoader.loadAndRegister(this, stats);
+        for (Stat stat : Stat.values()) {
+            stats.register(stat, new EquipmentStatSource(stat));
+        }
+        stats.register(Stat.MOVEMENT_SPEED,
+            new PotionEffectStatSource(Stat.MOVEMENT_SPEED,
+                org.bukkit.potion.PotionEffectType.SPEED, 0.02D));
+        stats.register(Stat.ATTACK_DAMAGE,
+            new PotionEffectStatSource(Stat.ATTACK_DAMAGE,
+                org.bukkit.potion.PotionEffectType.STRENGTH, 3.0D));
+        stats.register(Stat.HEALTH_REGEN,
+            new PotionEffectStatSource(Stat.HEALTH_REGEN,
+                org.bukkit.potion.PotionEffectType.REGENERATION, 0.5D));
+        getServer().getPluginManager().registerEvents(
+            new StatsInvalidationListener(this, stats), this);
+        getLogger().info("[WalhallaCore] Stats pipeline online — "
+            + stats.totalSourcesRegistered() + " sources registered.");
 
         // Listeners
         getServer().getPluginManager().registerEvents(new PlayerListener(playerDataManager, xpManager), this);
