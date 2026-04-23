@@ -1,5 +1,9 @@
 package walhalla.mmo.events;
 
+import walhalla.mmo.events.ambient.AmbientEventsConfig;
+import walhalla.mmo.events.ambient.AuroraListener;
+import walhalla.mmo.events.ambient.MeteorShowerManager;
+import walhalla.mmo.events.ambient.WanderingTraderManager;
 import walhalla.mmo.events.boss.WorldBossManager;
 import walhalla.mmo.events.boss.WorldBossType;
 import walhalla.mmo.events.commands.*;
@@ -23,6 +27,9 @@ public class WalhallaEventsPlugin extends JavaPlugin {
     private GloriaManager gloriaManager;
     private WorldBossManager bossManager;
     private DailyObjectiveManager dailyManager;
+
+    private MeteorShowerManager meteorShower;
+    private WanderingTraderManager wanderingTrader;
 
     @Override
     public void onEnable() {
@@ -62,11 +69,31 @@ public class WalhallaEventsPlugin extends JavaPlugin {
         // Weekly boss scheduler
         scheduleWeeklyBossAnnouncements();
 
+        // ── Ambient world events ──────────────────────────────────────────────
+        AmbientEventsConfig ambientCfg = new AmbientEventsConfig(this);
+
+        if (ambientCfg.isAuroraEnabled()) {
+            pm.registerEvents(new AuroraListener(this), this);
+        }
+
+        if (ambientCfg.isMeteorEnabled()) {
+            meteorShower = new MeteorShowerManager(this, ambientCfg);
+            meteorShower.start();
+        }
+
+        if (ambientCfg.isTraderEnabled()) {
+            wanderingTrader = new WanderingTraderManager(this, ambientCfg);
+            pm.registerEvents(wanderingTrader, this);
+            wanderingTrader.start();
+        }
+
         getLogger().info("WalhallaEvents enabled.");
     }
 
     @Override
     public void onDisable() {
+        if (meteorShower != null) meteorShower.stop();
+        if (wanderingTrader != null) wanderingTrader.stop();
         if (db != null) db.close();
         getLogger().info("WalhallaEvents disabled.");
     }

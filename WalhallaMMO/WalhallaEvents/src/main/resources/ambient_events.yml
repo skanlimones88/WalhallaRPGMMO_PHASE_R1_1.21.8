@@ -1,0 +1,10 @@
+aurora:
+  enabled: true
+meteor-shower:
+  enabled: true
+  interval-minutes: 180
+  min-players: 2
+wandering-trader:
+  enabled: true
+  interval-minutes: 240
+  lifespan-minutes: 10
