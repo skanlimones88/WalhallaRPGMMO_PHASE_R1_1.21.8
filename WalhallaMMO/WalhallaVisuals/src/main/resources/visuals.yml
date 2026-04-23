@@ -184,3 +184,15 @@ party_frame:
   enabled: true
   tick_interval: 10
   show_self: false
+
+# ---------------------------------------------------------------------------
+# Spell cooldown ticker — posts "✦ {Spell} ready" on the action bar the
+# instant a spell transitions off cooldown. Since spells are cast instantly
+# (no cast time), this READY signal is the useful feedback rather than a
+# traditional cast bar. Requires WalhallaSpells to be installed.
+#   tick_interval — ticks between cooldown diffs (10 = 0.5 s, fine-grained
+#                   enough that the READY message feels instant)
+# ---------------------------------------------------------------------------
+spell_cooldown:
+  ticker_enabled: true
+  tick_interval:  10

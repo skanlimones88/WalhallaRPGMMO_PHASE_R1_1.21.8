@@ -76,11 +76,12 @@ public class WalhallaSpellsPlugin extends JavaPlugin {
 
     public static WalhallaSpellsPlugin getInstance() { return instance; }
 
-    public SpellRegistry      getSpellRegistry()      { return spellRegistry; }
-    public ManaManager        getManaManager()         { return manaManager; }
-    public PassiveAuraManager getPassiveAuraManager()  { return passiveAuraManager; }
-    public SpellScrollItem    getScrollItem()          { return scrollItem; }
-    public GrimoireItem       getGrimoireItem()        { return grimoireItem; }
+    public SpellRegistry        getSpellRegistry()      { return spellRegistry; }
+    public ManaManager          getManaManager()         { return manaManager; }
+    public PassiveAuraManager   getPassiveAuraManager()  { return passiveAuraManager; }
+    public SpellCooldownManager getCooldownManager()     { return cooldownManager; }
+    public SpellScrollItem      getScrollItem()          { return scrollItem; }
+    public GrimoireItem         getGrimoireItem()        { return grimoireItem; }
 
     /** Notify WalhallaSpells that a player chose a STAFF subrama. */
     public void notifyStaffSubrama(java.util.UUID uuid, String subrama) {

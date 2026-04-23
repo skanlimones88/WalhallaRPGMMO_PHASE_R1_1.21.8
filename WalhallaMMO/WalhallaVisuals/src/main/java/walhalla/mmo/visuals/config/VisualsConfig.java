@@ -114,6 +114,10 @@ public final class VisualsConfig {
     public static final long    DEFAULT_PARTY_FRAME_TICK_INTERVAL = 10L;
     public static final boolean DEFAULT_PARTY_FRAME_SHOW_SELF = false;
 
+    // Spell cooldown ticker — "✦ {Spell} ready" action-bar when a cooldown ends
+    public static final boolean DEFAULT_SPELL_COOLDOWN_TICKER_ENABLED = true;
+    public static final long    DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL = 10L;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -188,6 +192,9 @@ public final class VisualsConfig {
     private volatile boolean partyFrameEnabled = DEFAULT_PARTY_FRAME_ENABLED;
     private volatile long    partyFrameTickInterval = DEFAULT_PARTY_FRAME_TICK_INTERVAL;
     private volatile boolean partyFrameShowSelf = DEFAULT_PARTY_FRAME_SHOW_SELF;
+
+    private volatile boolean spellCooldownTickerEnabled  = DEFAULT_SPELL_COOLDOWN_TICKER_ENABLED;
+    private volatile long    spellCooldownTickerInterval = DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -321,6 +328,12 @@ public final class VisualsConfig {
             partyFrameShowSelf     = yaml.getBoolean(
                     "party_frame.show_self", DEFAULT_PARTY_FRAME_SHOW_SELF);
 
+            // Spell cooldown ticker
+            spellCooldownTickerEnabled  = yaml.getBoolean(
+                    "spell_cooldown.ticker_enabled", DEFAULT_SPELL_COOLDOWN_TICKER_ENABLED);
+            spellCooldownTickerInterval = yaml.getLong(
+                    "spell_cooldown.tick_interval", DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL);
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -414,6 +427,10 @@ public final class VisualsConfig {
     public boolean partyFrameEnabled()     { return partyFrameEnabled; }
     public long  partyFrameTickInterval()  { return partyFrameTickInterval; }
     public boolean partyFrameShowSelf()    { return partyFrameShowSelf; }
+
+    // Spell cooldown ticker
+    public boolean spellCooldownTickerEnabled()  { return spellCooldownTickerEnabled; }
+    public long    spellCooldownTickerInterval() { return spellCooldownTickerInterval; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

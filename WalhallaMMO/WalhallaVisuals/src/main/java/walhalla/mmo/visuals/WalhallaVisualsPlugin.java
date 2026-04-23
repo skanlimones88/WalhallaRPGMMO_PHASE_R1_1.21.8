@@ -26,6 +26,7 @@ import walhalla.mmo.visuals.progression.LevelUpCelebration;
 import walhalla.mmo.visuals.progression.RankUpCeremony;
 import walhalla.mmo.visuals.progression.ZoneEntryTitleCard;
 import walhalla.mmo.visuals.service.VisualPulseService;
+import walhalla.mmo.visuals.spells.SpellCooldownTicker;
 import walhalla.mmo.visuals.spells.SpellVfxListener;
 import walhalla.mmo.visuals.spells.SpellVfxRegistry;
 
@@ -36,6 +37,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private StatusHudTask statusHudTask;
     private SidebarHudTask sidebarHudTask;
     private PartyFrameTask partyFrameTask;
+    private SpellCooldownTicker spellCooldownTicker;
     private ActionBarCoordinator actionBar;
     private VisualsConfig visualsConfig;
 
@@ -137,6 +139,18 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
             getServer().getPluginManager().registerEvents(
                     new BossIntroCinematic(this, visualsConfig), this);
         }
+
+        // Spell cooldown ticker — posts "✦ {Spell} ready" on the action bar
+        // the instant a cooldown ends. Gated on WalhallaSpells so the spells
+        // package never resolves on servers without it.
+        var spellsPlugin = getServer().getPluginManager().getPlugin("WalhallaSpells");
+        if (spellsPlugin instanceof walhalla.mmo.spells.WalhallaSpellsPlugin wsp) {
+            spellCooldownTicker = new SpellCooldownTicker(
+                    this, visualsConfig, actionBar,
+                    wsp.getCooldownManager(), wsp.getSpellRegistry());
+            getServer().getPluginManager().registerEvents(spellCooldownTicker, this);
+            spellCooldownTicker.start();
+        }
         // === /HUD layer ===
 
         // === /walhallavisuals reload ===
@@ -157,6 +171,10 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         if (actionBar != null) {
             actionBar.shutdown();
             actionBar = null;
+        }
+        if (spellCooldownTicker != null) {
+            spellCooldownTicker.stop();
+            spellCooldownTicker = null;
         }
         if (partyFrameTask != null) {
             partyFrameTask.stop();
