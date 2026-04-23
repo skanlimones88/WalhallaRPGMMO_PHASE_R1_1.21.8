@@ -3,7 +3,7 @@ version: 1.5.0
 main: walhalla.mmo.events.WalhallaEventsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
-softdepend: [WalhallaZones, WalhallaGuilds, EliteMobs]
+softdepend: [WalhallaZones, WalhallaGuilds, WalhallaParty, EliteMobs]
 
 commands:
   event:

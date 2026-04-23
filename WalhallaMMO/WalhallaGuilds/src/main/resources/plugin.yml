@@ -8,4 +8,9 @@ softdepend: [WalhallaZones, WalhallaEvents]
 commands:
   guild:
     description: Manage your guild — create, invite, bank, territories
-    usage: /guild <create|invite|accept|deny|kick|leave|disband|deposit|withdraw|promote|transfer|info|list|territory>
+    usage: /guild <create|invite|accept|deny|kick|leave|disband|deposit|withdraw|promote|transfer|info|list|territory|gloria-reset>
+
+permissions:
+  walhalla.guild.admin:
+    description: Admin-level guild commands (gloria-reset, etc.)
+    default: op

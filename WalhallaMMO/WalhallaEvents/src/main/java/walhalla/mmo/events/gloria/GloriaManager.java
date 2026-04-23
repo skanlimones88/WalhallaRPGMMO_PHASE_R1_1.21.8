@@ -158,4 +158,51 @@ public class GloriaManager {
             );
         });
     }
+
+    // ── #172 — Season reset ───────────────────────────────────────────────────
+
+    private static final long SEASON_DURATION_MS = 90L * 24 * 60 * 60 * 1000; // 90 days
+
+    /**
+     * Atomically resets all gloria: async DB wipe + season_start update,
+     * then main-thread cache clear + broadcast.
+     * Called by the daily scheduler and by the admin command.
+     */
+    public void resetAllGloria() {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            long now = System.currentTimeMillis();
+            db.resetAllGloria();
+            db.setSeasonStart(now);
+            // ConcurrentHashMap mutation is safe from async (no Bukkit API called here)
+            gloriaCache.clear();
+            top10Cache = List.of();
+            Bukkit.getScheduler().runTask(plugin, () ->
+                Bukkit.broadcastMessage(
+                    "§6[Season Reset] §eA new gloria season begins! All gloria has been reset.")
+            );
+        });
+    }
+
+    /**
+     * Starts a daily background task that fires the 90-day reset automatically.
+     * Safe to call multiple times — call from onEnable only.
+     * Period: 24 h = 20 ticks/s * 3600 s/h * 24 h = 1_728_000 ticks.
+     */
+    public void startSeasonScheduler() {
+        long periodTicks = 20L * 60 * 60 * 24; // 24 hours
+        plugin.getServer().getScheduler().runTaskTimerAsynchronously(plugin, () -> {
+            long seasonStart = db.getSeasonStart();
+            long now = System.currentTimeMillis();
+            if (seasonStart == 0L) {
+                // First run — initialise season start now, no reset needed
+                db.setSeasonStart(now);
+                return;
+            }
+            if (now - seasonStart >= SEASON_DURATION_MS) {
+                // Reset triggers async work inside; hop to main thread for the outer call
+                // so Bukkit.getScheduler().runTask() is called from an acceptable context.
+                Bukkit.getScheduler().runTask(plugin, this::resetAllGloria);
+            }
+        }, periodTicks, periodTicks);
+    }
 }

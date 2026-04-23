@@ -56,8 +56,9 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
             case "transfer"  -> cmdTransfer(p, args);
             case "info"      -> cmdInfo(p, args);
             case "list"      -> cmdList(p);
-            case "territory" -> cmdTerritory(p, args);
-            default          -> sendHelp(p);
+            case "territory"    -> cmdTerritory(p, args);
+            case "gloria-reset" -> cmdGloriaReset(p, args);
+            default             -> sendHelp(p);
         }
         return true;
     }
@@ -412,6 +413,54 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    // ── #172 Admin gloria reset ───────────────────────────────────────────────
+
+    /**
+     * /guild gloria-reset confirm — permission walhalla.guild.admin
+     * Immediately resets all player gloria and starts a new season.
+     * Requires "confirm" as a safety argument to avoid accidental triggers.
+     * Uses reflection to call GloriaManager#resetAllGloria() to avoid a
+     * circular compile-time dependency (WalhallaGuilds ↔ WalhallaEvents).
+     */
+    private void cmdGloriaReset(Player p, String[] args) {
+        if (!p.hasPermission("walhalla.guild.admin")) {
+            p.sendMessage("§cYou do not have permission to use this command.");
+            return;
+        }
+        if (args.length < 2 || !args[1].equalsIgnoreCase("confirm")) {
+            p.sendMessage("§c§lWARNING: §cThis resets ALL player gloria. Type §f/guild gloria-reset confirm §cto proceed.");
+            return;
+        }
+
+        if (!invokeGloriaReset()) {
+            p.sendMessage("§cWalhallaEvents is not loaded — cannot reset gloria.");
+            return;
+        }
+        p.sendMessage("§6[Season Reset] §eGloria reset initiated by admin.");
+    }
+
+    /**
+     * Resolves WalhallaEventsPlugin → getGloriaManager() → resetAllGloria() via
+     * reflection to avoid a compile-time circular dep.
+     *
+     * @return true if the call succeeded, false if WalhallaEvents is unavailable.
+     */
+    private boolean invokeGloriaReset() {
+        var eventsPlugin = Bukkit.getPluginManager().getPlugin("WalhallaEvents");
+        if (eventsPlugin == null) return false;
+        try {
+            var getGloriaMgr = eventsPlugin.getClass().getMethod("getGloriaManager");
+            Object gloriaManager = getGloriaMgr.invoke(eventsPlugin);
+            if (gloriaManager == null) return false;
+            var resetMethod = gloriaManager.getClass().getMethod("resetAllGloria");
+            resetMethod.invoke(gloriaManager);
+            return true;
+        } catch (Exception e) {
+            plugin.getLogger().warning("guild gloria-reset reflection failed: " + e.getMessage());
+            return false;
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /** Returns guild if player is in one and has the required minimum role, else sends error. */
@@ -470,28 +519,38 @@ public class GuildCommand implements CommandExecutor, TabCompleter {
 
     private void sendHelp(Player p) {
         p.sendMessage("§6=== /guild commands ===");
-        p.sendMessage("§e/guild create <name>       §7— create a guild");
-        p.sendMessage("§e/guild invite <player>     §7— invite a player");
-        p.sendMessage("§e/guild accept / deny       §7— respond to invite");
-        p.sendMessage("§e/guild kick <player>       §7— kick a member");
-        p.sendMessage("§e/guild leave               §7— leave your guild");
-        p.sendMessage("§e/guild disband             §7— disband (leader only)");
-        p.sendMessage("§e/guild deposit <amount>    §7— deposit WCOIN");
-        p.sendMessage("§e/guild withdraw <amount>   §7— withdraw WCOIN (captain+)");
-        p.sendMessage("§e/guild promote <player>    §7— promote to captain");
-        p.sendMessage("§e/guild transfer <player>   §7— transfer leadership");
-        p.sendMessage("§e/guild info [name]         §7— guild info");
-        p.sendMessage("§e/guild list                §7— all guilds");
-        p.sendMessage("§e/guild territory <...>     §7— territory management");
+        p.sendMessage("§e/guild create <name>            §7— create a guild");
+        p.sendMessage("§e/guild invite <player>          §7— invite a player");
+        p.sendMessage("§e/guild accept / deny            §7— respond to invite");
+        p.sendMessage("§e/guild kick <player>            §7— kick a member");
+        p.sendMessage("§e/guild leave                    §7— leave your guild");
+        p.sendMessage("§e/guild disband                  §7— disband (leader only)");
+        p.sendMessage("§e/guild deposit <amount>         §7— deposit WCOIN");
+        p.sendMessage("§e/guild withdraw <amount>        §7— withdraw WCOIN (captain+)");
+        p.sendMessage("§e/guild promote <player>         §7— promote to captain");
+        p.sendMessage("§e/guild transfer <player>        §7— transfer leadership");
+        p.sendMessage("§e/guild info [name]              §7— guild info");
+        p.sendMessage("§e/guild list                     §7— all guilds");
+        p.sendMessage("§e/guild territory <...>          §7— territory management");
+        if (p.hasPermission("walhalla.guild.admin")) {
+            p.sendMessage("§e/guild gloria-reset confirm   §7— admin: reset all gloria (new season)");
+        }
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 1)
-            return List.of("create","invite","accept","deny","kick","leave","disband",
-                           "deposit","withdraw","promote","transfer","info","list","territory");
+        if (args.length == 1) {
+            List<String> base = new ArrayList<>(List.of(
+                "create","invite","accept","deny","kick","leave","disband",
+                "deposit","withdraw","promote","transfer","info","list","territory"));
+            if (sender.hasPermission("walhalla.guild.admin")) base.add("gloria-reset");
+            return base;
+        }
         if (args.length == 2 && args[0].equalsIgnoreCase("territory"))
             return List.of("list","primetime","conquer");
+        if (args.length == 2 && args[0].equalsIgnoreCase("gloria-reset")
+                && sender.hasPermission("walhalla.guild.admin"))
+            return List.of("confirm");
         return Collections.emptyList();
     }
 }
