@@ -13,6 +13,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -27,13 +28,13 @@ import java.util.UUID;
 public class RankUpCeremony {
 
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
-    private static final double GROWL_RADIUS = 30.0D;
-    private static final double GROWL_RADIUS_SQ = GROWL_RADIUS * GROWL_RADIUS;
 
     private final JavaPlugin plugin;
+    private final VisualsConfig config;
 
-    public RankUpCeremony(JavaPlugin plugin) {
+    public RankUpCeremony(JavaPlugin plugin, VisualsConfig config) {
         this.plugin = plugin;
+        this.config = config;
     }
 
     public void trigger(Player player, Branch branch, int newLevel) {
@@ -43,12 +44,27 @@ public class RankUpCeremony {
         String branchColor = BranchColorUtil.legacyColor(branch);
         Color branchFx = BranchColorUtil.fireworkColor(branch);
 
-        // Global broadcast
+        // Broadcast — either global or limited to players inside broadcast_radius
+        // of the hero. Negative radius = global (legacy behaviour).
         String msg = "§6⚔ §e" + player.getName()
                 + " §7alcanzó rango §6" + rankName
                 + " §7en " + branchColor + branch.getDisplayName();
         Component broadcast = LEGACY.deserialize(msg);
-        Bukkit.getServer().broadcast(broadcast);
+        double broadcastRadius = config != null
+                ? config.rankUpBroadcastRadius()
+                : VisualsConfig.DEFAULT_RANKUP_BROADCAST_RADIUS;
+        if (broadcastRadius < 0.0D || player.getLocation().getWorld() == null) {
+            Bukkit.getServer().broadcast(broadcast);
+        } else {
+            double radiusSq = broadcastRadius * broadcastRadius;
+            Location origin = player.getLocation();
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (online.getWorld() != origin.getWorld()) continue;
+                if (online.getLocation().distanceSquared(origin) <= radiusSq) {
+                    online.sendMessage(broadcast);
+                }
+            }
+        }
 
         // Title for the hero
         Title title = Title.title(
@@ -67,33 +83,43 @@ public class RankUpCeremony {
         player.playSound(at, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
         player.playSound(at, Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 1.0f);
 
-        // Ambient growl for nearby players (not the hero — already above)
-        UUID heroId = player.getUniqueId();
-        if (at.getWorld() != null) {
-            for (Player nearby : at.getWorld().getPlayers()) {
-                if (nearby.getUniqueId().equals(heroId)) continue;
-                Location near = nearby.getLocation();
-                if (near.getWorld() != at.getWorld()) continue;
-                if (near.distanceSquared(at) > GROWL_RADIUS_SQ) continue;
-                nearby.playSound(near, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.35f, 1.2f);
+        // Ambient growl for nearby players (not the hero — already above).
+        boolean growlEnabled = config == null || config.rankUpGrowlEnabled();
+        if (growlEnabled) {
+            double growlRadius = config != null ? config.rankUpGrowlRadius() : VisualsConfig.DEFAULT_RANKUP_GROWL_RADIUS;
+            double growlRadiusSq = growlRadius * growlRadius;
+            UUID heroId = player.getUniqueId();
+            if (at.getWorld() != null) {
+                for (Player nearby : at.getWorld().getPlayers()) {
+                    if (nearby.getUniqueId().equals(heroId)) continue;
+                    Location near = nearby.getLocation();
+                    if (near.getWorld() != at.getWorld()) continue;
+                    if (near.distanceSquared(at) > growlRadiusSq) continue;
+                    nearby.playSound(near, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.35f, 1.2f);
+                }
             }
         }
 
-        // Huge firework chain: 3 big fireworks, 6-tick spacing, cycling types.
-        FireworkEffect.Type[] cycle = {
-                FireworkEffect.Type.BALL_LARGE,
-                FireworkEffect.Type.BURST,
-                FireworkEffect.Type.STAR
-        };
-
-        for (int i = 0; i < cycle.length; i++) {
-            final int idx = i;
-            long delay = 1L + (long) i * 6L;
-            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-                if (!player.isOnline()) return;
-                Location spawnAt = player.getLocation().add(0, 1, 0);
-                spawnBigFirework(spawnAt, cycle[idx], branchFx);
-            }, delay);
+        // Huge firework chain — one big firework per entry, 6-tick spacing.
+        boolean fireworkEnabled = config == null || config.rankUpFireworkEnabled();
+        int fireworkCount = config != null
+                ? Math.max(0, config.rankUpFireworkCount())
+                : VisualsConfig.DEFAULT_RANKUP_FIREWORK_COUNT;
+        if (fireworkEnabled && fireworkCount > 0) {
+            final FireworkEffect.Type[] cycle = {
+                    FireworkEffect.Type.BALL_LARGE,
+                    FireworkEffect.Type.BURST,
+                    FireworkEffect.Type.STAR
+            };
+            for (int i = 0; i < fireworkCount; i++) {
+                final int idx = i;
+                long delay = 1L + (long) i * 6L;
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                    if (!player.isOnline()) return;
+                    Location spawnAt = player.getLocation().add(0, 1, 0);
+                    spawnBigFirework(spawnAt, cycle[idx % cycle.length], branchFx);
+                }, delay);
+            }
         }
     }
 

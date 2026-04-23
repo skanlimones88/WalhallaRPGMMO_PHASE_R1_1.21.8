@@ -1,0 +1,347 @@
+package walhalla.mmo.visuals.config;
+
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.logging.Level;
+
+import walhalla.mmo.zones.api.ZoneType;
+
+/**
+ * Typed, hot-reloadable wrapper around {@code visuals.yml}.
+ *
+ * <p>Everything in this class follows the rule: <strong>missing keys fall back
+ * to the hard-coded {@code DEFAULT_*} constants</strong>, so an untouched
+ * config file (or a file that is out of date w.r.t. a newer plugin build)
+ * produces exactly the same behaviour as the previous hand-coded values.</p>
+ *
+ * <p>Thread model: the YAML is loaded on {@link #reload()}, which is only ever
+ * called from the main thread (plugin enable, command handler). All getters
+ * read plain-old volatile primitives, so listeners on the main thread can call
+ * them freely and asynchronous callers that happen to slip through will read
+ * a consistent snapshot (each field is an AtomicReference / volatile).</p>
+ */
+public final class VisualsConfig {
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Hard-coded defaults — kept in sync with the pre-config behaviour of each
+    // listener. Public so individual classes can reference the same values as
+    // a literal fallback if they ever need to bypass the config.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Nameplate
+    public static final long    DEFAULT_NAMEPLATE_REFRESH_TICKS = 100L;
+
+    // Chat
+    public static final boolean DEFAULT_CHAT_ENABLED = true;
+
+    // Level-up
+    public static final boolean DEFAULT_LEVELUP_TITLE_ENABLED = true;
+    public static final int     DEFAULT_LEVELUP_TITLE_FADE_IN_MS  = 200;
+    public static final int     DEFAULT_LEVELUP_TITLE_STAY_MS     = 1_750;
+    public static final int     DEFAULT_LEVELUP_TITLE_FADE_OUT_MS = 400;
+    public static final boolean DEFAULT_LEVELUP_FIREWORK_ENABLED = true;
+    public static final int     DEFAULT_LEVELUP_TOTEM_BURST_COUNT = 50;
+
+    // Rank-up
+    public static final boolean DEFAULT_RANKUP_FIREWORK_ENABLED = true;
+    public static final int     DEFAULT_RANKUP_FIREWORK_COUNT   = 3;
+    public static final double  DEFAULT_RANKUP_BROADCAST_RADIUS = -1.0D; // <0 = global
+    public static final boolean DEFAULT_RANKUP_GROWL_ENABLED = true;
+    public static final double  DEFAULT_RANKUP_GROWL_RADIUS  = 30.0D;
+
+    // Zone title card
+    public static final boolean DEFAULT_ZONE_TITLE_ENABLED = true;
+    public static final long    DEFAULT_ZONE_DEBOUNCE_MS   = 10_000L;
+
+    // Status HUD
+    public static final boolean DEFAULT_STATUS_HUD_ENABLED = true;
+    public static final long    DEFAULT_STATUS_HUD_TICK_INTERVAL = 10L;
+    public static final char    DEFAULT_STATUS_HUD_BAR_FILLED = '▰'; // ▰
+    public static final char    DEFAULT_STATUS_HUD_BAR_EMPTY  = '▱'; // ▱
+
+    // Weapon trail
+    public static final boolean DEFAULT_WEAPON_TRAIL_ENABLED = true;
+    public static final double  DEFAULT_WEAPON_TRAIL_INTENSITY = 1.0D;
+
+    // Kill feed
+    public static final boolean DEFAULT_KILLFEED_SUBTITLE_ENABLED = true;
+    public static final boolean DEFAULT_KILLFEED_BOSS_BROADCAST_ENABLED = true;
+
+    // Spell VFX
+    public static final boolean DEFAULT_SPELLVFX_ENABLED = true;
+    public static final double  DEFAULT_SPELLVFX_DENSITY = 1.0D;
+
+    // Combat feedback / damage numbers
+    public static final boolean DEFAULT_DAMAGE_NUMBERS_ENABLED = true;
+    public static final boolean DEFAULT_CRIT_FLASH_ENABLED = true;
+    public static final boolean DEFAULT_DEATH_BURST_ENABLED = true;
+    public static final int     DEFAULT_DAMAGE_TTL_NON_CRIT_TICKS = 20;
+    public static final int     DEFAULT_DAMAGE_TTL_CRIT_TICKS     = 30;
+
+    // XP gain ticker
+    public static final boolean DEFAULT_XPTICKER_ENABLED = true;
+    public static final long    DEFAULT_XPTICKER_DEBOUNCE_MS = 400L;
+    public static final int     DEFAULT_XPTICKER_TTL_TICKS = 40;
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // State
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private final JavaPlugin plugin;
+    private final File file;
+
+    // Flat typed fields — volatile so a reload from the command handler is
+    // visible to listeners that may dispatch events from other threads.
+    private volatile long    nameplateRefreshTicks = DEFAULT_NAMEPLATE_REFRESH_TICKS;
+
+    private volatile boolean chatEnabled = DEFAULT_CHAT_ENABLED;
+
+    private volatile boolean levelUpTitleEnabled = DEFAULT_LEVELUP_TITLE_ENABLED;
+    private volatile int     levelUpTitleFadeInMs  = DEFAULT_LEVELUP_TITLE_FADE_IN_MS;
+    private volatile int     levelUpTitleStayMs    = DEFAULT_LEVELUP_TITLE_STAY_MS;
+    private volatile int     levelUpTitleFadeOutMs = DEFAULT_LEVELUP_TITLE_FADE_OUT_MS;
+    private volatile boolean levelUpFireworkEnabled = DEFAULT_LEVELUP_FIREWORK_ENABLED;
+    private volatile int     levelUpTotemBurstCount = DEFAULT_LEVELUP_TOTEM_BURST_COUNT;
+
+    private volatile boolean rankUpFireworkEnabled = DEFAULT_RANKUP_FIREWORK_ENABLED;
+    private volatile int     rankUpFireworkCount   = DEFAULT_RANKUP_FIREWORK_COUNT;
+    private volatile double  rankUpBroadcastRadius = DEFAULT_RANKUP_BROADCAST_RADIUS;
+    private volatile boolean rankUpGrowlEnabled = DEFAULT_RANKUP_GROWL_ENABLED;
+    private volatile double  rankUpGrowlRadius  = DEFAULT_RANKUP_GROWL_RADIUS;
+
+    private volatile boolean zoneTitleEnabled = DEFAULT_ZONE_TITLE_ENABLED;
+    private volatile long    zoneDebounceMs   = DEFAULT_ZONE_DEBOUNCE_MS;
+    private volatile Map<ZoneType, Boolean> zoneTypeEnabled =
+            Collections.unmodifiableMap(defaultZoneTypeMap());
+
+    private volatile boolean statusHudEnabled = DEFAULT_STATUS_HUD_ENABLED;
+    private volatile long    statusHudTickInterval = DEFAULT_STATUS_HUD_TICK_INTERVAL;
+    private volatile char    statusHudBarFilled = DEFAULT_STATUS_HUD_BAR_FILLED;
+    private volatile char    statusHudBarEmpty  = DEFAULT_STATUS_HUD_BAR_EMPTY;
+
+    private volatile boolean weaponTrailEnabled = DEFAULT_WEAPON_TRAIL_ENABLED;
+    private volatile double  weaponTrailIntensity = DEFAULT_WEAPON_TRAIL_INTENSITY;
+
+    private volatile boolean killFeedSubtitleEnabled = DEFAULT_KILLFEED_SUBTITLE_ENABLED;
+    private volatile boolean killFeedBossBroadcastEnabled = DEFAULT_KILLFEED_BOSS_BROADCAST_ENABLED;
+
+    private volatile boolean spellVfxEnabled = DEFAULT_SPELLVFX_ENABLED;
+    private volatile double  spellVfxDensity = DEFAULT_SPELLVFX_DENSITY;
+
+    private volatile boolean damageNumbersEnabled = DEFAULT_DAMAGE_NUMBERS_ENABLED;
+    private volatile boolean critFlashEnabled = DEFAULT_CRIT_FLASH_ENABLED;
+    private volatile boolean deathBurstEnabled = DEFAULT_DEATH_BURST_ENABLED;
+    private volatile int     damageTtlNonCritTicks = DEFAULT_DAMAGE_TTL_NON_CRIT_TICKS;
+    private volatile int     damageTtlCritTicks    = DEFAULT_DAMAGE_TTL_CRIT_TICKS;
+
+    private volatile boolean xpTickerEnabled = DEFAULT_XPTICKER_ENABLED;
+    private volatile long    xpTickerDebounceMs = DEFAULT_XPTICKER_DEBOUNCE_MS;
+    private volatile int     xpTickerTtlTicks = DEFAULT_XPTICKER_TTL_TICKS;
+
+    public VisualsConfig(JavaPlugin plugin) {
+        this.plugin = plugin;
+        this.file = new File(plugin.getDataFolder(), "visuals.yml");
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Life-cycle
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Copy the packaged default {@code visuals.yml} into the plugin data folder
+     * if it doesn't already exist, then load it into memory. Call once on enable.
+     */
+    public void saveDefaultAndLoad() {
+        if (!file.exists()) {
+            plugin.saveResource("visuals.yml", false);
+        }
+        reload();
+    }
+
+    /**
+     * Re-read {@code visuals.yml} from disk, updating every field in place.
+     * Safe to call repeatedly at runtime (e.g. from the reload command).
+     */
+    public void reload() {
+        FileConfiguration yaml;
+        if (file.exists()) {
+            yaml = YamlConfiguration.loadConfiguration(file);
+        } else {
+            // Fall back to empty config — every getter below has a default.
+            yaml = new YamlConfiguration();
+        }
+
+        try {
+            // Nameplates
+            nameplateRefreshTicks = yaml.getLong(
+                    "nameplates.refresh_period_ticks", DEFAULT_NAMEPLATE_REFRESH_TICKS);
+
+            // Chat
+            chatEnabled = yaml.getBoolean("chat.enabled", DEFAULT_CHAT_ENABLED);
+
+            // Level-up
+            levelUpTitleEnabled    = yaml.getBoolean("level_up.title.enabled", DEFAULT_LEVELUP_TITLE_ENABLED);
+            levelUpTitleFadeInMs   = yaml.getInt("level_up.title.fade_in_ms",  DEFAULT_LEVELUP_TITLE_FADE_IN_MS);
+            levelUpTitleStayMs     = yaml.getInt("level_up.title.stay_ms",     DEFAULT_LEVELUP_TITLE_STAY_MS);
+            levelUpTitleFadeOutMs  = yaml.getInt("level_up.title.fade_out_ms", DEFAULT_LEVELUP_TITLE_FADE_OUT_MS);
+            levelUpFireworkEnabled = yaml.getBoolean("level_up.firework.enabled", DEFAULT_LEVELUP_FIREWORK_ENABLED);
+            levelUpTotemBurstCount = yaml.getInt("level_up.totem_burst_count", DEFAULT_LEVELUP_TOTEM_BURST_COUNT);
+
+            // Rank-up
+            rankUpFireworkEnabled = yaml.getBoolean("rank_up.firework.enabled", DEFAULT_RANKUP_FIREWORK_ENABLED);
+            rankUpFireworkCount   = yaml.getInt("rank_up.firework.count", DEFAULT_RANKUP_FIREWORK_COUNT);
+            rankUpBroadcastRadius = yaml.getDouble("rank_up.broadcast_radius", DEFAULT_RANKUP_BROADCAST_RADIUS);
+            rankUpGrowlEnabled    = yaml.getBoolean("rank_up.growl.enabled", DEFAULT_RANKUP_GROWL_ENABLED);
+            rankUpGrowlRadius     = yaml.getDouble("rank_up.growl.radius", DEFAULT_RANKUP_GROWL_RADIUS);
+
+            // Zone title card
+            zoneTitleEnabled = yaml.getBoolean("zone.title_card.enabled", DEFAULT_ZONE_TITLE_ENABLED);
+            zoneDebounceMs   = Math.max(0L, Math.round(
+                    yaml.getDouble("zone.title_card.debounce_seconds", DEFAULT_ZONE_DEBOUNCE_MS / 1000.0D) * 1000.0D));
+            zoneTypeEnabled  = loadZoneTypeMap(yaml);
+
+            // Status HUD
+            statusHudEnabled       = yaml.getBoolean("status_hud.enabled", DEFAULT_STATUS_HUD_ENABLED);
+            statusHudTickInterval  = yaml.getLong("status_hud.tick_interval", DEFAULT_STATUS_HUD_TICK_INTERVAL);
+            statusHudBarFilled     = firstChar(
+                    yaml.getString("status_hud.bar_chars.filled"), DEFAULT_STATUS_HUD_BAR_FILLED);
+            statusHudBarEmpty      = firstChar(
+                    yaml.getString("status_hud.bar_chars.empty"),  DEFAULT_STATUS_HUD_BAR_EMPTY);
+
+            // Weapon trail
+            weaponTrailEnabled   = yaml.getBoolean("weapon_trail.enabled", DEFAULT_WEAPON_TRAIL_ENABLED);
+            weaponTrailIntensity = clamp(
+                    yaml.getDouble("weapon_trail.intensity", DEFAULT_WEAPON_TRAIL_INTENSITY), 0.0D, 2.0D);
+
+            // Kill feed
+            killFeedSubtitleEnabled      = yaml.getBoolean(
+                    "kill_feed.subtitle_enabled", DEFAULT_KILLFEED_SUBTITLE_ENABLED);
+            killFeedBossBroadcastEnabled = yaml.getBoolean(
+                    "kill_feed.boss_broadcast_enabled", DEFAULT_KILLFEED_BOSS_BROADCAST_ENABLED);
+
+            // Spell VFX
+            spellVfxEnabled = yaml.getBoolean("spells.vfx.enabled", DEFAULT_SPELLVFX_ENABLED);
+            spellVfxDensity = clamp(
+                    yaml.getDouble("spells.vfx.density_multiplier", DEFAULT_SPELLVFX_DENSITY), 0.0D, 2.0D);
+
+            // Combat feedback
+            damageNumbersEnabled  = yaml.getBoolean("damage_numbers.enabled",     DEFAULT_DAMAGE_NUMBERS_ENABLED);
+            critFlashEnabled      = yaml.getBoolean("damage_numbers.crit_flash",  DEFAULT_CRIT_FLASH_ENABLED);
+            deathBurstEnabled     = yaml.getBoolean("damage_numbers.death_burst", DEFAULT_DEATH_BURST_ENABLED);
+            damageTtlNonCritTicks = yaml.getInt(
+                    "damage_numbers.ttl_non_crit_ticks", DEFAULT_DAMAGE_TTL_NON_CRIT_TICKS);
+            damageTtlCritTicks    = yaml.getInt(
+                    "damage_numbers.ttl_crit_ticks",     DEFAULT_DAMAGE_TTL_CRIT_TICKS);
+
+            // XP ticker
+            xpTickerEnabled    = yaml.getBoolean("xp_ticker.enabled", DEFAULT_XPTICKER_ENABLED);
+            xpTickerDebounceMs = yaml.getLong("xp_ticker.debounce_ms", DEFAULT_XPTICKER_DEBOUNCE_MS);
+            xpTickerTtlTicks   = yaml.getInt("xp_ticker.ttl_ticks", DEFAULT_XPTICKER_TTL_TICKS);
+
+        } catch (Throwable t) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Getters — grouped to mirror the YAML layout
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // Nameplates
+    public long  nameplateRefreshTicks()   { return nameplateRefreshTicks; }
+
+    // Chat
+    public boolean chatEnabled()           { return chatEnabled; }
+
+    // Level-up
+    public boolean levelUpTitleEnabled()   { return levelUpTitleEnabled; }
+    public int  levelUpTitleFadeInMs()     { return levelUpTitleFadeInMs; }
+    public int  levelUpTitleStayMs()       { return levelUpTitleStayMs; }
+    public int  levelUpTitleFadeOutMs()    { return levelUpTitleFadeOutMs; }
+    public boolean levelUpFireworkEnabled() { return levelUpFireworkEnabled; }
+    public int  levelUpTotemBurstCount()   { return levelUpTotemBurstCount; }
+
+    // Rank-up
+    public boolean rankUpFireworkEnabled() { return rankUpFireworkEnabled; }
+    public int  rankUpFireworkCount()      { return rankUpFireworkCount; }
+    public double rankUpBroadcastRadius()  { return rankUpBroadcastRadius; }
+    public boolean rankUpGrowlEnabled()    { return rankUpGrowlEnabled; }
+    public double rankUpGrowlRadius()      { return rankUpGrowlRadius; }
+
+    // Zone title card
+    public boolean zoneTitleEnabled()      { return zoneTitleEnabled; }
+    public long  zoneDebounceMs()          { return zoneDebounceMs; }
+    public boolean zoneTypeEnabled(ZoneType type) {
+        if (type == null) return false;
+        Boolean v = zoneTypeEnabled.get(type);
+        return v == null ? true : v;
+    }
+
+    // Status HUD
+    public boolean statusHudEnabled()      { return statusHudEnabled; }
+    public long  statusHudTickInterval()   { return statusHudTickInterval; }
+    public char  statusHudBarFilled()      { return statusHudBarFilled; }
+    public char  statusHudBarEmpty()       { return statusHudBarEmpty; }
+
+    // Weapon trail
+    public boolean weaponTrailEnabled()    { return weaponTrailEnabled; }
+    public double weaponTrailIntensity()   { return weaponTrailIntensity; }
+
+    // Kill feed
+    public boolean killFeedSubtitleEnabled()      { return killFeedSubtitleEnabled; }
+    public boolean killFeedBossBroadcastEnabled() { return killFeedBossBroadcastEnabled; }
+
+    // Spell VFX
+    public boolean spellVfxEnabled()       { return spellVfxEnabled; }
+    public double spellVfxDensity()        { return spellVfxDensity; }
+
+    // Combat feedback / damage numbers
+    public boolean damageNumbersEnabled()  { return damageNumbersEnabled; }
+    public boolean critFlashEnabled()      { return critFlashEnabled; }
+    public boolean deathBurstEnabled()     { return deathBurstEnabled; }
+    public int  damageTtlNonCritTicks()    { return damageTtlNonCritTicks; }
+    public int  damageTtlCritTicks()       { return damageTtlCritTicks; }
+
+    // XP ticker
+    public boolean xpTickerEnabled()       { return xpTickerEnabled; }
+    public long  xpTickerDebounceMs()      { return xpTickerDebounceMs; }
+    public int  xpTickerTtlTicks()         { return xpTickerTtlTicks; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static Map<ZoneType, Boolean> defaultZoneTypeMap() {
+        EnumMap<ZoneType, Boolean> out = new EnumMap<>(ZoneType.class);
+        for (ZoneType t : ZoneType.values()) out.put(t, true);
+        return out;
+    }
+
+    private static Map<ZoneType, Boolean> loadZoneTypeMap(FileConfiguration yaml) {
+        EnumMap<ZoneType, Boolean> out = new EnumMap<>(ZoneType.class);
+        for (ZoneType t : ZoneType.values()) {
+            String key = "zone.title_card.per_type." + t.name().toLowerCase(Locale.ROOT);
+            out.put(t, yaml.getBoolean(key, true));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    private static char firstChar(String s, char fallback) {
+        if (s == null || s.isEmpty()) return fallback;
+        return s.charAt(0);
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        if (v < lo) return lo;
+        if (v > hi) return hi;
+        return v;
+    }
+}

@@ -4,3 +4,15 @@ main: walhalla.mmo.visuals.WalhallaVisualsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]
 softdepend: [WalhallaCombat, WalhallaZones, WalhallaParty, WalhallaQuests, WalhallaEvents, WalhallaBosses, WalhallaSpells]
+
+commands:
+  walhallavisuals:
+    description: WalhallaVisuals admin commands (reload config).
+    usage: /walhallavisuals reload
+    aliases: [whvisuals, wvisuals]
+    permission: walhalla.admin.visuals
+
+permissions:
+  walhalla.admin.visuals:
+    description: Reload WalhallaVisuals configuration.
+    default: op

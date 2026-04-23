@@ -13,6 +13,7 @@ import walhalla.mmo.bosses.BossManager;
 import walhalla.mmo.bosses.WalhallaBossesPlugin;
 import walhalla.mmo.bosses.model.ActiveBoss;
 import walhalla.mmo.core.api.events.WalhallaMobKillEvent;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Locale;
 
@@ -36,9 +37,11 @@ public final class KillFeedListener implements Listener {
     private static final float GROWL_PITCH  = 1.0f;
 
     private final JavaPlugin plugin;
+    private final VisualsConfig config;
 
-    public KillFeedListener(JavaPlugin plugin) {
+    public KillFeedListener(JavaPlugin plugin, VisualsConfig config) {
         this.plugin = plugin;
+        this.config = config;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -50,17 +53,21 @@ public final class KillFeedListener implements Listener {
         long xp = event.getBranchXpReward();
         long coins = event.getWcoinReward();
 
-        String subtitle = buildSubtitle(xp, coins, mobName);
-        killer.sendTitle(
-                "",
-                subtitle,
-                TITLE_FADE_IN_TICKS,
-                TITLE_STAY_TICKS,
-                TITLE_FADE_OUT_TICKS);
+        if (config == null || config.killFeedSubtitleEnabled()) {
+            String subtitle = buildSubtitle(xp, coins, mobName);
+            killer.sendTitle(
+                    "",
+                    subtitle,
+                    TITLE_FADE_IN_TICKS,
+                    TITLE_STAY_TICKS,
+                    TITLE_FADE_OUT_TICKS);
+        }
 
-        BossMatch boss = matchBoss(event);
-        if (boss != null) {
-            broadcastBossKill(killer, boss.displayName());
+        if (config == null || config.killFeedBossBroadcastEnabled()) {
+            BossMatch boss = matchBoss(event);
+            if (boss != null) {
+                broadcastBossKill(killer, boss.displayName());
+            }
         }
     }
 

@@ -1,8 +1,11 @@
 package walhalla.mmo.visuals;
 
+import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.visuals.combat.CombatFeedbackListener;
 import walhalla.mmo.visuals.combat.DamageNumberRenderer;
+import walhalla.mmo.visuals.config.VisualsConfig;
+import walhalla.mmo.visuals.config.VisualsReloadCommand;
 import walhalla.mmo.visuals.hud.ActionBarCoordinator;
 import walhalla.mmo.visuals.hud.KillFeedListener;
 import walhalla.mmo.visuals.hud.StatusHudTask;
@@ -26,6 +29,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private NameplateRenderer nameplateRenderer;
     private StatusHudTask statusHudTask;
     private ActionBarCoordinator actionBar;
+    private VisualsConfig visualsConfig;
 
     @Override
     public void onEnable() {
@@ -36,6 +40,10 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         }
 
         saveDefaultConfig();
+
+        // === Typed visuals.yml loader — constructed first so every listener can consume it. ===
+        visualsConfig = new VisualsConfig(this);
+        visualsConfig.saveDefaultAndLoad();
 
         // === Action-bar coordinator (must start first — every visual subsystem funnels through it) ===
         actionBar = new ActionBarCoordinator(this);
@@ -49,33 +57,48 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new DailyProgressVisualListener(this, pulseService), this);
 
         // Combat feedback: floating damage numbers + crit flash + themed death burst.
+        // NOTE: DamageNumberRenderer + CombatFeedbackListener are being migrated to
+        // read from VisualsConfig by the Damage agent in parallel; we wire the
+        // existing two-arg constructors untouched so we don't stomp that work.
         DamageNumberRenderer numberRenderer = new DamageNumberRenderer(this);
         getServer().getPluginManager().registerEvents(new CombatFeedbackListener(this, numberRenderer), this);
 
         // Spell VFX: cast + projectile trails + impact effects.
         SpellVfxRegistry spellVfx = new SpellVfxRegistry();
-        getServer().getPluginManager().registerEvents(new SpellVfxListener(this, spellVfx), this);
+        getServer().getPluginManager().registerEvents(new SpellVfxListener(this, spellVfx, visualsConfig), this);
 
         // Player identity: floating nameplates + chat formatter.
-        nameplateRenderer = new NameplateRenderer(this);
+        nameplateRenderer = new NameplateRenderer(this, visualsConfig);
         getServer().getPluginManager().registerEvents(nameplateRenderer, this);
         nameplateRenderer.start();
-        getServer().getPluginManager().registerEvents(new ChatFormatListener(), this);
+        getServer().getPluginManager().registerEvents(new ChatFormatListener(visualsConfig), this);
 
         // Progression celebrations: level-up FX + rank-up ceremony + zone title cards.
-        RankUpCeremony rankUpCeremony = new RankUpCeremony(this);
-        getServer().getPluginManager().registerEvents(new LevelUpCelebration(this, rankUpCeremony), this);
+        RankUpCeremony rankUpCeremony = new RankUpCeremony(this, visualsConfig);
+        getServer().getPluginManager().registerEvents(
+                new LevelUpCelebration(this, rankUpCeremony, visualsConfig), this);
         if (getServer().getPluginManager().getPlugin("WalhallaZones") != null) {
-            getServer().getPluginManager().registerEvents(new ZoneEntryTitleCard(), this);
+            getServer().getPluginManager().registerEvents(new ZoneEntryTitleCard(visualsConfig), this);
         }
 
         // === HUD layer ===
-        getServer().getPluginManager().registerEvents(new WeaponTrailListener(), this);
-        getServer().getPluginManager().registerEvents(new KillFeedListener(this), this);
-        getServer().getPluginManager().registerEvents(new XpGainTickerListener(this, actionBar), this);
-        statusHudTask = new StatusHudTask(this, actionBar);
+        getServer().getPluginManager().registerEvents(new WeaponTrailListener(visualsConfig), this);
+        getServer().getPluginManager().registerEvents(new KillFeedListener(this, visualsConfig), this);
+        getServer().getPluginManager().registerEvents(
+                new XpGainTickerListener(this, actionBar, visualsConfig), this);
+        statusHudTask = new StatusHudTask(this, actionBar, visualsConfig);
         statusHudTask.start();
         // === /HUD layer ===
+
+        // === /walhallavisuals reload ===
+        VisualsReloadCommand reloadCmd = new VisualsReloadCommand(this, visualsConfig);
+        PluginCommand cmd = getCommand("walhallavisuals");
+        if (cmd != null) {
+            cmd.setExecutor(reloadCmd);
+            cmd.setTabCompleter(reloadCmd);
+        } else {
+            getLogger().warning("/walhallavisuals command is missing from plugin.yml — reload disabled.");
+        }
 
         getLogger().info("WalhallaVisuals enabled.");
     }
@@ -110,5 +133,16 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
      */
     public ActionBarCoordinator getActionBar() {
         return actionBar;
+    }
+
+    /**
+     * The live {@link VisualsConfig} singleton. Other modules (or the Damage
+     * agent's follow-up wire-up for DamageNumberRenderer / CombatFeedbackListener)
+     * can pull every YAML-backed toggle through this accessor.
+     *
+     * @return the visuals config, or {@code null} if the plugin failed to enable
+     */
+    public VisualsConfig getVisualsConfig() {
+        return visualsConfig;
     }
 }

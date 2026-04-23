@@ -10,6 +10,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.core.api.events.BranchXPGainEvent;
 import walhalla.mmo.core.api.player.Branch;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Map;
 import java.util.UUID;
@@ -36,28 +37,40 @@ public final class XpGainTickerListener implements Listener {
     // Tunable defaults — later agent will move these to visuals.yml.
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Debounce window in server ticks (400 ms @ 20 TPS = 8 ticks). */
-    private static final long DEBOUNCE_TICKS = 8L;
+    /** Default debounce window in server ticks (400 ms @ 20 TPS = 8 ticks). */
+    private static final long DEFAULT_DEBOUNCE_TICKS = 8L;
 
-    /** Action-bar TTL posted to the coordinator. */
-    private static final int TTL_TICKS = 40;
+    /** Default action-bar TTL posted to the coordinator. */
+    private static final int DEFAULT_TTL_TICKS = VisualsConfig.DEFAULT_XPTICKER_TTL_TICKS;
 
     // ─────────────────────────────────────────────────────────────────────────
 
     private final JavaPlugin plugin;
     private final ActionBarCoordinator coordinator;
+    private final VisualsConfig config;
     private final LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
 
     /** key = uuid:branchName → mutable accumulator. */
     private final Map<String, Accumulator> buckets = new ConcurrentHashMap<>();
 
-    public XpGainTickerListener(JavaPlugin plugin, ActionBarCoordinator coordinator) {
+    public XpGainTickerListener(JavaPlugin plugin, ActionBarCoordinator coordinator, VisualsConfig config) {
         this.plugin = plugin;
         this.coordinator = coordinator;
+        this.config = config;
+    }
+
+    private long debounceTicks() {
+        if (config == null) return DEFAULT_DEBOUNCE_TICKS;
+        long ms = Math.max(0L, config.xpTickerDebounceMs());
+        // 1 tick == 50 ms; round up to at least 1 tick when ms > 0.
+        long ticks = ms / 50L;
+        if (ms > 0L && ticks == 0L) ticks = 1L;
+        return ticks;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBranchXpGain(BranchXPGainEvent event) {
+        if (config != null && !config.xpTickerEnabled()) return;
         if (event.getAmount() <= 0L) return;
         Player player = event.getPlayer();
         Branch branch = event.getBranch();
@@ -77,7 +90,7 @@ public final class XpGainTickerListener implements Listener {
             plugin.getServer().getScheduler().runTaskLater(
                     plugin,
                     () -> flush(player.getUniqueId(), branch, key),
-                    DEBOUNCE_TICKS);
+                    debounceTicks());
         }
     }
 
@@ -109,7 +122,8 @@ public final class XpGainTickerListener implements Listener {
 
         String line = "§e+§f" + total + " XP §7(§f" + branch.getDisplayName() + "§7)";
         Component message = legacy.deserialize(line);
-        coordinator.post(player, ActionBarCoordinator.Priority.XP_GAIN, message, TTL_TICKS);
+        int ttl = config != null ? config.xpTickerTtlTicks() : DEFAULT_TTL_TICKS;
+        coordinator.post(player, ActionBarCoordinator.Priority.XP_GAIN, message, ttl);
     }
 
     private static String bucketKey(UUID uuid, Branch branch) {

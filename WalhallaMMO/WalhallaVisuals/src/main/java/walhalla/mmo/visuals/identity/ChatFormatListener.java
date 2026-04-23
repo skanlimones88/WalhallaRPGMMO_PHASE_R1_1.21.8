@@ -13,6 +13,7 @@ import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.managers.PlayerDataManager;
 import walhalla.mmo.core.managers.XPManager;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 /**
  * Rewrites the chat line via {@link AsyncChatEvent#renderer} to prefix each
@@ -22,8 +23,15 @@ import walhalla.mmo.core.managers.XPManager;
  */
 public final class ChatFormatListener implements Listener {
 
+    private final VisualsConfig config;
+
+    public ChatFormatListener(VisualsConfig config) {
+        this.config = config;
+    }
+
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
+        if (config != null && !config.chatEnabled()) return;
         // Snapshot what we need on the async thread — reading the PlayerProfile
         // cache is safe (ConcurrentHashMap + volatile fields inside the profile).
         // We must NOT touch Bukkit world/entity state here.

@@ -1,0 +1,132 @@
+# +----------------------------------------------------------------------------+ #
+# |                     WalhallaMMO Visuals Config                             | #
+# |                                                                            | #
+# |  One file controls every visual toggle the MMO currently ships with.       | #
+# |  Defaults here match the hard-coded behaviour of the 1.6 plugin exactly —  | #
+# |  delete any key to fall back to the built-in default.                      | #
+# +----------------------------------------------------------------------------+ #
+
+file_version: 1
+
+# ---------------------------------------------------------------------------
+# Nameplates — floating TextDisplay above each online player (branch icon +
+# level + guild tag). Refresh interval drives how often the text gets rebuilt.
+# ---------------------------------------------------------------------------
+nameplates:
+  refresh_period_ticks: 100         # 5 seconds @ 20 TPS
+
+# ---------------------------------------------------------------------------
+# Chat formatter — prefixes each chat line with the speaker's branch / level
+# / guild tag. The Component template itself is hard-coded (heavy Adventure
+# usage doesn't YAML-ify cleanly); only the enable flag is configurable here.
+# ---------------------------------------------------------------------------
+chat:
+  enabled: true
+
+# ---------------------------------------------------------------------------
+# Level-up celebration — fires when a branch's computed level increments.
+#   title.*         — showTitle() timings, in milliseconds
+#   firework.*      — small instant firework at the player's head
+#   totem_burst_*   — Particle.TOTEM_OF_UNDYING count
+# ---------------------------------------------------------------------------
+level_up:
+  title:
+    enabled: true
+    fade_in_ms:  200                # 4 ticks
+    stay_ms:     1750               # 35 ticks
+    fade_out_ms: 400                # 8 ticks
+  firework:
+    enabled: true
+  totem_burst_count: 50
+
+# ---------------------------------------------------------------------------
+# Rank-up ceremony — every 10 levels, louder and longer than level_up.
+#   firework.count        — fireworks launched in the chain
+#   broadcast_radius      — < 0 means global broadcast (default)
+#   growl.enabled/radius  — ender-dragon growl to nearby non-hero players
+# ---------------------------------------------------------------------------
+rank_up:
+  firework:
+    enabled: true
+    count: 3
+  broadcast_radius: -1.0            # < 0 = global
+  growl:
+    enabled: true
+    radius: 30.0                    # blocks
+
+# ---------------------------------------------------------------------------
+# Zone entry title card — fires on ZoneChangeEvent. Debounce suppresses
+# repeated entries into the same zone type within the window. Per-type
+# toggles allow disabling title cards for specific zones (e.g. noisy safe
+# zones) without turning the whole feature off.
+# ---------------------------------------------------------------------------
+zone:
+  title_card:
+    enabled: true
+    debounce_seconds: 10            # 10_000 ms
+    per_type:
+      intramuros: true
+      safe:       true
+      contested:  true
+      dangerous:  true
+      black:      true
+
+# ---------------------------------------------------------------------------
+# Status HUD — periodic action-bar line with HP/MP + branch bar. Posts to
+# ActionBarCoordinator at IDLE priority so combat/cast/XP lines override it.
+# ---------------------------------------------------------------------------
+status_hud:
+  enabled: true
+  tick_interval: 10                 # ticks between refreshes (10 = 0.5 s)
+  bar_chars:
+    filled: "▰"
+    empty:  "▱"
+
+# ---------------------------------------------------------------------------
+# Weapon trail — particle trail between attacker & victim on melee hits with
+# a Walhalla weapon (CustomModelData 1000..1024). Intensity scales the number
+# of particles; 0.0 disables the trail entirely, 2.0 doubles density.
+# ---------------------------------------------------------------------------
+weapon_trail:
+  enabled: true
+  intensity: 1.0                    # range 0.0 .. 2.0
+
+# ---------------------------------------------------------------------------
+# Kill feed — visual feedback when a mob dies to a player.
+#   subtitle_enabled       — short "+XP +WCOIN MobName" subtitle to the killer
+#   boss_broadcast_enabled — server-wide broadcast + growl on named-boss kills
+# ---------------------------------------------------------------------------
+kill_feed:
+  subtitle_enabled:       true
+  boss_broadcast_enabled: true
+
+# ---------------------------------------------------------------------------
+# Spell VFX — cast / trail / impact particles + sounds for the handful of
+# registered spell profiles. Density is a global multiplier that each VFX
+# site may consult in the future (currently gates the listener on/off).
+# ---------------------------------------------------------------------------
+spells:
+  vfx:
+    enabled: true
+    density_multiplier: 1.0         # range 0.0 .. 2.0
+
+# ---------------------------------------------------------------------------
+# Combat feedback — floating damage numbers, crit particle ring, themed
+# death burst. TTLs control how long the TextDisplay lingers before despawn.
+# ---------------------------------------------------------------------------
+damage_numbers:
+  enabled:     true
+  crit_flash:  true
+  death_burst: true
+  ttl_non_crit_ticks: 20            # 1.0 s
+  ttl_crit_ticks:     30            # 1.5 s — slightly longer so crits read
+
+# ---------------------------------------------------------------------------
+# XP-gain ticker — debounced action-bar line when a branch gains XP.
+#   debounce_ms — accumulate gains inside this window and post a single line
+#   ttl_ticks   — how long the posted line stays before IDLE re-takes over
+# ---------------------------------------------------------------------------
+xp_ticker:
+  enabled: true
+  debounce_ms: 400
+  ttl_ticks: 40

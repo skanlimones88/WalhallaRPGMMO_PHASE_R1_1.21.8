@@ -12,6 +12,7 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.managers.XPManager;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Set;
 import java.util.UUID;
@@ -28,28 +29,31 @@ import java.util.UUID;
  */
 public final class StatusHudTask extends BukkitRunnable {
 
-    private static final long PERIOD_TICKS = 10L;
+    private static final long DEFAULT_PERIOD_TICKS = VisualsConfig.DEFAULT_STATUS_HUD_TICK_INTERVAL;
     private static final int BAR_SEGMENTS = 10;
-    private static final char BAR_FILLED = '▰';
-    private static final char BAR_EMPTY  = '▱';
-    /** TTL a few ticks longer than the refresh period so IDLE never flickers off between posts. */
-    private static final int TTL_TICKS = (int) (PERIOD_TICKS + 5L);
+    private static final char DEFAULT_BAR_FILLED = VisualsConfig.DEFAULT_STATUS_HUD_BAR_FILLED;
+    private static final char DEFAULT_BAR_EMPTY  = VisualsConfig.DEFAULT_STATUS_HUD_BAR_EMPTY;
 
     private final JavaPlugin plugin;
     private final ActionBarCoordinator coordinator;
+    private final VisualsConfig config;
     private final LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
 
     private BukkitTask task;
 
-    public StatusHudTask(JavaPlugin plugin, ActionBarCoordinator coordinator) {
+    public StatusHudTask(JavaPlugin plugin, ActionBarCoordinator coordinator, VisualsConfig config) {
         this.plugin = plugin;
         this.coordinator = coordinator;
+        this.config = config;
     }
 
     /** Start the repeating task on the main thread. Safe to call once. */
     public void start() {
         if (task != null) return;
-        task = runTaskTimer(plugin, PERIOD_TICKS, PERIOD_TICKS);
+        if (config != null && !config.statusHudEnabled()) return;
+        long period = config != null ? config.statusHudTickInterval() : DEFAULT_PERIOD_TICKS;
+        if (period <= 0L) period = DEFAULT_PERIOD_TICKS;
+        task = runTaskTimer(plugin, period, period);
     }
 
     /** Cancel the repeating task. Safe to call multiple times. */
@@ -63,6 +67,7 @@ public final class StatusHudTask extends BukkitRunnable {
 
     @Override
     public void run() {
+        if (config != null && !config.statusHudEnabled()) return;
         WalhallaAPI api;
         try {
             api = WalhallaAPI.get();
@@ -73,12 +78,16 @@ public final class StatusHudTask extends BukkitRunnable {
         ManaProvider manaProvider = api.getManaProvider();
         XPManager xpManager = api.getXP();
 
+        long period = config != null ? config.statusHudTickInterval() : DEFAULT_PERIOD_TICKS;
+        if (period <= 0L) period = DEFAULT_PERIOD_TICKS;
+        int ttlTicks = (int) (period + 5L);
+
         for (Player player : Bukkit.getOnlinePlayers()) {
             String line = buildHudLine(player, api, xpManager, manaProvider);
             if (line == null) continue;
 
             Component message = legacy.deserialize(line);
-            coordinator.post(player, ActionBarCoordinator.Priority.IDLE, message, TTL_TICKS);
+            coordinator.post(player, ActionBarCoordinator.Priority.IDLE, message, ttlTicks);
         }
     }
 
@@ -195,12 +204,15 @@ public final class StatusHudTask extends BukkitRunnable {
         if (filled < 0) filled = 0;
         if (filled > BAR_SEGMENTS) filled = BAR_SEGMENTS;
 
+        char fillChar = config != null ? config.statusHudBarFilled() : DEFAULT_BAR_FILLED;
+        char emptyChar = config != null ? config.statusHudBarEmpty()  : DEFAULT_BAR_EMPTY;
+
         String color = colorFor(pct);
         StringBuilder sb = new StringBuilder();
         sb.append(color);
-        for (int i = 0; i < filled; i++) sb.append(BAR_FILLED);
+        for (int i = 0; i < filled; i++) sb.append(fillChar);
         sb.append("§8");
-        for (int i = filled; i < BAR_SEGMENTS; i++) sb.append(BAR_EMPTY);
+        for (int i = filled; i < BAR_SEGMENTS; i++) sb.append(emptyChar);
         return sb.toString();
     }
 

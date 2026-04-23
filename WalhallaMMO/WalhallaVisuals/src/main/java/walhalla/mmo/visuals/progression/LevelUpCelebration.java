@@ -19,6 +19,7 @@ import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.events.BranchXPGainEvent;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.time.Duration;
 import java.util.Map;
@@ -44,11 +45,13 @@ public class LevelUpCelebration implements Listener {
 
     private final JavaPlugin plugin;
     private final RankUpCeremony rankUp;
+    private final VisualsConfig config;
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 
-    public LevelUpCelebration(JavaPlugin plugin, RankUpCeremony rankUp) {
+    public LevelUpCelebration(JavaPlugin plugin, RankUpCeremony rankUp, VisualsConfig config) {
         this.plugin = plugin;
         this.rankUp = rankUp;
+        this.config = config;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -110,33 +113,48 @@ public class LevelUpCelebration implements Listener {
         Component mainTitle = LEGACY.deserialize("§6§l¡NIVEL §e" + newLevel + "§6!");
         Component subtitle = LEGACY.deserialize("§7Rama " + branchColor + branchName);
 
-        Title title = Title.title(
-                mainTitle,
-                subtitle,
-                Title.Times.times(
-                        Duration.ofMillis(200),   // fadeIn  (4 ticks)
-                        Duration.ofMillis(1750),  // stay    (35 ticks)
-                        Duration.ofMillis(400)    // fadeOut (8 ticks)
-                )
-        );
-        player.showTitle(title);
+        boolean titleEnabled      = config == null || config.levelUpTitleEnabled();
+        int fadeInMs   = config != null ? config.levelUpTitleFadeInMs()  : VisualsConfig.DEFAULT_LEVELUP_TITLE_FADE_IN_MS;
+        int stayMs     = config != null ? config.levelUpTitleStayMs()    : VisualsConfig.DEFAULT_LEVELUP_TITLE_STAY_MS;
+        int fadeOutMs  = config != null ? config.levelUpTitleFadeOutMs() : VisualsConfig.DEFAULT_LEVELUP_TITLE_FADE_OUT_MS;
+
+        if (titleEnabled) {
+            Title title = Title.title(
+                    mainTitle,
+                    subtitle,
+                    Title.Times.times(
+                            Duration.ofMillis(fadeInMs),
+                            Duration.ofMillis(stayMs),
+                            Duration.ofMillis(fadeOutMs)
+                    )
+            );
+            player.showTitle(title);
+        }
 
         Location at = player.getLocation();
         player.playSound(at, Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.0f);
         player.playSound(at, Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.0f);
 
+        int burstCount = config != null
+                ? Math.max(0, config.levelUpTotemBurstCount())
+                : VisualsConfig.DEFAULT_LEVELUP_TOTEM_BURST_COUNT;
         Location burst = at.clone().add(0, 1, 0);
-        player.getWorld().spawnParticle(
-                Particle.TOTEM_OF_UNDYING,
-                burst,
-                50,
-                1.0, 1.0, 1.0,
-                0.05
-        );
+        if (burstCount > 0) {
+            player.getWorld().spawnParticle(
+                    Particle.TOTEM_OF_UNDYING,
+                    burst,
+                    burstCount,
+                    1.0, 1.0, 1.0,
+                    0.05
+            );
+        }
 
         // Small instant firework: spawn & detonate same tick to avoid the player
         // being launched by the fuse animation.
-        spawnInstantFirework(burst, FireworkEffect.Type.BURST, BranchColorUtil.fireworkColor(branch));
+        boolean fireworkEnabled = config == null || config.levelUpFireworkEnabled();
+        if (fireworkEnabled) {
+            spawnInstantFirework(burst, FireworkEffect.Type.BURST, BranchColorUtil.fireworkColor(branch));
+        }
     }
 
     private void spawnInstantFirework(Location location, FireworkEffect.Type type, Color color) {

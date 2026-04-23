@@ -12,6 +12,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.util.Vector;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 /**
  * Spawns a short particle trail on every melee hit when the attacker swings a
@@ -29,14 +30,21 @@ import org.bukkit.util.Vector;
  */
 public final class WeaponTrailListener implements Listener {
 
-    private static final int TRAIL_POINTS = 6;
+    private static final int DEFAULT_TRAIL_POINTS = 6;
     /** Inclusive lower bound for any Walhalla weapon. */
     private static final int MIN_CMD = 1000;
     /** Inclusive upper bound for any Walhalla weapon. */
     private static final int MAX_CMD = 1024;
 
+    private final VisualsConfig config;
+
+    public WeaponTrailListener(VisualsConfig config) {
+        this.config = config;
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onHit(EntityDamageByEntityEvent event) {
+        if (config != null && !config.weaponTrailEnabled()) return;
         if (!(event.getDamager() instanceof Player attacker)) return;
 
         ItemStack mainHand = attacker.getInventory().getItemInMainHand();
@@ -57,7 +65,10 @@ public final class WeaponTrailListener implements Listener {
         Location from = attacker.getEyeLocation();
         Location to = victim.getLocation().add(0.0, victim.getHeight() * 0.5, 0.0);
 
-        spawnTrail(world, particle, from, to);
+        double intensity = config != null ? config.weaponTrailIntensity() : 1.0D;
+        if (intensity <= 0.0D) return;
+        int points = (int) Math.max(1L, Math.round(DEFAULT_TRAIL_POINTS * intensity));
+        spawnTrail(world, particle, from, to, points);
     }
 
     private Particle particleFor(int cmd) {
@@ -67,12 +78,12 @@ public final class WeaponTrailListener implements Listener {
         return Particle.ENCHANTED_HIT;
     }
 
-    private void spawnTrail(World world, Particle particle, Location from, Location to) {
+    private void spawnTrail(World world, Particle particle, Location from, Location to, int trailPoints) {
         Vector fromV = from.toVector();
         Vector delta = to.toVector().subtract(fromV);
 
-        for (int i = 1; i <= TRAIL_POINTS; i++) {
-            double t = (double) i / (double) (TRAIL_POINTS + 1);
+        for (int i = 1; i <= trailPoints; i++) {
+            double t = (double) i / (double) (trailPoints + 1);
             Vector stepVec = fromV.clone().add(delta.clone().multiply(t));
             Location loc = new Location(world, stepVec.getX(), stepVec.getY(), stepVec.getZ());
             world.spawnParticle(particle, loc, 1, 0.0, 0.0, 0.0, 0.0);

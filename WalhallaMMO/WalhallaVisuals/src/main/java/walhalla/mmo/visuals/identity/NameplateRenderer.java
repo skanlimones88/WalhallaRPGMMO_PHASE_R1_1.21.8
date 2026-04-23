@@ -30,6 +30,7 @@ import walhalla.mmo.core.api.events.BranchXPGainEvent;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
 import walhalla.mmo.core.managers.XPManager;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Map;
 import java.util.Set;
@@ -49,28 +50,32 @@ public final class NameplateRenderer implements Listener {
     /** Scoreboard team used to hide the vanilla nametag for players carrying a nameplate. */
     private static final String HIDE_TEAM = "walhalla_np_hidden";
 
-    /** Re-render every 5 seconds — covers guild changes, rename drift, etc. */
-    private static final long REFRESH_PERIOD_TICKS = 100L;
+    /** Default re-render cadence — 5 seconds — covers guild changes, rename drift, etc. */
+    private static final long DEFAULT_REFRESH_PERIOD_TICKS = VisualsConfig.DEFAULT_NAMEPLATE_REFRESH_TICKS;
 
     /** Ticks after join before spawning the nameplate (lets WalhallaCore load the profile). */
     private static final long SPAWN_DELAY_TICKS = 20L;
 
     private final JavaPlugin plugin;
+    private final VisualsConfig config;
     private final Map<UUID, UUID> displayByPlayer = new ConcurrentHashMap<>();
     private BukkitTask refreshTask;
 
-    public NameplateRenderer(JavaPlugin plugin) {
+    public NameplateRenderer(JavaPlugin plugin, VisualsConfig config) {
         this.plugin = plugin;
+        this.config = config;
     }
 
     public void start() {
         ensureHideTeam();
+        long period = config != null ? config.nameplateRefreshTicks() : DEFAULT_REFRESH_PERIOD_TICKS;
+        if (period <= 0L) period = DEFAULT_REFRESH_PERIOD_TICKS;
         // Re-render everyone periodically to catch drift (guild joins/leaves, rename).
         refreshTask = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
             for (Player p : plugin.getServer().getOnlinePlayers()) {
                 refresh(p);
             }
-        }, REFRESH_PERIOD_TICKS, REFRESH_PERIOD_TICKS);
+        }, period, period);
 
         // Handle a reload / plugin re-enable: players already online need plates too.
         for (Player p : plugin.getServer().getOnlinePlayers()) {

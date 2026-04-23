@@ -23,6 +23,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 /**
  * Plays cast + impact VFX/SFX for the handful of spells registered in
@@ -51,17 +52,24 @@ public class SpellVfxListener implements Listener {
 
     private final JavaPlugin plugin;
     private final SpellVfxRegistry registry;
+    private final VisualsConfig config;
 
-    public SpellVfxListener(JavaPlugin plugin, SpellVfxRegistry registry) {
+    public SpellVfxListener(JavaPlugin plugin, SpellVfxRegistry registry, VisualsConfig config) {
         this.plugin = plugin;
         this.registry = registry;
+        this.config = config;
         this.keyVfxSpellId = new NamespacedKey(plugin, "vfx_spell_id");
+    }
+
+    private boolean vfxDisabled() {
+        return config != null && !config.spellVfxEnabled();
     }
 
     // ── Cast detection ────────────────────────────────────────────────────────
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
+        if (vfxDisabled()) return;
         if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
@@ -99,6 +107,7 @@ public class SpellVfxListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onProjectileLaunch(ProjectileLaunchEvent event) {
+        if (vfxDisabled()) return;
         Projectile proj = event.getEntity();
         if (!(proj.getShooter() instanceof Player shooter)) return;
 
@@ -136,6 +145,7 @@ public class SpellVfxListener implements Listener {
     // Fallback tag for Ice Lance arrows (fired via launchProjectile, also covered above).
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShoot(EntityShootBowEvent event) {
+        if (vfxDisabled()) return;
         if (!(event.getEntity() instanceof Player shooter)) return;
         if (!(event.getProjectile() instanceof Arrow arrow)) return;
         if (!arrow.getPersistentDataContainer().has(KEY_ICE_LANCE, PersistentDataType.BYTE)) return;
@@ -158,6 +168,7 @@ public class SpellVfxListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onProjectileHit(ProjectileHitEvent event) {
+        if (vfxDisabled()) return;
         Projectile proj = event.getEntity();
         PersistentDataContainer pdc = proj.getPersistentDataContainer();
         String spellId = pdc.get(keyVfxSpellId, PersistentDataType.STRING);

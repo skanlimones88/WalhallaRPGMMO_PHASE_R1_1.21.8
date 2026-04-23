@@ -9,6 +9,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.zones.api.Zone;
 import walhalla.mmo.zones.api.ZoneType;
 import walhalla.mmo.zones.api.events.ZoneChangeEvent;
@@ -36,7 +37,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ZoneEntryTitleCard implements Listener {
 
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
-    private static final long DEBOUNCE_MS = 10_000L;
 
     private static final class LastSeen {
         final ZoneType type;
@@ -45,9 +45,15 @@ public class ZoneEntryTitleCard implements Listener {
     }
 
     private final Map<UUID, LastSeen> lastByPlayer = new ConcurrentHashMap<>();
+    private final VisualsConfig config;
+
+    public ZoneEntryTitleCard(VisualsConfig config) {
+        this.config = config;
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onZoneChange(ZoneChangeEvent event) {
+        if (config != null && !config.zoneTitleEnabled()) return;
         Player player = event.getPlayer();
         Zone to = event.getTo();
         if (player == null || to == null) return;
@@ -55,9 +61,12 @@ public class ZoneEntryTitleCard implements Listener {
         ZoneType type = to.getType();
         if (type == null) return;
 
+        if (config != null && !config.zoneTypeEnabled(type)) return;
+
+        long debounceMs = config != null ? config.zoneDebounceMs() : VisualsConfig.DEFAULT_ZONE_DEBOUNCE_MS;
         long now = System.currentTimeMillis();
         LastSeen prev = lastByPlayer.get(player.getUniqueId());
-        if (prev != null && prev.type == type && (now - prev.atMillis) < DEBOUNCE_MS) {
+        if (prev != null && prev.type == type && (now - prev.atMillis) < debounceMs) {
             return;
         }
         lastByPlayer.put(player.getUniqueId(), new LastSeen(type, now));
