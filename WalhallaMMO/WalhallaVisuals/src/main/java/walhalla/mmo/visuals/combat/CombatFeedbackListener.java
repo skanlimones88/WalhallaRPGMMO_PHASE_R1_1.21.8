@@ -1,0 +1,146 @@
+package walhalla.mmo.visuals.combat;
+
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+import walhalla.mmo.combat.api.DamageType;
+import walhalla.mmo.combat.api.Element;
+import walhalla.mmo.combat.api.events.WalhallaDamageEvent;
+
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Visual/audio feedback layer for the combat pipeline:
+ *   1. Floating damage numbers (TextDisplay) with colour per damage flavor.
+ *   2. Crit flash (particle ring + sound) when the hit is a crit.
+ *   3. Themed death burst on EntityDeathEvent based on victim type.
+ *
+ * Crit detection: WalhallaDamageEvent doesn't expose an {@code isCrit} flag,
+ * so we piggyback on the same heuristic WalhallaCombat uses — a fresh-from-the-air
+ * swing with fall distance > 0.1 — tracked at LOW priority from the raw
+ * EntityDamageByEntityEvent and passed forward through a small attacker→tick cache.
+ */
+public class CombatFeedbackListener implements Listener {
+
+    private final JavaPlugin plugin;
+    private final DamageNumberRenderer numbers;
+    /** attackerUuid → server tick at which the last attack was a fall crit. */
+    private final java.util.concurrent.ConcurrentHashMap<UUID, Integer> fallCritTicks =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public CombatFeedbackListener(JavaPlugin plugin, DamageNumberRenderer numbers) {
+        this.plugin = plugin;
+        this.numbers = numbers;
+    }
+
+    // ── Crit heuristic capture (LOW: runs before Combat's HIGH handler) ──────
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onRawAttack(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof Player attacker)) return;
+        if (!(event.getEntity() instanceof LivingEntity)) return;
+        boolean fallCrit = attacker.getFallDistance() > 0.1f && !attacker.isOnGround();
+        if (fallCrit) {
+            fallCritTicks.put(attacker.getUniqueId(), plugin.getServer().getCurrentTick());
+        }
+    }
+
+    // ── Main feedback hook (MONITOR: do not modify) ──────────────────────────
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWalhallaDamage(WalhallaDamageEvent event) {
+        Player attacker = event.getAttacker();
+        Entity victim = event.getVictim();
+        if (!(victim instanceof LivingEntity living)) return;
+        if (victim instanceof Player) return; // mobs-only per spec
+
+        double damage = event.getFinalDamage();
+        if (damage <= 0.1) return;
+
+        boolean isCrit = consumeCritFlag(attacker.getUniqueId());
+        DamageNumberRenderer.Flavor flavor = pickFlavor(isCrit, event.getDamageType(), event.getElements());
+
+        Location headLoc = living.getLocation().add(0, living.getHeight() + 0.35, 0);
+        numbers.spawn(living.getWorld(), headLoc, damage, flavor);
+
+        if (isCrit) {
+            playCritFlash(living);
+        }
+    }
+
+    // ── Themed death burst ───────────────────────────────────────────────────
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeath(EntityDeathEvent event) {
+        LivingEntity dead = event.getEntity();
+        if (dead instanceof Player) return;
+        Location loc = dead.getLocation().add(0, dead.getHeight() * 0.5, 0);
+        var world = dead.getWorld();
+        if (world == null) return;
+
+        switch (deathCategory(dead.getType())) {
+            case UNDEAD -> world.spawnParticle(Particle.SOUL, loc, 30, 0.45, 0.55, 0.45, 0.04);
+            case NETHER -> world.spawnParticle(Particle.FLAME, loc, 40, 0.5, 0.6, 0.5, 0.06);
+            case SPIDER -> world.spawnParticle(Particle.SQUID_INK, loc, 20, 0.35, 0.45, 0.35, 0.02);
+            case DEFAULT -> world.spawnParticle(Particle.POOF, loc, 20, 0.35, 0.4, 0.35, 0.04);
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private boolean consumeCritFlag(UUID attackerUuid) {
+        Integer tick = fallCritTicks.remove(attackerUuid);
+        if (tick == null) return false;
+        // Same tick or one after — keep alignment loose to tolerate
+        // the LOW→MONITOR gap within a single Bukkit dispatch.
+        int now = plugin.getServer().getCurrentTick();
+        return (now - tick) <= 1;
+    }
+
+    private DamageNumberRenderer.Flavor pickFlavor(boolean isCrit, DamageType type, Set<Element> elements) {
+        if (isCrit) return DamageNumberRenderer.Flavor.CRIT;
+        if (type == DamageType.MAGIC) return DamageNumberRenderer.Flavor.MAGIC;
+        if (elements != null && elements.contains(Element.FUEGO)) return DamageNumberRenderer.Flavor.FIRE;
+        return DamageNumberRenderer.Flavor.NORMAL;
+    }
+
+    private void playCritFlash(LivingEntity target) {
+        Location loc = target.getLocation().add(0, target.getHeight() * 0.6, 0);
+        var world = target.getWorld();
+        // Particle ring — CRIT particles fanned around the target in a circle.
+        final int points = 16;
+        final double radius = 0.9;
+        for (int i = 0; i < points; i++) {
+            double theta = (Math.PI * 2 * i) / points;
+            double ox = Math.cos(theta) * radius;
+            double oz = Math.sin(theta) * radius;
+            world.spawnParticle(Particle.CRIT, loc.clone().add(ox, 0, oz), 2, 0.02, 0.05, 0.02, 0.05);
+        }
+        world.playSound(loc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.85f, 1.2f);
+    }
+
+    private enum DeathCategory { UNDEAD, NETHER, SPIDER, DEFAULT }
+
+    private DeathCategory deathCategory(EntityType type) {
+        return switch (type) {
+            case ZOMBIE, SKELETON, WITHER_SKELETON, HUSK, STRAY, DROWNED -> DeathCategory.UNDEAD;
+            case BLAZE, MAGMA_CUBE, GHAST -> DeathCategory.NETHER;
+            case SPIDER, CAVE_SPIDER -> DeathCategory.SPIDER;
+            default -> DeathCategory.DEFAULT;
+        };
+    }
+
+    /** Drop cached crit state on logout to avoid memory growth. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        fallCritTicks.remove(event.getPlayer().getUniqueId());
+    }
+}
