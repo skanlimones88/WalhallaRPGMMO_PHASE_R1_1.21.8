@@ -23,4 +23,13 @@ public interface GuildsAPI {
      * has no guild.
      */
     int getPlayerGuildId(UUID playerUuid);
+
+    /**
+     * Returns the guild name (used as the tag) for the given player, or {@code null}
+     * if the player is not in a guild.
+     *
+     * <p>WalhallaGuilds does not yet separate name from tag — the guild's
+     * display name acts as both.</p>
+     */
+    String getPlayerGuildTag(UUID playerUuid);
 }

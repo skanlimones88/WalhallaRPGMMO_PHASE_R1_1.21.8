@@ -29,4 +29,10 @@ public class GuildsAPIImpl implements GuildsAPI {
         Guild guild = guildManager.getGuildOf(playerUuid);
         return guild != null ? guild.getId() : -1;
     }
+
+    @Override
+    public String getPlayerGuildTag(UUID playerUuid) {
+        Guild guild = guildManager.getGuildOf(playerUuid);
+        return guild != null ? guild.getName() : null;
+    }
 }
