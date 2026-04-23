@@ -109,6 +109,11 @@ public final class VisualsConfig {
     public static final double  DEFAULT_HIT_MARKER_PITCH   = 1.8D;
     public static final boolean DEFAULT_HIT_MARKER_PARTICLE_ENABLED = true;
 
+    // Party frame HUD (stacked BossBars per party member)
+    public static final boolean DEFAULT_PARTY_FRAME_ENABLED = true;
+    public static final long    DEFAULT_PARTY_FRAME_TICK_INTERVAL = 10L;
+    public static final boolean DEFAULT_PARTY_FRAME_SHOW_SELF = false;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -179,6 +184,10 @@ public final class VisualsConfig {
     private volatile double  hitMarkerVolume  = DEFAULT_HIT_MARKER_VOLUME;
     private volatile double  hitMarkerPitch   = DEFAULT_HIT_MARKER_PITCH;
     private volatile boolean hitMarkerParticleEnabled = DEFAULT_HIT_MARKER_PARTICLE_ENABLED;
+
+    private volatile boolean partyFrameEnabled = DEFAULT_PARTY_FRAME_ENABLED;
+    private volatile long    partyFrameTickInterval = DEFAULT_PARTY_FRAME_TICK_INTERVAL;
+    private volatile boolean partyFrameShowSelf = DEFAULT_PARTY_FRAME_SHOW_SELF;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -304,6 +313,14 @@ public final class VisualsConfig {
             hitMarkerParticleEnabled = yaml.getBoolean(
                     "hit_marker.particle_enabled", DEFAULT_HIT_MARKER_PARTICLE_ENABLED);
 
+            // Party frame
+            partyFrameEnabled      = yaml.getBoolean(
+                    "party_frame.enabled", DEFAULT_PARTY_FRAME_ENABLED);
+            partyFrameTickInterval = yaml.getLong(
+                    "party_frame.tick_interval", DEFAULT_PARTY_FRAME_TICK_INTERVAL);
+            partyFrameShowSelf     = yaml.getBoolean(
+                    "party_frame.show_self", DEFAULT_PARTY_FRAME_SHOW_SELF);
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -392,6 +409,11 @@ public final class VisualsConfig {
     public double  hitMarkerVolume()       { return hitMarkerVolume; }
     public double  hitMarkerPitch()        { return hitMarkerPitch; }
     public boolean hitMarkerParticleEnabled() { return hitMarkerParticleEnabled; }
+
+    // Party frame
+    public boolean partyFrameEnabled()     { return partyFrameEnabled; }
+    public long  partyFrameTickInterval()  { return partyFrameTickInterval; }
+    public boolean partyFrameShowSelf()    { return partyFrameShowSelf; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

@@ -9,6 +9,7 @@ import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.visuals.config.VisualsReloadCommand;
 import walhalla.mmo.visuals.hud.ActionBarCoordinator;
 import walhalla.mmo.visuals.hud.KillFeedListener;
+import walhalla.mmo.visuals.hud.PartyFrameTask;
 import walhalla.mmo.visuals.hud.QuestTrackerProvider;
 import walhalla.mmo.visuals.hud.SidebarHudTask;
 import walhalla.mmo.visuals.hud.SidebarToggleCommand;
@@ -34,6 +35,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private NameplateRenderer nameplateRenderer;
     private StatusHudTask statusHudTask;
     private SidebarHudTask sidebarHudTask;
+    private PartyFrameTask partyFrameTask;
     private ActionBarCoordinator actionBar;
     private VisualsConfig visualsConfig;
 
@@ -112,6 +114,17 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         }
 
         sidebarHudTask.start();
+
+        // Party frame — stacked bossbars per party member. Only wired if
+        // WalhallaParty is present so the party package never resolves on
+        // servers that don't run it.
+        var partyPlugin = getServer().getPluginManager().getPlugin("WalhallaParty");
+        if (partyPlugin instanceof walhalla.mmo.party.WalhallaPartyPlugin wpp) {
+            partyFrameTask = new PartyFrameTask(this, visualsConfig, wpp);
+            getServer().getPluginManager().registerEvents(partyFrameTask, this);
+            partyFrameTask.start();
+        }
+
         PluginCommand hudCmd = getCommand("walhallahud");
         if (hudCmd != null) {
             hudCmd.setExecutor(new SidebarToggleCommand(sidebarHudTask));
@@ -144,6 +157,10 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         if (actionBar != null) {
             actionBar.shutdown();
             actionBar = null;
+        }
+        if (partyFrameTask != null) {
+            partyFrameTask.stop();
+            partyFrameTask = null;
         }
         if (statusHudTask != null) {
             statusHudTask.stop();
