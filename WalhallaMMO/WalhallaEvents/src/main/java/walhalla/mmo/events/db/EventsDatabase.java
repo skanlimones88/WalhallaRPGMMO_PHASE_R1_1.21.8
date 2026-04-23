@@ -31,6 +31,13 @@ public class EventsDatabase {
                     is_walhalla INTEGER NOT NULL DEFAULT 0
                 )""");
 
+            // #172 — season metadata: single-row config table
+            st.execute("""
+                CREATE TABLE IF NOT EXISTS gloria_meta (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )""");
+
             // Daily objectives: one row per player per date
             st.execute("""
                 CREATE TABLE IF NOT EXISTS daily_objectives (
@@ -154,6 +161,40 @@ public class EventsDatabase {
                 st.execute("UPDATE gloria SET amount = 0, is_walhalla = 0");
             } catch (SQLException e) {
                 log.warning("EventsDB resetAllGloria: " + e.getMessage());
+            }
+        }
+    }
+
+    // ── #172 Season meta ──────────────────────────────────────────────────────
+
+    /**
+     * Returns the season_start timestamp in milliseconds, or 0 if not set yet.
+     * The first call after schema migration will return 0; callers treat that as
+     * "initialize to now".
+     */
+    public long getSeasonStart() {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT value FROM gloria_meta WHERE key = 'season_start'")) {
+                ResultSet rs = ps.executeQuery();
+                if (rs.next()) return Long.parseLong(rs.getString("value"));
+            } catch (SQLException | NumberFormatException e) {
+                log.warning("EventsDB getSeasonStart: " + e.getMessage());
+            }
+            return 0L;
+        }
+    }
+
+    /** Persists the season_start timestamp (ms epoch). */
+    public void setSeasonStart(long epochMs) {
+        synchronized (dbLock) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO gloria_meta (key, value) VALUES ('season_start', ?) " +
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value")) {
+                ps.setString(1, Long.toString(epochMs));
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                log.warning("EventsDB setSeasonStart: " + e.getMessage());
             }
         }
     }

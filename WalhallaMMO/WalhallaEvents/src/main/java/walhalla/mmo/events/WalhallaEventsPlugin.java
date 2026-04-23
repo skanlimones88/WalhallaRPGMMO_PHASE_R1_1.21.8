@@ -38,6 +38,7 @@ public class WalhallaEventsPlugin extends JavaPlugin {
         }
 
         gloriaManager  = new GloriaManager(db, this);
+        gloriaManager.startSeasonScheduler(); // #172 — 90-day season reset check
         dailyManager   = new DailyObjectiveManager(db, this);
         bossManager    = new WorldBossManager(gloriaManager, this);
 
