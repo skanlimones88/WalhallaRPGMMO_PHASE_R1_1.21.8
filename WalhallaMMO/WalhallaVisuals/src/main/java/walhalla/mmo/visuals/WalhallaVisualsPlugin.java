@@ -30,6 +30,7 @@ import walhalla.mmo.visuals.progression.BossDeathCinematic;
 import walhalla.mmo.visuals.progression.BossEnrageCinematic;
 import walhalla.mmo.visuals.progression.BossIntroCinematic;
 import walhalla.mmo.visuals.progression.BranchSelectionCeremony;
+import walhalla.mmo.visuals.progression.FirstJoinWelcomeCinematic;
 import walhalla.mmo.visuals.progression.GloriaAwardToast;
 import walhalla.mmo.visuals.progression.LevelUpCelebration;
 import walhalla.mmo.visuals.progression.RankUpCeremony;
@@ -129,6 +130,8 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
                 new GloriaAwardToast(actionBar, visualsConfig), this);
         getServer().getPluginManager().registerEvents(
                 new BranchSelectionCeremony(this), this);
+        getServer().getPluginManager().registerEvents(
+                new FirstJoinWelcomeCinematic(this), this);
         statusHudTask = new StatusHudTask(this, actionBar, visualsConfig);
         statusHudTask.start();
 
