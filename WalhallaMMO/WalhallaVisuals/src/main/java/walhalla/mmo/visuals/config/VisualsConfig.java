@@ -90,6 +90,11 @@ public final class VisualsConfig {
     public static final long    DEFAULT_XPTICKER_DEBOUNCE_MS = 400L;
     public static final int     DEFAULT_XPTICKER_TTL_TICKS = 40;
 
+    // Boss intro cinematic
+    public static final boolean DEFAULT_BOSS_INTRO_ENABLED = true;
+    public static final double  DEFAULT_BOSS_INTRO_RADIUS = 48.0D;
+    public static final int     DEFAULT_BOSS_INTRO_DURATION_TICKS = 80;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -144,6 +149,10 @@ public final class VisualsConfig {
     private volatile boolean xpTickerEnabled = DEFAULT_XPTICKER_ENABLED;
     private volatile long    xpTickerDebounceMs = DEFAULT_XPTICKER_DEBOUNCE_MS;
     private volatile int     xpTickerTtlTicks = DEFAULT_XPTICKER_TTL_TICKS;
+
+    private volatile boolean bossIntroEnabled = DEFAULT_BOSS_INTRO_ENABLED;
+    private volatile double  bossIntroRadius  = DEFAULT_BOSS_INTRO_RADIUS;
+    private volatile int     bossIntroDurationTicks = DEFAULT_BOSS_INTRO_DURATION_TICKS;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -245,6 +254,11 @@ public final class VisualsConfig {
             xpTickerDebounceMs = yaml.getLong("xp_ticker.debounce_ms", DEFAULT_XPTICKER_DEBOUNCE_MS);
             xpTickerTtlTicks   = yaml.getInt("xp_ticker.ttl_ticks", DEFAULT_XPTICKER_TTL_TICKS);
 
+            // Boss intro cinematic
+            bossIntroEnabled       = yaml.getBoolean("boss_intro.enabled", DEFAULT_BOSS_INTRO_ENABLED);
+            bossIntroRadius        = yaml.getDouble("boss_intro.radius", DEFAULT_BOSS_INTRO_RADIUS);
+            bossIntroDurationTicks = yaml.getInt("boss_intro.duration_ticks", DEFAULT_BOSS_INTRO_DURATION_TICKS);
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -314,6 +328,11 @@ public final class VisualsConfig {
     public boolean xpTickerEnabled()       { return xpTickerEnabled; }
     public long  xpTickerDebounceMs()      { return xpTickerDebounceMs; }
     public int  xpTickerTtlTicks()         { return xpTickerTtlTicks; }
+
+    // Boss intro cinematic
+    public boolean bossIntroEnabled()      { return bossIntroEnabled; }
+    public double bossIntroRadius()        { return bossIntroRadius; }
+    public int bossIntroDurationTicks()    { return bossIntroDurationTicks; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

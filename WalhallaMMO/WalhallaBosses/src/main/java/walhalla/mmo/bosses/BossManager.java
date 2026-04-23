@@ -1,5 +1,6 @@
 package walhalla.mmo.bosses;
 
+import walhalla.mmo.bosses.api.events.BossSpawnEvent;
 import walhalla.mmo.bosses.model.ActiveBoss;
 import walhalla.mmo.bosses.model.BossDefinition;
 import walhalla.mmo.bosses.model.BossPhase;
@@ -62,9 +63,13 @@ public class BossManager {
 
         // Phases are pre-sorted descending in BossDefinition constructor (BUG-001 fix).
         ActiveBoss boss = spawner.spawn(def, location);
+        if (boss == null) return null;
         activeBosses.put(boss.entity.getUniqueId(), boss);
 
         Bukkit.broadcastMessage("§c§l[BOSS] §r" + def.displayName + " §7ha aparecido!");
+
+        // Notify cross-module listeners (boss intro cinematic, boss bars, telemetry).
+        Bukkit.getPluginManager().callEvent(new BossSpawnEvent(boss));
         return boss;
     }
 

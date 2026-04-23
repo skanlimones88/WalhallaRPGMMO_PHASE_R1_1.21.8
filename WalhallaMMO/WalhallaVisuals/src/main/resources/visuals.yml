@@ -130,3 +130,15 @@ xp_ticker:
   enabled: true
   debounce_ms: 400
   ttl_ticks: 40
+
+# ---------------------------------------------------------------------------
+# Boss intro cinematic — multi-stage screen sequence when a boss spawns:
+# title card + ENDER_DRAGON_GROWL + soul-flame shockwave + firework burst,
+# plus a persistent red Adventure BossBar attached to the boss entity.
+#   radius           — nearby players (blocks) that see the cinematic
+#   duration_ticks   — base duration of the title card + soundtrack segment
+# ---------------------------------------------------------------------------
+boss_intro:
+  enabled: true
+  radius: 48.0
+  duration_ticks: 80

@@ -16,6 +16,7 @@ import walhalla.mmo.visuals.identity.NameplateRenderer;
 import walhalla.mmo.visuals.listeners.DailyProgressVisualListener;
 import walhalla.mmo.visuals.listeners.MobKillVisualListener;
 import walhalla.mmo.visuals.listeners.QuestProgressVisualListener;
+import walhalla.mmo.visuals.progression.BossIntroCinematic;
 import walhalla.mmo.visuals.progression.LevelUpCelebration;
 import walhalla.mmo.visuals.progression.RankUpCeremony;
 import walhalla.mmo.visuals.progression.ZoneEntryTitleCard;
@@ -88,6 +89,12 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
                 new XpGainTickerListener(this, actionBar, visualsConfig), this);
         statusHudTask = new StatusHudTask(this, actionBar, visualsConfig);
         statusHudTask.start();
+
+        // Boss intro cinematic — listens for BossSpawnEvent from WalhallaBosses.
+        if (getServer().getPluginManager().getPlugin("WalhallaBosses") != null) {
+            getServer().getPluginManager().registerEvents(
+                    new BossIntroCinematic(this, visualsConfig), this);
+        }
         // === /HUD layer ===
 
         // === /walhallavisuals reload ===
