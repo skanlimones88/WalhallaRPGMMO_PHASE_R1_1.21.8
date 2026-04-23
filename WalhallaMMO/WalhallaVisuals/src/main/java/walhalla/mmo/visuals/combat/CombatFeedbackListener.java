@@ -1,6 +1,7 @@
 package walhalla.mmo.visuals.combat;
 
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
@@ -11,7 +12,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
@@ -22,21 +27,32 @@ import java.util.UUID;
 
 /**
  * Visual/audio feedback layer for the combat pipeline:
- *   1. Floating damage numbers (TextDisplay) with colour per damage flavor.
+ *   1. Floating damage numbers (TextDisplay) with colour per damage flavor +
+ *      viewer-filtering (attacker sees only their own numbers by default).
  *   2. Crit flash (particle ring + sound) when the hit is a crit.
  *   3. Themed death burst on EntityDeathEvent based on victim type.
+ *   4. Chunk-load orphan sweep of stale damage-number displays.
  *
- * Crit detection: WalhallaDamageEvent doesn't expose an {@code isCrit} flag,
- * so we piggyback on the same heuristic WalhallaCombat uses — a fresh-from-the-air
+ * Crit detection: WalhallaDamageEvent doesn't expose an {@code isCrit} flag, so
+ * we piggyback on the same heuristic WalhallaCombat uses — a fresh-from-the-air
  * swing with fall distance > 0.1 — tracked at LOW priority from the raw
  * EntityDamageByEntityEvent and passed forward through a small attacker→tick cache.
  */
 public class CombatFeedbackListener implements Listener {
 
+    /** PDC key on a damager's item that overrides the visual flavor (values: enum name of {@link DamageNumberRenderer.Flavor}). */
+    private static final NamespacedKey WEAPON_DMG_TYPE = new NamespacedKey("walhalla", "dmg_type");
+
     private final JavaPlugin plugin;
     private final DamageNumberRenderer numbers;
     /** attackerUuid → server tick at which the last attack was a fall crit. */
     private final java.util.concurrent.ConcurrentHashMap<UUID, Integer> fallCritTicks =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** attackerUuid → last elemental flavor stamped from the weapon PDC (consumed next WalhallaDamageEvent). */
+    private final java.util.concurrent.ConcurrentHashMap<UUID, DamageNumberRenderer.Flavor> pendingWeaponFlavor =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** attackerUuid → last damage cause captured pre-WalhallaDamageEvent (for environmental fallbacks). */
+    private final java.util.concurrent.ConcurrentHashMap<UUID, EntityDamageEvent.DamageCause> lastCause =
         new java.util.concurrent.ConcurrentHashMap<>();
 
     public CombatFeedbackListener(JavaPlugin plugin, DamageNumberRenderer numbers) {
@@ -44,14 +60,29 @@ public class CombatFeedbackListener implements Listener {
         this.numbers = numbers;
     }
 
-    // ── Crit heuristic capture (LOW: runs before Combat's HIGH handler) ──────
+    // ── Crit heuristic + elemental-weapon PDC capture (LOW: runs pre-Combat HIGH) ──
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onRawAttack(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker)) return;
         if (!(event.getEntity() instanceof LivingEntity)) return;
+
         boolean fallCrit = attacker.getFallDistance() > 0.1f && !attacker.isOnGround();
         if (fallCrit) {
             fallCritTicks.put(attacker.getUniqueId(), plugin.getServer().getCurrentTick());
+        }
+
+        lastCause.put(attacker.getUniqueId(), event.getCause());
+
+        // Read optional weapon PDC tag — `walhalla:dmg_type` = Flavor.name().
+        ItemStack inHand = attacker.getInventory().getItemInMainHand();
+        if (inHand != null && inHand.hasItemMeta()) {
+            String tag = inHand.getItemMeta().getPersistentDataContainer().get(WEAPON_DMG_TYPE, PersistentDataType.STRING);
+            if (tag != null) {
+                DamageNumberRenderer.Flavor override = parseFlavor(tag);
+                if (override != null) {
+                    pendingWeaponFlavor.put(attacker.getUniqueId(), override);
+                }
+            }
         }
     }
 
@@ -67,10 +98,26 @@ public class CombatFeedbackListener implements Listener {
         if (damage <= 0.1) return;
 
         boolean isCrit = consumeCritFlag(attacker.getUniqueId());
-        DamageNumberRenderer.Flavor flavor = pickFlavor(isCrit, event.getDamageType(), event.getElements());
+        DamageNumberRenderer.Flavor weaponOverride = attacker == null
+            ? null
+            : pendingWeaponFlavor.remove(attacker.getUniqueId());
+        EntityDamageEvent.DamageCause cause = attacker == null
+            ? null
+            : lastCause.remove(attacker.getUniqueId());
+
+        DamageNumberRenderer.Flavor flavor = pickFlavor(isCrit, event.getDamageType(),
+            event.getElements(), weaponOverride, cause);
 
         Location headLoc = living.getLocation().add(0, living.getHeight() + 0.35, 0);
-        numbers.spawn(living.getWorld(), headLoc, damage, flavor);
+        numbers.spawn(
+            living.getWorld(),
+            headLoc,
+            damage,
+            flavor,
+            attacker,
+            living,
+            DamageNumberRenderer.ViewerMode.ATTACKER_ONLY
+        );
 
         if (isCrit) {
             playCritFlash(living);
@@ -94,22 +141,62 @@ public class CombatFeedbackListener implements Listener {
         }
     }
 
+    // ── Orphan sweep on chunk load ───────────────────────────────────────────
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onChunkLoad(ChunkLoadEvent event) {
+        numbers.sweepOrphans(event.getChunk());
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private boolean consumeCritFlag(UUID attackerUuid) {
+        if (attackerUuid == null) return false;
         Integer tick = fallCritTicks.remove(attackerUuid);
         if (tick == null) return false;
-        // Same tick or one after — keep alignment loose to tolerate
-        // the LOW→MONITOR gap within a single Bukkit dispatch.
         int now = plugin.getServer().getCurrentTick();
         return (now - tick) <= 1;
     }
 
-    private DamageNumberRenderer.Flavor pickFlavor(boolean isCrit, DamageType type, Set<Element> elements) {
+    private DamageNumberRenderer.Flavor pickFlavor(boolean isCrit,
+                                                   DamageType type,
+                                                   Set<Element> elements,
+                                                   DamageNumberRenderer.Flavor weaponOverride,
+                                                   EntityDamageEvent.DamageCause cause) {
         if (isCrit) return DamageNumberRenderer.Flavor.CRIT;
-        if (type == DamageType.MAGIC) return DamageNumberRenderer.Flavor.MAGIC;
-        if (elements != null && elements.contains(Element.FUEGO)) return DamageNumberRenderer.Flavor.FIRE;
-        return DamageNumberRenderer.Flavor.NORMAL;
+        if (weaponOverride != null) return weaponOverride;
+
+        if (elements != null && !elements.isEmpty()) {
+            // Prioritise most-visually-distinct element when multiple present.
+            if (elements.contains(Element.FUEGO))  return DamageNumberRenderer.Flavor.FIRE;
+            if (elements.contains(Element.HIELO))  return DamageNumberRenderer.Flavor.ICE;
+            if (elements.contains(Element.RAYO))   return DamageNumberRenderer.Flavor.LIGHTNING;
+            if (elements.contains(Element.VENENO)) return DamageNumberRenderer.Flavor.POISON;
+        }
+
+        if (type == DamageType.MAGIC) return DamageNumberRenderer.Flavor.ARCANE;
+
+        if (cause != null) {
+            switch (cause) {
+                case FIRE, FIRE_TICK, LAVA, HOT_FLOOR -> { return DamageNumberRenderer.Flavor.FIRE; }
+                case FREEZE                            -> { return DamageNumberRenderer.Flavor.ICE; }
+                case LIGHTNING                         -> { return DamageNumberRenderer.Flavor.LIGHTNING; }
+                case MAGIC                             -> { return DamageNumberRenderer.Flavor.ARCANE; }
+                case POISON                            -> { return DamageNumberRenderer.Flavor.POISON; }
+                case FALL                              -> { return DamageNumberRenderer.Flavor.FALL; }
+                case VOID, WITHER, STARVATION, SUFFOCATION -> { return DamageNumberRenderer.Flavor.TRUE; }
+                default -> { /* fall through */ }
+            }
+        }
+        return DamageNumberRenderer.Flavor.PHYSICAL;
+    }
+
+    private DamageNumberRenderer.Flavor parseFlavor(String raw) {
+        if (raw == null) return null;
+        try {
+            return DamageNumberRenderer.Flavor.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private void playCritFlash(LivingEntity target) {
@@ -141,6 +228,9 @@ public class CombatFeedbackListener implements Listener {
     /** Drop cached crit state on logout to avoid memory growth. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
-        fallCritTicks.remove(event.getPlayer().getUniqueId());
+        UUID id = event.getPlayer().getUniqueId();
+        fallCritTicks.remove(id);
+        pendingWeaponFlavor.remove(id);
+        lastCause.remove(id);
     }
 }
