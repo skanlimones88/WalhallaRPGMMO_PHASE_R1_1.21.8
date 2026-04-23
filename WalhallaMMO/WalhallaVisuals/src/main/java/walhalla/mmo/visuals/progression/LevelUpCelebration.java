@@ -147,6 +147,24 @@ public class LevelUpCelebration implements Listener {
                     1.0, 1.0, 1.0,
                     0.05
             );
+
+            // Three concentric branch-coloured dust rings at waist height — fakes
+            // a pulse without a repeating task. Pattern borrowed from ProjectKorra
+            // BlazeRing (VFX_INVENTORY.md #1): parametric cos/sin sweep around
+            // the caster. Colour keyed to branch so each ramp-up reads visually
+            // distinct (guerrero red vs mago aqua vs herrero gold, etc).
+            Color branchRgb = BranchColorUtil.fireworkColor(branch);
+            Particle.DustOptions dust = new Particle.DustOptions(branchRgb, 1.4f);
+            int points = 36;
+            for (double r : new double[]{1.0, 1.8, 2.6}) {
+                for (int i = 0; i < points; i++) {
+                    double ang = (Math.PI * 2 * i) / points;
+                    double dx = Math.cos(ang) * r;
+                    double dz = Math.sin(ang) * r;
+                    player.getWorld().spawnParticle(Particle.DUST,
+                            at.clone().add(dx, 0.9, dz), 1, 0.0, 0.0, 0.0, 0.0, dust);
+                }
+            }
         }
 
         // Small instant firework: spawn & detonate same tick to avoid the player
