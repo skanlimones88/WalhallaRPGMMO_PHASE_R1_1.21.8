@@ -1,5 +1,5 @@
 name: WalhallaDungeons
-version: 1.5.0
+version: 1.6.0
 main: walhalla.mmo.dungeons.WalhallaDungeonsPlugin
 api-version: "1.21"
 depend: [WalhallaCore]

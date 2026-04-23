@@ -1,5 +1,5 @@
 name: WalhallaMenu
-version: 1.5.0
+version: 1.6.0
 main: walhalla.mmo.menu.WalhallaMenuPlugin
 api-version: "1.21"
 depend: [WalhallaCore]

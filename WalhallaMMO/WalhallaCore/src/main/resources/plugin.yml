@@ -1,5 +1,5 @@
 name: WalhallaCore
-version: 1.5.0
+version: 1.6.0
 main: walhalla.mmo.core.ValhallaCorePlugin
 api-version: "1.21"
 softdepend: [PlaceholderAPI, BetonQuest, Citizens, Vault, WalhallaZones, WalhallaParty, WalhallaEvents]
