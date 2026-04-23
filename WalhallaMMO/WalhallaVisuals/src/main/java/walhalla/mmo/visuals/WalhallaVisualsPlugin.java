@@ -27,6 +27,7 @@ import walhalla.mmo.visuals.listeners.DailyProgressVisualListener;
 import walhalla.mmo.visuals.listeners.MobKillVisualListener;
 import walhalla.mmo.visuals.listeners.QuestProgressVisualListener;
 import walhalla.mmo.visuals.progression.BossDeathCinematic;
+import walhalla.mmo.visuals.progression.BossEnrageCinematic;
 import walhalla.mmo.visuals.progression.BossIntroCinematic;
 import walhalla.mmo.visuals.progression.LevelUpCelebration;
 import walhalla.mmo.visuals.progression.RankUpCeremony;
@@ -167,6 +168,8 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
                     new BossIntroCinematic(this, visualsConfig), this);
             getServer().getPluginManager().registerEvents(
                     new BossDeathCinematic(this, visualsConfig), this);
+            getServer().getPluginManager().registerEvents(
+                    new BossEnrageCinematic(this, visualsConfig), this);
         }
 
         // Spell cooldown ticker — posts "✦ {Spell} ready" on the action bar

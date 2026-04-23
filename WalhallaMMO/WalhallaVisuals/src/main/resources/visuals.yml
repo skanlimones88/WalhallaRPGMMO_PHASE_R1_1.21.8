@@ -174,6 +174,17 @@ boss_death:
   firework_count: 5
 
 # ---------------------------------------------------------------------------
+# Boss enrage cinematic — red DUST + SOUL_FIRE shockwave ring with growl when
+# the boss flips to its enraged state (see BossDefinition.enrageAfterSeconds).
+# Shorter and less "celebratory" than the death cinematic — reads as a threat
+# beat, not a payoff. "ENFURECIDO" title flashes on nearby players.
+#   radius — nearby players (blocks) that see and hear the enrage beat
+# ---------------------------------------------------------------------------
+boss_enrage:
+  enabled: true
+  radius: 40.0
+
+# ---------------------------------------------------------------------------
 # Hit marker — attacker-only audio + tiny particle flash the instant your
 # damage connects. Runs alongside floating damage numbers; doesn't replace
 # them. Set enabled:false to silence the hit-marker ping entirely.

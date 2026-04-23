@@ -108,6 +108,10 @@ public final class VisualsConfig {
     public static final double  DEFAULT_BOSS_DEATH_RADIUS = 64.0D;
     public static final int     DEFAULT_BOSS_DEATH_FIREWORK_COUNT = 5;
 
+    // Boss enrage cinematic — red shockwave + growl when a boss flips enraged.
+    public static final boolean DEFAULT_BOSS_ENRAGE_ENABLED = true;
+    public static final double  DEFAULT_BOSS_ENRAGE_RADIUS = 40.0D;
+
     // Hit marker (attacker-only audio + particle on confirmed hit)
     public static final boolean DEFAULT_HIT_MARKER_ENABLED = true;
     public static final double  DEFAULT_HIT_MARKER_VOLUME  = 0.6D;
@@ -228,6 +232,9 @@ public final class VisualsConfig {
     private volatile boolean bossDeathEnabled = DEFAULT_BOSS_DEATH_ENABLED;
     private volatile double  bossDeathRadius  = DEFAULT_BOSS_DEATH_RADIUS;
     private volatile int     bossDeathFireworkCount = DEFAULT_BOSS_DEATH_FIREWORK_COUNT;
+
+    private volatile boolean bossEnrageEnabled = DEFAULT_BOSS_ENRAGE_ENABLED;
+    private volatile double  bossEnrageRadius  = DEFAULT_BOSS_ENRAGE_RADIUS;
 
     private volatile boolean hitMarkerEnabled = DEFAULT_HIT_MARKER_ENABLED;
     private volatile double  hitMarkerVolume  = DEFAULT_HIT_MARKER_VOLUME;
@@ -385,6 +392,9 @@ public final class VisualsConfig {
             bossDeathEnabled        = yaml.getBoolean("boss_death.enabled", DEFAULT_BOSS_DEATH_ENABLED);
             bossDeathRadius         = yaml.getDouble("boss_death.radius", DEFAULT_BOSS_DEATH_RADIUS);
             bossDeathFireworkCount  = yaml.getInt("boss_death.firework_count", DEFAULT_BOSS_DEATH_FIREWORK_COUNT);
+
+            bossEnrageEnabled       = yaml.getBoolean("boss_enrage.enabled", DEFAULT_BOSS_ENRAGE_ENABLED);
+            bossEnrageRadius        = yaml.getDouble("boss_enrage.radius", DEFAULT_BOSS_ENRAGE_RADIUS);
 
             // Hit marker
             hitMarkerEnabled = yaml.getBoolean("hit_marker.enabled", DEFAULT_HIT_MARKER_ENABLED);
@@ -547,6 +557,10 @@ public final class VisualsConfig {
     public boolean bossDeathEnabled()      { return bossDeathEnabled; }
     public double bossDeathRadius()        { return bossDeathRadius; }
     public int bossDeathFireworkCount()    { return bossDeathFireworkCount; }
+
+    // Boss enrage cinematic
+    public boolean bossEnrageEnabled()     { return bossEnrageEnabled; }
+    public double  bossEnrageRadius()      { return bossEnrageRadius; }
 
     // Hit marker
     public boolean hitMarkerEnabled()      { return hitMarkerEnabled; }

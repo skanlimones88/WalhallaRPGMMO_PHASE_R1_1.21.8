@@ -1,6 +1,7 @@
 package walhalla.mmo.bosses;
 
 import walhalla.mmo.bosses.api.events.BossDeathEvent;
+import walhalla.mmo.bosses.api.events.BossEnrageEvent;
 import walhalla.mmo.bosses.api.events.BossSpawnEvent;
 import walhalla.mmo.bosses.model.ActiveBoss;
 import walhalla.mmo.bosses.model.BossDefinition;
@@ -227,6 +228,7 @@ public class BossManager {
         if (phase != null) {
             rescheduleAbilityLoop(boss, phase.abilityCooldownTicks());
         }
+        Bukkit.getPluginManager().callEvent(new BossEnrageEvent(boss));
     }
 
     // ── Ability scheduler ─────────────────────────────────────────────────────
