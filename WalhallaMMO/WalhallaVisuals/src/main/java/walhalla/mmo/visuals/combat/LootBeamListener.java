@@ -98,6 +98,7 @@ public final class LootBeamListener implements Listener {
         long interval = config != null ? config.lootBeamIntervalTicks()
                                        : VisualsConfig.DEFAULT_LOOT_BEAM_INTERVAL_TICKS;
         Color color = resolveColor(item.getItemStack());
+        boolean legendary = isLegendary(item.getItemStack());
 
         BukkitTask task = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
             if (!item.isValid() || item.isDead()) {
@@ -105,6 +106,9 @@ public final class LootBeamListener implements Listener {
                 return;
             }
             drawBeam(item.getLocation(), color);
+            if (legendary) {
+                drawLegendaryHalo(item.getLocation(), color);
+            }
         }, 1L, interval);
 
         beams.put(id, task);
@@ -134,6 +138,27 @@ public final class LootBeamListener implements Listener {
         }
     }
 
+    /**
+     * Slowly rotating halo ring at waist height around the beam for legendary
+     * drops (CMD >= 1300). ProjectKorra BlazeRing cos/sin sweep; rotation angle
+     * derives from world time so the ring appears to spin without per-beam state.
+     */
+    private void drawLegendaryHalo(Location origin, Color color) {
+        if (origin.getWorld() == null) return;
+        Particle.DustOptions dust = new Particle.DustOptions(color, 1.0f);
+        double rotation = (origin.getWorld().getFullTime() % 200L) * (Math.PI / 100.0D);
+        int points = 8;
+        double radius = 0.9D;
+        double baseY = 0.8D;
+        for (int i = 0; i < points; i++) {
+            double ang = rotation + (Math.PI * 2 * i) / points;
+            double dx = Math.cos(ang) * radius;
+            double dz = Math.sin(ang) * radius;
+            origin.getWorld().spawnParticle(Particle.DUST,
+                    origin.clone().add(dx, baseY, dz), 1, 0.0, 0.0, 0.0, 0.0, dust);
+        }
+    }
+
     public void shutdown() {
         for (BukkitTask task : beams.values()) {
             try { task.cancel(); } catch (IllegalStateException ignored) {}
@@ -154,6 +179,11 @@ public final class LootBeamListener implements Listener {
         if (stack == null) return false;
         ItemMeta meta = stack.getItemMeta();
         return meta != null && meta.hasCustomModelData();
+    }
+
+    private static boolean isLegendary(ItemStack stack) {
+        ItemMeta meta = stack == null ? null : stack.getItemMeta();
+        return meta != null && meta.hasCustomModelData() && meta.getCustomModelData() >= 1300;
     }
 
     private static Color resolveColor(ItemStack stack) {
