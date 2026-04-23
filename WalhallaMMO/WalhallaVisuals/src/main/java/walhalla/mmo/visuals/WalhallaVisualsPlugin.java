@@ -26,6 +26,7 @@ import walhalla.mmo.visuals.identity.NameplateRenderer;
 import walhalla.mmo.visuals.listeners.DailyProgressVisualListener;
 import walhalla.mmo.visuals.listeners.MobKillVisualListener;
 import walhalla.mmo.visuals.listeners.QuestProgressVisualListener;
+import walhalla.mmo.visuals.progression.BossDeathCinematic;
 import walhalla.mmo.visuals.progression.BossIntroCinematic;
 import walhalla.mmo.visuals.progression.LevelUpCelebration;
 import walhalla.mmo.visuals.progression.RankUpCeremony;
@@ -158,10 +159,14 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
             getLogger().warning("/walhallahud command is missing from plugin.yml — sidebar toggle disabled.");
         }
 
-        // Boss intro cinematic — listens for BossSpawnEvent from WalhallaBosses.
+        // Boss intro + death cinematics — listens for BossSpawnEvent + BossDeathEvent
+        // from WalhallaBosses. Gated on the plugin so these classes never have to
+        // resolve on servers without the bosses module.
         if (getServer().getPluginManager().getPlugin("WalhallaBosses") != null) {
             getServer().getPluginManager().registerEvents(
                     new BossIntroCinematic(this, visualsConfig), this);
+            getServer().getPluginManager().registerEvents(
+                    new BossDeathCinematic(this, visualsConfig), this);
         }
 
         // Spell cooldown ticker — posts "✦ {Spell} ready" on the action bar

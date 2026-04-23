@@ -160,6 +160,20 @@ boss_intro:
   duration_ticks: 80
 
 # ---------------------------------------------------------------------------
+# Boss death cinematic — multi-stage payoff when a named boss falls:
+# layered core explosion (EXPLOSION_EMITTER + FIREWORK + FLASH in the same
+# tick — the ProjectKorra "Combustion" trick), VICTORIA title card,
+# SOUL_FIRE_FLAME shockwave ring, then a short chain of coloured fireworks
+# above the corpse. Borrowed (ideas only) from ProjectKorra; no code copied.
+#   radius          — nearby players (blocks) that see the cinematic
+#   firework_count  — number of staggered firework bursts in the chain
+# ---------------------------------------------------------------------------
+boss_death:
+  enabled: true
+  radius: 64.0
+  firework_count: 5
+
+# ---------------------------------------------------------------------------
 # Hit marker — attacker-only audio + tiny particle flash the instant your
 # damage connects. Runs alongside floating damage numbers; doesn't replace
 # them. Set enabled:false to silence the hit-marker ping entirely.

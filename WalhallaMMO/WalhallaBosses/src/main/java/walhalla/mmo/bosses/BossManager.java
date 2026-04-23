@@ -1,5 +1,6 @@
 package walhalla.mmo.bosses;
 
+import walhalla.mmo.bosses.api.events.BossDeathEvent;
 import walhalla.mmo.bosses.api.events.BossSpawnEvent;
 import walhalla.mmo.bosses.model.ActiveBoss;
 import walhalla.mmo.bosses.model.BossDefinition;
@@ -188,6 +189,11 @@ public class BossManager {
             Branch branch = WalhallaAPI.get().getWeaponPath().resolveCombatBranch(profile, weaponKey);
             IntegrationBus.fireMobKill(participant, boss.entity, weaponKey, branch, 0L, 0L);
         }
+
+        // Fire BossDeathEvent so WalhallaVisuals (and anyone else) can drive the
+        // death cinematic without reaching into this module.
+        Location deathLoc = boss.entity.getLocation();
+        Bukkit.getPluginManager().callEvent(new BossDeathEvent(boss, deathLoc, finalKiller));
     }
 
     // ── Tick ─────────────────────────────────────────────────────────────────

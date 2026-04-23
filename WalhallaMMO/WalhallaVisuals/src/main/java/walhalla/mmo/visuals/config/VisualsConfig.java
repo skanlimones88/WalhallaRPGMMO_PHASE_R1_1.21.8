@@ -103,6 +103,11 @@ public final class VisualsConfig {
     public static final double  DEFAULT_BOSS_INTRO_RADIUS = 48.0D;
     public static final int     DEFAULT_BOSS_INTRO_DURATION_TICKS = 80;
 
+    // Boss death cinematic — layered-explosion payoff when a named boss dies.
+    public static final boolean DEFAULT_BOSS_DEATH_ENABLED = true;
+    public static final double  DEFAULT_BOSS_DEATH_RADIUS = 64.0D;
+    public static final int     DEFAULT_BOSS_DEATH_FIREWORK_COUNT = 5;
+
     // Hit marker (attacker-only audio + particle on confirmed hit)
     public static final boolean DEFAULT_HIT_MARKER_ENABLED = true;
     public static final double  DEFAULT_HIT_MARKER_VOLUME  = 0.6D;
@@ -219,6 +224,10 @@ public final class VisualsConfig {
     private volatile boolean bossIntroEnabled = DEFAULT_BOSS_INTRO_ENABLED;
     private volatile double  bossIntroRadius  = DEFAULT_BOSS_INTRO_RADIUS;
     private volatile int     bossIntroDurationTicks = DEFAULT_BOSS_INTRO_DURATION_TICKS;
+
+    private volatile boolean bossDeathEnabled = DEFAULT_BOSS_DEATH_ENABLED;
+    private volatile double  bossDeathRadius  = DEFAULT_BOSS_DEATH_RADIUS;
+    private volatile int     bossDeathFireworkCount = DEFAULT_BOSS_DEATH_FIREWORK_COUNT;
 
     private volatile boolean hitMarkerEnabled = DEFAULT_HIT_MARKER_ENABLED;
     private volatile double  hitMarkerVolume  = DEFAULT_HIT_MARKER_VOLUME;
@@ -372,6 +381,10 @@ public final class VisualsConfig {
             bossIntroEnabled       = yaml.getBoolean("boss_intro.enabled", DEFAULT_BOSS_INTRO_ENABLED);
             bossIntroRadius        = yaml.getDouble("boss_intro.radius", DEFAULT_BOSS_INTRO_RADIUS);
             bossIntroDurationTicks = yaml.getInt("boss_intro.duration_ticks", DEFAULT_BOSS_INTRO_DURATION_TICKS);
+
+            bossDeathEnabled        = yaml.getBoolean("boss_death.enabled", DEFAULT_BOSS_DEATH_ENABLED);
+            bossDeathRadius         = yaml.getDouble("boss_death.radius", DEFAULT_BOSS_DEATH_RADIUS);
+            bossDeathFireworkCount  = yaml.getInt("boss_death.firework_count", DEFAULT_BOSS_DEATH_FIREWORK_COUNT);
 
             // Hit marker
             hitMarkerEnabled = yaml.getBoolean("hit_marker.enabled", DEFAULT_HIT_MARKER_ENABLED);
@@ -530,6 +543,10 @@ public final class VisualsConfig {
     public boolean bossIntroEnabled()      { return bossIntroEnabled; }
     public double bossIntroRadius()        { return bossIntroRadius; }
     public int bossIntroDurationTicks()    { return bossIntroDurationTicks; }
+
+    public boolean bossDeathEnabled()      { return bossDeathEnabled; }
+    public double bossDeathRadius()        { return bossDeathRadius; }
+    public int bossDeathFireworkCount()    { return bossDeathFireworkCount; }
 
     // Hit marker
     public boolean hitMarkerEnabled()      { return hitMarkerEnabled; }
