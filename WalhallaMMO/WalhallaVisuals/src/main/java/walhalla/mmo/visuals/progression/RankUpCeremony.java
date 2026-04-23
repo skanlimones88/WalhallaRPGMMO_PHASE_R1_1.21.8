@@ -7,6 +7,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.FireworkEffect;
 import org.bukkit.Location;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.Player;
@@ -99,6 +100,31 @@ public class RankUpCeremony {
                 }
             }
         }
+
+        // Dual-axis orbital particle swirl around the hero — ProjectKorra
+        // Lightning.java pattern (VFX_INVENTORY.md — two independent angular
+        // velocities, 0.157 XZ + 0.063 Y, produces a bouncing-orbit look far
+        // more "magical" than a flat halo). 30-tick burst, 2 points/tick =
+        // 60 branch-coloured dust particles wrapping the rank-up hero.
+        final Particle.DustOptions orbitDust = new Particle.DustOptions(branchFx, 1.2f);
+        final int[] ticks = {0};
+        plugin.getServer().getScheduler().runTaskTimer(plugin, task -> {
+            if (ticks[0] >= 30 || !player.isOnline()) { task.cancel(); return; }
+            Location center = player.getLocation();
+            if (center.getWorld() == null) { task.cancel(); return; }
+            long t = ticks[0];
+            for (int lead = 0; lead < 2; lead++) {
+                double th = 0.157D * (t + lead * 3L);
+                double phi = 0.063D * (t + lead * 3L);
+                double r = 1.6D;
+                double dx = r * Math.cos(th) * Math.cos(phi);
+                double dy = 1.0D + 0.6D * Math.sin(phi);
+                double dz = r * Math.sin(th) * Math.cos(phi);
+                center.getWorld().spawnParticle(Particle.DUST,
+                        center.clone().add(dx, dy, dz), 1, 0.0, 0.0, 0.0, 0.0, orbitDust);
+            }
+            ticks[0]++;
+        }, 1L, 1L);
 
         // Huge firework chain — one big firework per entry, 6-tick spacing.
         boolean fireworkEnabled = config == null || config.rankUpFireworkEnabled();
