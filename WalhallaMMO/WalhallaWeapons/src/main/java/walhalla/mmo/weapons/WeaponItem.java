@@ -16,6 +16,7 @@ import org.bukkit.plugin.Plugin;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
 /**
@@ -55,7 +56,7 @@ public class WeaponItem {
     private final NamespacedKey KEY_DAMAGE_MOD;
     private final NamespacedKey KEY_SPEED_MOD;
 
-    private final RandomGenerator rng = RandomGenerator.getDefault();
+    private final RandomGenerator rng = ThreadLocalRandom.current();
 
     public WeaponItem(Plugin plugin) {
         this.KEY_WEAPON_ID  = new NamespacedKey(plugin, "weapon_id");
