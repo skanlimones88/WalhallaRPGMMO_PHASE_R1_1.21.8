@@ -1,0 +1,6 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "walhalla:item/weapon_berserker_cleaver"
+  }
+}

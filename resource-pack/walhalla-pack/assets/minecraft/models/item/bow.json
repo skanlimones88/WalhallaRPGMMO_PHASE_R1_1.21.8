@@ -1,0 +1,32 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "item/bow"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1015
+      },
+      "model": "walhalla:item/weapon_hunters_bow"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1016
+      },
+      "model": "walhalla:item/weapon_recurve_bow"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1017
+      },
+      "model": "walhalla:item/weapon_shadowshot"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1019
+      },
+      "model": "walhalla:item/weapon_yggdrasil_bow"
+    }
+  ]
+}

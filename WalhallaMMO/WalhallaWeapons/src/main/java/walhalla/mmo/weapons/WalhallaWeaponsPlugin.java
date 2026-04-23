@@ -9,12 +9,14 @@ public class WalhallaWeaponsPlugin extends JavaPlugin {
     private WeaponRegistry  registry;
     private WeaponItem      weaponItem;
     private WeaponDropTable dropTable;
+    private WeaponCmdMap    cmdMap;
 
     @Override
     public void onEnable() {
         instance  = this;
         registry  = new WeaponRegistry();
-        weaponItem = new WeaponItem(this);
+        cmdMap    = new WeaponCmdMap(this);
+        weaponItem = new WeaponItem(this, cmdMap);
         dropTable  = new WeaponDropTable();
 
         getServer().getPluginManager()
@@ -36,4 +38,5 @@ public class WalhallaWeaponsPlugin extends JavaPlugin {
     public WeaponRegistry  getRegistry()   { return registry; }
     public WeaponItem      getWeaponItem() { return weaponItem; }
     public WeaponDropTable getDropTable()  { return dropTable; }
+    public WeaponCmdMap    getCmdMap()     { return cmdMap; }
 }

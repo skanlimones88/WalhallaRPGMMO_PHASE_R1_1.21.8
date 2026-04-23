@@ -1,0 +1,29 @@
+# CustomModelData mapping for Walhalla custom weapons.
+# Single source of truth — resource pack overrides and ItemMeta must match.
+# Range: 1000..1024 (25 weapons)
+weapons:
+  iron_longsword: 1000
+  steel_blade: 1001
+  crimson_edge: 1002
+  soul_reaper: 1003
+  valkyrie_fang: 1004
+  iron_hatchet: 1005
+  war_cleaver: 1006
+  executioner_axe: 1007
+  berserker_cleaver: 1008
+  ragnarok_axe: 1009
+  stone_maul: 1010
+  iron_warhammer: 1011
+  stonecrusher: 1012
+  guardian_bulwark: 1013
+  mjolnir: 1014
+  hunters_bow: 1015
+  recurve_bow: 1016
+  shadowshot: 1017
+  phantom_crossbow: 1018
+  yggdrasil_bow: 1019
+  apprentice_staff: 1020
+  channeling_rod: 1021
+  arcane_focus: 1022
+  void_scepter: 1023
+  staff_of_ymir: 1024

@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "item/diamond_sword"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1002
+      },
+      "model": "walhalla:item/weapon_crimson_edge"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1003
+      },
+      "model": "walhalla:item/weapon_soul_reaper"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "parent": "item/handheld_mace",
+  "textures": {
+    "layer0": "item/mace"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1010
+      },
+      "model": "walhalla:item/weapon_stone_maul"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1011
+      },
+      "model": "walhalla:item/weapon_iron_warhammer"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1012
+      },
+      "model": "walhalla:item/weapon_stonecrusher"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1013
+      },
+      "model": "walhalla:item/weapon_guardian_bulwark"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1014
+      },
+      "model": "walhalla:item/weapon_mjolnir"
+    }
+  ]
+}

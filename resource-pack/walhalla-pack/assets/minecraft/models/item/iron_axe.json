@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "item/iron_axe"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1005
+      },
+      "model": "walhalla:item/weapon_iron_hatchet"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1006
+      },
+      "model": "walhalla:item/weapon_war_cleaver"
+    }
+  ]
+}

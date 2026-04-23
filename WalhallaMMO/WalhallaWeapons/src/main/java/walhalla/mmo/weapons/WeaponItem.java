@@ -57,11 +57,17 @@ public class WeaponItem {
     private final NamespacedKey KEY_SPEED_MOD;
 
     private final RandomGenerator rng = ThreadLocalRandom.current();
+    private final WeaponCmdMap cmdMap;
 
     public WeaponItem(Plugin plugin) {
+        this(plugin, null);
+    }
+
+    public WeaponItem(Plugin plugin, WeaponCmdMap cmdMap) {
         this.KEY_WEAPON_ID  = new NamespacedKey(plugin, "weapon_id");
         this.KEY_DAMAGE_MOD = new NamespacedKey(plugin, "weapon_damage_mod");
         this.KEY_SPEED_MOD  = new NamespacedKey(plugin, "weapon_speed_mod");
+        this.cmdMap         = cmdMap;
     }
 
     // ── Factory ───────────────────────────────────────────────────────────────
@@ -94,6 +100,11 @@ public class WeaponItem {
         pdc.set(KEY_ITEM_GRADE,   PersistentDataType.INTEGER, 0);
         // Authoritative damage for ranged listeners — ATTACK_DAMAGE is melee-only.
         pdc.set(KEY_BASE_DAMAGE,  PersistentDataType.DOUBLE,  def.effectiveDamage(quality));
+
+        // CustomModelData — resource pack predicate key.
+        if (cmdMap != null) {
+            cmdMap.get(def.id).ifPresent(meta::setCustomModelData);
+        }
 
         applyDefaultElements(def, meta);
 

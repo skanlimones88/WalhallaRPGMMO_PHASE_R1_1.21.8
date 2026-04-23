@@ -1,0 +1,38 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "item/blaze_rod"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1020
+      },
+      "model": "walhalla:item/weapon_apprentice_staff"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1021
+      },
+      "model": "walhalla:item/weapon_channeling_rod"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1022
+      },
+      "model": "walhalla:item/weapon_arcane_focus"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1023
+      },
+      "model": "walhalla:item/weapon_void_scepter"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1024
+      },
+      "model": "walhalla:item/weapon_staff_of_ymir"
+    }
+  ]
+}

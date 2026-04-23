@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "item/diamond_axe"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1007
+      },
+      "model": "walhalla:item/weapon_executioner_axe"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1008
+      },
+      "model": "walhalla:item/weapon_berserker_cleaver"
+    }
+  ]
+}

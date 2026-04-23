@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "item/iron_sword"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1000
+      },
+      "model": "walhalla:item/weapon_iron_longsword"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 1001
+      },
+      "model": "walhalla:item/weapon_steel_blade"
+    }
+  ]
+}

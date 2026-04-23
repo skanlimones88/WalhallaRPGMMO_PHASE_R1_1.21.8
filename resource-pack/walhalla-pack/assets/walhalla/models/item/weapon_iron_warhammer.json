@@ -1,0 +1,6 @@
+{
+  "parent": "item/handheld_mace",
+  "textures": {
+    "layer0": "walhalla:item/weapon_iron_warhammer"
+  }
+}
