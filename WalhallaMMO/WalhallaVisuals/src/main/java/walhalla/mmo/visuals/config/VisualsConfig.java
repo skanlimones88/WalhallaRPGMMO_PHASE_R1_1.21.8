@@ -90,6 +90,12 @@ public final class VisualsConfig {
     public static final long    DEFAULT_XPTICKER_DEBOUNCE_MS = 400L;
     public static final int     DEFAULT_XPTICKER_TTL_TICKS = 40;
 
+    // Sidebar HUD
+    public static final boolean DEFAULT_SIDEBAR_ENABLED = true;
+    public static final long    DEFAULT_SIDEBAR_TICK_INTERVAL = 20L;
+    public static final String  DEFAULT_SIDEBAR_TITLE = "§6§l≡ §f§lWALHALLA §6§l≡";
+    public static final String  DEFAULT_SIDEBAR_FOOTER = "§7§owalhalla mmo";
+
     // Boss intro cinematic
     public static final boolean DEFAULT_BOSS_INTRO_ENABLED = true;
     public static final double  DEFAULT_BOSS_INTRO_RADIUS = 48.0D;
@@ -149,6 +155,11 @@ public final class VisualsConfig {
     private volatile boolean xpTickerEnabled = DEFAULT_XPTICKER_ENABLED;
     private volatile long    xpTickerDebounceMs = DEFAULT_XPTICKER_DEBOUNCE_MS;
     private volatile int     xpTickerTtlTicks = DEFAULT_XPTICKER_TTL_TICKS;
+
+    private volatile boolean sidebarEnabled = DEFAULT_SIDEBAR_ENABLED;
+    private volatile long    sidebarTickInterval = DEFAULT_SIDEBAR_TICK_INTERVAL;
+    private volatile String  sidebarTitle = DEFAULT_SIDEBAR_TITLE;
+    private volatile String  sidebarFooter = DEFAULT_SIDEBAR_FOOTER;
 
     private volatile boolean bossIntroEnabled = DEFAULT_BOSS_INTRO_ENABLED;
     private volatile double  bossIntroRadius  = DEFAULT_BOSS_INTRO_RADIUS;
@@ -254,6 +265,12 @@ public final class VisualsConfig {
             xpTickerDebounceMs = yaml.getLong("xp_ticker.debounce_ms", DEFAULT_XPTICKER_DEBOUNCE_MS);
             xpTickerTtlTicks   = yaml.getInt("xp_ticker.ttl_ticks", DEFAULT_XPTICKER_TTL_TICKS);
 
+            // Sidebar HUD
+            sidebarEnabled      = yaml.getBoolean("sidebar.enabled", DEFAULT_SIDEBAR_ENABLED);
+            sidebarTickInterval = yaml.getLong("sidebar.tick_interval", DEFAULT_SIDEBAR_TICK_INTERVAL);
+            sidebarTitle        = yaml.getString("sidebar.title", DEFAULT_SIDEBAR_TITLE);
+            sidebarFooter       = yaml.getString("sidebar.footer", DEFAULT_SIDEBAR_FOOTER);
+
             // Boss intro cinematic
             bossIntroEnabled       = yaml.getBoolean("boss_intro.enabled", DEFAULT_BOSS_INTRO_ENABLED);
             bossIntroRadius        = yaml.getDouble("boss_intro.radius", DEFAULT_BOSS_INTRO_RADIUS);
@@ -328,6 +345,12 @@ public final class VisualsConfig {
     public boolean xpTickerEnabled()       { return xpTickerEnabled; }
     public long  xpTickerDebounceMs()      { return xpTickerDebounceMs; }
     public int  xpTickerTtlTicks()         { return xpTickerTtlTicks; }
+
+    // Sidebar HUD
+    public boolean sidebarEnabled()        { return sidebarEnabled; }
+    public long  sidebarTickInterval()     { return sidebarTickInterval; }
+    public String sidebarTitle()           { return sidebarTitle; }
+    public String sidebarFooter()          { return sidebarFooter; }
 
     // Boss intro cinematic
     public boolean bossIntroEnabled()      { return bossIntroEnabled; }

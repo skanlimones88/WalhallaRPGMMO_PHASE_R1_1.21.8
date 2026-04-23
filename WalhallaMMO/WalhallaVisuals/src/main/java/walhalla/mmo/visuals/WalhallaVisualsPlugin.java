@@ -8,6 +8,8 @@ import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.visuals.config.VisualsReloadCommand;
 import walhalla.mmo.visuals.hud.ActionBarCoordinator;
 import walhalla.mmo.visuals.hud.KillFeedListener;
+import walhalla.mmo.visuals.hud.SidebarHudTask;
+import walhalla.mmo.visuals.hud.SidebarToggleCommand;
 import walhalla.mmo.visuals.hud.StatusHudTask;
 import walhalla.mmo.visuals.hud.WeaponTrailListener;
 import walhalla.mmo.visuals.hud.XpGainTickerListener;
@@ -29,6 +31,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private VisualPulseService pulseService;
     private NameplateRenderer nameplateRenderer;
     private StatusHudTask statusHudTask;
+    private SidebarHudTask sidebarHudTask;
     private ActionBarCoordinator actionBar;
     private VisualsConfig visualsConfig;
 
@@ -89,6 +92,17 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
                 new XpGainTickerListener(this, actionBar, visualsConfig), this);
         statusHudTask = new StatusHudTask(this, actionBar, visualsConfig);
         statusHudTask.start();
+
+        // Sidebar HUD — per-player right-side scoreboard, toggle with /walhallahud.
+        sidebarHudTask = new SidebarHudTask(this, visualsConfig);
+        getServer().getPluginManager().registerEvents(sidebarHudTask, this);
+        sidebarHudTask.start();
+        PluginCommand hudCmd = getCommand("walhallahud");
+        if (hudCmd != null) {
+            hudCmd.setExecutor(new SidebarToggleCommand(sidebarHudTask));
+        } else {
+            getLogger().warning("/walhallahud command is missing from plugin.yml — sidebar toggle disabled.");
+        }
 
         // Boss intro cinematic — listens for BossSpawnEvent from WalhallaBosses.
         if (getServer().getPluginManager().getPlugin("WalhallaBosses") != null) {

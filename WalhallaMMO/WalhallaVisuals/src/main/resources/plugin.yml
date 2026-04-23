@@ -11,6 +11,10 @@ commands:
     usage: /walhallavisuals reload
     aliases: [whvisuals, wvisuals]
     permission: walhalla.admin.visuals
+  walhallahud:
+    description: Toggle the right-side sidebar HUD for yourself.
+    usage: /walhallahud
+    aliases: [whhud, sidebar]
 
 permissions:
   walhalla.admin.visuals:

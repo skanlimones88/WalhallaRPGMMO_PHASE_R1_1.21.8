@@ -132,6 +132,17 @@ xp_ticker:
   ttl_ticks: 40
 
 # ---------------------------------------------------------------------------
+# Sidebar HUD — per-player right-side scoreboard. Toggle with /walhallahud.
+#   tick_interval — ticks between refreshes (20 = 1.0 s)
+#   title / footer — legacy-coloured strings shown at the top and bottom slot
+# ---------------------------------------------------------------------------
+sidebar:
+  enabled: true
+  tick_interval: 20
+  title:  "§6§l≡ §f§lWALHALLA §6§l≡"
+  footer: "§7§owalhalla mmo"
+
+# ---------------------------------------------------------------------------
 # Boss intro cinematic — multi-stage screen sequence when a boss spawns:
 # title card + ENDER_DRAGON_GROWL + soul-flame shockwave + firework burst,
 # plus a persistent red Adventure BossBar attached to the boss entity.
