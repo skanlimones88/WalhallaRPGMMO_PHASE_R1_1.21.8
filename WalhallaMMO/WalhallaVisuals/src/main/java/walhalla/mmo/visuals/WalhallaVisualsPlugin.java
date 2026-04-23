@@ -3,9 +3,11 @@ package walhalla.mmo.visuals;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.visuals.combat.CombatFeedbackListener;
 import walhalla.mmo.visuals.combat.DamageNumberRenderer;
+import walhalla.mmo.visuals.hud.ActionBarCoordinator;
 import walhalla.mmo.visuals.hud.KillFeedListener;
 import walhalla.mmo.visuals.hud.StatusHudTask;
 import walhalla.mmo.visuals.hud.WeaponTrailListener;
+import walhalla.mmo.visuals.hud.XpGainTickerListener;
 import walhalla.mmo.visuals.identity.ChatFormatListener;
 import walhalla.mmo.visuals.identity.NameplateRenderer;
 import walhalla.mmo.visuals.listeners.DailyProgressVisualListener;
@@ -23,6 +25,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private VisualPulseService pulseService;
     private NameplateRenderer nameplateRenderer;
     private StatusHudTask statusHudTask;
+    private ActionBarCoordinator actionBar;
 
     @Override
     public void onEnable() {
@@ -33,6 +36,11 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         }
 
         saveDefaultConfig();
+
+        // === Action-bar coordinator (must start first — every visual subsystem funnels through it) ===
+        actionBar = new ActionBarCoordinator(this);
+        actionBar.start();
+
         pulseService = new VisualPulseService(this);
         pulseService.start();
 
@@ -64,7 +72,8 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         // === HUD layer ===
         getServer().getPluginManager().registerEvents(new WeaponTrailListener(), this);
         getServer().getPluginManager().registerEvents(new KillFeedListener(this), this);
-        statusHudTask = new StatusHudTask(this);
+        getServer().getPluginManager().registerEvents(new XpGainTickerListener(this, actionBar), this);
+        statusHudTask = new StatusHudTask(this, actionBar);
         statusHudTask.start();
         // === /HUD layer ===
 
@@ -73,6 +82,10 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (actionBar != null) {
+            actionBar.shutdown();
+            actionBar = null;
+        }
         if (statusHudTask != null) {
             statusHudTask.stop();
             statusHudTask = null;
@@ -86,5 +99,16 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
             pulseService = null;
         }
         getLogger().info("WalhallaVisuals disabled.");
+    }
+
+    /**
+     * The visuals-local action-bar coordinator. Other modules may retrieve this
+     * via {@code ((WalhallaVisualsPlugin) Bukkit.getPluginManager().getPlugin("WalhallaVisuals")).getActionBar()}
+     * to route their own action-bar output through the priority ladder.
+     *
+     * @return the coordinator, or {@code null} if the plugin failed to enable
+     */
+    public ActionBarCoordinator getActionBar() {
+        return actionBar;
     }
 }

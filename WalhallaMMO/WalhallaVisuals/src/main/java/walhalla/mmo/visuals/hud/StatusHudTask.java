@@ -7,7 +7,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
-import walhalla.mmo.core.api.ActionBarCoordinator;
 import walhalla.mmo.core.api.ManaProvider;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
@@ -23,26 +22,28 @@ import java.util.UUID;
  * <p>Format:
  * {@code §c❤ HP §f<hp>§7/§f<maxhp>  §9✦ MP §f<mp>§7/§f<maxmp>  §6⚡ Lv §f<lvl> §7[§e<xpbar>§7] §f<xpPct>%}
  *
- * <p>Uses {@link ActionBarCoordinator} at {@link ActionBarCoordinator.Priority#STATUS} so combat /
- * spell / zone / progress action bars naturally override the HUD without any custom suppression.
- * Falls back to {@link Player#sendActionBar(Component)} if no coordinator is registered yet.
+ * <p>Posts to {@link ActionBarCoordinator} at {@link ActionBarCoordinator.Priority#IDLE},
+ * so combat / spell / zone / XP / level-up action bars naturally override the HUD without
+ * any custom suppression.</p>
  */
 public final class StatusHudTask extends BukkitRunnable {
 
     private static final long PERIOD_TICKS = 10L;
     private static final int BAR_SEGMENTS = 10;
-    private static final char BAR_FILLED = '▰'; // ▰
-    private static final char BAR_EMPTY  = '▱'; // ▱
-    /** TTL slightly larger than the refresh period so the coordinator always has a fresh entry. */
+    private static final char BAR_FILLED = '▰';
+    private static final char BAR_EMPTY  = '▱';
+    /** TTL a few ticks longer than the refresh period so IDLE never flickers off between posts. */
     private static final int TTL_TICKS = (int) (PERIOD_TICKS + 5L);
 
     private final JavaPlugin plugin;
+    private final ActionBarCoordinator coordinator;
     private final LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
 
     private BukkitTask task;
 
-    public StatusHudTask(JavaPlugin plugin) {
+    public StatusHudTask(JavaPlugin plugin, ActionBarCoordinator coordinator) {
         this.plugin = plugin;
+        this.coordinator = coordinator;
     }
 
     /** Start the repeating task on the main thread. Safe to call once. */
@@ -69,7 +70,6 @@ public final class StatusHudTask extends BukkitRunnable {
             return; // Core still initialising — skip this tick.
         }
 
-        ActionBarCoordinator coordinator = api.getActionBar();
         ManaProvider manaProvider = api.getManaProvider();
         XPManager xpManager = api.getXP();
 
@@ -77,14 +77,8 @@ public final class StatusHudTask extends BukkitRunnable {
             String line = buildHudLine(player, api, xpManager, manaProvider);
             if (line == null) continue;
 
-            if (coordinator != null) {
-                coordinator.post(player.getUniqueId(),
-                        ActionBarCoordinator.Priority.STATUS,
-                        line,
-                        TTL_TICKS);
-            } else {
-                player.sendActionBar(legacy.deserialize(line));
-            }
+            Component message = legacy.deserialize(line);
+            coordinator.post(player, ActionBarCoordinator.Priority.IDLE, message, TTL_TICKS);
         }
     }
 
