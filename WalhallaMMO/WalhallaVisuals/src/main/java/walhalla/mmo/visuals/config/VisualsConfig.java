@@ -118,6 +118,18 @@ public final class VisualsConfig {
     public static final boolean DEFAULT_SPELL_COOLDOWN_TICKER_ENABLED = true;
     public static final long    DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL = 10L;
 
+    // Mob health bar overlay — floating ▰▱ bar in customName on hit
+    public static final boolean DEFAULT_MOB_HEALTH_BAR_ENABLED = true;
+    public static final long    DEFAULT_MOB_HEALTH_BAR_DURATION_TICKS = 80L; // 4 s
+    public static final int     DEFAULT_MOB_HEALTH_BAR_LENGTH = 10;
+    public static final char    DEFAULT_MOB_HEALTH_BAR_FILLED = '▰';
+    public static final char    DEFAULT_MOB_HEALTH_BAR_EMPTY  = '▱';
+
+    // Crit impact kick — extra feedback on critical hits (particles + lift + sound)
+    public static final boolean DEFAULT_CRIT_IMPACT_SHOCKWAVE = true;
+    public static final boolean DEFAULT_CRIT_IMPACT_LIFT      = true;
+    public static final double  DEFAULT_CRIT_IMPACT_LIFT_Y    = 0.18D;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -195,6 +207,16 @@ public final class VisualsConfig {
 
     private volatile boolean spellCooldownTickerEnabled  = DEFAULT_SPELL_COOLDOWN_TICKER_ENABLED;
     private volatile long    spellCooldownTickerInterval = DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL;
+
+    private volatile boolean mobHealthBarEnabled       = DEFAULT_MOB_HEALTH_BAR_ENABLED;
+    private volatile long    mobHealthBarDurationTicks = DEFAULT_MOB_HEALTH_BAR_DURATION_TICKS;
+    private volatile int     mobHealthBarLength        = DEFAULT_MOB_HEALTH_BAR_LENGTH;
+    private volatile char    mobHealthBarFilled        = DEFAULT_MOB_HEALTH_BAR_FILLED;
+    private volatile char    mobHealthBarEmpty         = DEFAULT_MOB_HEALTH_BAR_EMPTY;
+
+    private volatile boolean critImpactShockwave = DEFAULT_CRIT_IMPACT_SHOCKWAVE;
+    private volatile boolean critImpactLift      = DEFAULT_CRIT_IMPACT_LIFT;
+    private volatile double  critImpactLiftY     = DEFAULT_CRIT_IMPACT_LIFT_Y;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -334,6 +356,26 @@ public final class VisualsConfig {
             spellCooldownTickerInterval = yaml.getLong(
                     "spell_cooldown.tick_interval", DEFAULT_SPELL_COOLDOWN_TICKER_INTERVAL);
 
+            // Mob health bar
+            mobHealthBarEnabled       = yaml.getBoolean(
+                    "mob_health_bar.enabled", DEFAULT_MOB_HEALTH_BAR_ENABLED);
+            mobHealthBarDurationTicks = yaml.getLong(
+                    "mob_health_bar.duration_ticks", DEFAULT_MOB_HEALTH_BAR_DURATION_TICKS);
+            mobHealthBarLength        = yaml.getInt(
+                    "mob_health_bar.length", DEFAULT_MOB_HEALTH_BAR_LENGTH);
+            mobHealthBarFilled        = firstChar(
+                    yaml.getString("mob_health_bar.filled_symbol"), DEFAULT_MOB_HEALTH_BAR_FILLED);
+            mobHealthBarEmpty         = firstChar(
+                    yaml.getString("mob_health_bar.empty_symbol"),  DEFAULT_MOB_HEALTH_BAR_EMPTY);
+
+            // Crit impact kick
+            critImpactShockwave = yaml.getBoolean(
+                    "crit_impact.shockwave", DEFAULT_CRIT_IMPACT_SHOCKWAVE);
+            critImpactLift      = yaml.getBoolean(
+                    "crit_impact.lift", DEFAULT_CRIT_IMPACT_LIFT);
+            critImpactLiftY     = clamp(
+                    yaml.getDouble("crit_impact.lift_y", DEFAULT_CRIT_IMPACT_LIFT_Y), 0.0D, 0.5D);
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -431,6 +473,18 @@ public final class VisualsConfig {
     // Spell cooldown ticker
     public boolean spellCooldownTickerEnabled()  { return spellCooldownTickerEnabled; }
     public long    spellCooldownTickerInterval() { return spellCooldownTickerInterval; }
+
+    // Mob health bar
+    public boolean mobHealthBarEnabled()       { return mobHealthBarEnabled; }
+    public long    mobHealthBarDurationTicks() { return mobHealthBarDurationTicks; }
+    public int     mobHealthBarLength()        { return mobHealthBarLength; }
+    public char    mobHealthBarFilled()        { return mobHealthBarFilled; }
+    public char    mobHealthBarEmpty()         { return mobHealthBarEmpty; }
+
+    // Crit impact
+    public boolean critImpactShockwave() { return critImpactShockwave; }
+    public boolean critImpactLift()      { return critImpactLift; }
+    public double  critImpactLiftY()     { return critImpactLiftY; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

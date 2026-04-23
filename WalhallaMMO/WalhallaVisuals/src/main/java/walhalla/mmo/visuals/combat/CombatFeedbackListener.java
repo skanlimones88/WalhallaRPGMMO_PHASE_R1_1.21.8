@@ -18,9 +18,11 @@ import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 import walhalla.mmo.combat.api.DamageType;
 import walhalla.mmo.combat.api.Element;
 import walhalla.mmo.combat.api.events.WalhallaDamageEvent;
+import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Set;
 import java.util.UUID;
@@ -45,6 +47,8 @@ public class CombatFeedbackListener implements Listener {
 
     private final JavaPlugin plugin;
     private final DamageNumberRenderer numbers;
+    /** Optional — when present, crit-impact extras honour the YAML toggles. */
+    private final VisualsConfig config;
     /** attackerUuid → server tick at which the last attack was a fall crit. */
     private final java.util.concurrent.ConcurrentHashMap<UUID, Integer> fallCritTicks =
         new java.util.concurrent.ConcurrentHashMap<>();
@@ -56,8 +60,13 @@ public class CombatFeedbackListener implements Listener {
         new java.util.concurrent.ConcurrentHashMap<>();
 
     public CombatFeedbackListener(JavaPlugin plugin, DamageNumberRenderer numbers) {
+        this(plugin, numbers, null);
+    }
+
+    public CombatFeedbackListener(JavaPlugin plugin, DamageNumberRenderer numbers, VisualsConfig config) {
         this.plugin = plugin;
         this.numbers = numbers;
+        this.config  = config;
     }
 
     // ── Crit heuristic + elemental-weapon PDC capture (LOW: runs pre-Combat HIGH) ──
@@ -212,6 +221,29 @@ public class CombatFeedbackListener implements Listener {
             world.spawnParticle(Particle.CRIT, loc.clone().add(ox, 0, oz), 2, 0.02, 0.05, 0.02, 0.05);
         }
         world.playSound(loc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.85f, 1.2f);
+
+        // ── Crit impact kick ──────────────────────────────────────────────────
+        // Two reinforcing cues: (1) ground-hugging shockwave of EXPLOSION_EMITTER
+        // puffs that read as a physical impact, (2) a tiny upward lift on the
+        // victim so the hit lands with weight. Both are YAML-gated and default
+        // on — servers that want plain vanilla feel can flip them off.
+        boolean shockwave = config != null ? config.critImpactShockwave()
+                                           : VisualsConfig.DEFAULT_CRIT_IMPACT_SHOCKWAVE;
+        if (shockwave) {
+            Location ground = target.getLocation().add(0, 0.1, 0);
+            world.spawnParticle(Particle.EXPLOSION_EMITTER, ground, 1, 0.0, 0.0, 0.0, 0.0);
+            world.spawnParticle(Particle.SWEEP_ATTACK, loc, 1, 0.0, 0.0, 0.0, 0.0);
+            world.playSound(loc, Sound.ENTITY_GENERIC_EXPLODE, 0.35f, 1.9f);
+        }
+
+        boolean lift = config != null ? config.critImpactLift()
+                                      : VisualsConfig.DEFAULT_CRIT_IMPACT_LIFT;
+        if (lift) {
+            double liftY = config != null ? config.critImpactLiftY()
+                                          : VisualsConfig.DEFAULT_CRIT_IMPACT_LIFT_Y;
+            Vector v = target.getVelocity();
+            target.setVelocity(new Vector(v.getX(), Math.max(v.getY(), liftY), v.getZ()));
+        }
     }
 
     private enum DeathCategory { UNDEAD, NETHER, SPIDER, DEFAULT }

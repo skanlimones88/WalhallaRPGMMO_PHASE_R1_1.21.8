@@ -196,3 +196,32 @@ party_frame:
 spell_cooldown:
   ticker_enabled: true
   tick_interval:  10
+
+# ---------------------------------------------------------------------------
+# Mob health bar — the classic MMO overlay that replaces a mob's customName
+# with "Name  ▰▰▰▱▱▱  45/100" for a few seconds after it takes a hit.
+# Colour of the bar tracks % HP: GREEN ≥ 60%, YELLOW ≥ 30%, RED < 30%.
+#   duration_ticks — how long the bar stays before the original name returns
+#                    (80 = 4 s, fresh hits extend the timer)
+#   length         — number of bar segments (min 4)
+# ---------------------------------------------------------------------------
+mob_health_bar:
+  enabled:        true
+  duration_ticks: 80
+  length:         10
+  filled_symbol:  "▰"
+  empty_symbol:   "▱"
+
+# ---------------------------------------------------------------------------
+# Crit impact kick — physical-feeling extras layered onto the existing crit
+# flash (particle ring + ATTACK_CRIT sound). The shockwave adds an EXPLOSION
+# puff + SWEEP_ATTACK arc + low-volume bass thud; the lift nudges the victim
+# upward a few pixels so the crit reads as weighty rather than cosmetic.
+#   shockwave — particle + bass-thud layer
+#   lift      — tiny upward velocity nudge on the victim (0.0 disables)
+#   lift_y    — 0.0 .. 0.5 — vertical kick in blocks
+# ---------------------------------------------------------------------------
+crit_impact:
+  shockwave: true
+  lift:      true
+  lift_y:    0.18
