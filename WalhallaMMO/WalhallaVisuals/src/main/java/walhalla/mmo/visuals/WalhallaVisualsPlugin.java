@@ -3,9 +3,17 @@ package walhalla.mmo.visuals;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.visuals.combat.CombatFeedbackListener;
 import walhalla.mmo.visuals.combat.DamageNumberRenderer;
+import walhalla.mmo.visuals.hud.KillFeedListener;
+import walhalla.mmo.visuals.hud.StatusHudTask;
+import walhalla.mmo.visuals.hud.WeaponTrailListener;
+import walhalla.mmo.visuals.identity.ChatFormatListener;
+import walhalla.mmo.visuals.identity.NameplateRenderer;
 import walhalla.mmo.visuals.listeners.DailyProgressVisualListener;
 import walhalla.mmo.visuals.listeners.MobKillVisualListener;
 import walhalla.mmo.visuals.listeners.QuestProgressVisualListener;
+import walhalla.mmo.visuals.progression.LevelUpCelebration;
+import walhalla.mmo.visuals.progression.RankUpCeremony;
+import walhalla.mmo.visuals.progression.ZoneEntryTitleCard;
 import walhalla.mmo.visuals.service.VisualPulseService;
 import walhalla.mmo.visuals.spells.SpellVfxListener;
 import walhalla.mmo.visuals.spells.SpellVfxRegistry;
@@ -13,6 +21,8 @@ import walhalla.mmo.visuals.spells.SpellVfxRegistry;
 public class WalhallaVisualsPlugin extends JavaPlugin {
 
     private VisualPulseService pulseService;
+    private NameplateRenderer nameplateRenderer;
+    private StatusHudTask statusHudTask;
 
     @Override
     public void onEnable() {
@@ -38,11 +48,39 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         SpellVfxRegistry spellVfx = new SpellVfxRegistry();
         getServer().getPluginManager().registerEvents(new SpellVfxListener(this, spellVfx), this);
 
+        // Player identity: floating nameplates + chat formatter.
+        nameplateRenderer = new NameplateRenderer(this);
+        getServer().getPluginManager().registerEvents(nameplateRenderer, this);
+        nameplateRenderer.start();
+        getServer().getPluginManager().registerEvents(new ChatFormatListener(), this);
+
+        // Progression celebrations: level-up FX + rank-up ceremony + zone title cards.
+        RankUpCeremony rankUpCeremony = new RankUpCeremony(this);
+        getServer().getPluginManager().registerEvents(new LevelUpCelebration(this, rankUpCeremony), this);
+        if (getServer().getPluginManager().getPlugin("WalhallaZones") != null) {
+            getServer().getPluginManager().registerEvents(new ZoneEntryTitleCard(), this);
+        }
+
+        // === HUD layer ===
+        getServer().getPluginManager().registerEvents(new WeaponTrailListener(), this);
+        getServer().getPluginManager().registerEvents(new KillFeedListener(this), this);
+        statusHudTask = new StatusHudTask(this);
+        statusHudTask.start();
+        // === /HUD layer ===
+
         getLogger().info("WalhallaVisuals enabled.");
     }
 
     @Override
     public void onDisable() {
+        if (statusHudTask != null) {
+            statusHudTask.stop();
+            statusHudTask = null;
+        }
+        if (nameplateRenderer != null) {
+            nameplateRenderer.stop();
+            nameplateRenderer = null;
+        }
         if (pulseService != null) {
             pulseService.stop();
             pulseService = null;

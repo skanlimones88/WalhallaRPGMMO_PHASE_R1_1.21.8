@@ -28,5 +28,17 @@
       <version>${project.version}</version>
       <scope>provided</scope>
     </dependency>
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-zones</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>walhalla.mmo</groupId>
+      <artifactId>walhalla-bosses</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
   </dependencies>
 </project>
