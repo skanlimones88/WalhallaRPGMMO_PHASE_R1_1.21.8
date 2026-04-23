@@ -3,8 +3,12 @@ package walhalla.mmo.visuals;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.visuals.combat.CombatFeedbackListener;
+import walhalla.mmo.visuals.combat.ComboCounterListener;
+import walhalla.mmo.visuals.combat.DamageDirectionListener;
 import walhalla.mmo.visuals.combat.DamageNumberRenderer;
 import walhalla.mmo.visuals.combat.HitMarkerListener;
+import walhalla.mmo.visuals.combat.LootBeamListener;
+import walhalla.mmo.visuals.combat.LowHpVignetteTask;
 import walhalla.mmo.visuals.combat.MobHealthBarListener;
 import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.visuals.config.VisualsReloadCommand;
@@ -41,6 +45,8 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
     private SpellCooldownTicker spellCooldownTicker;
     private ActionBarCoordinator actionBar;
     private VisualsConfig visualsConfig;
+    private LootBeamListener lootBeamListener;
+    private LowHpVignetteTask lowHpVignetteTask;
 
     @Override
     public void onEnable() {
@@ -77,6 +83,20 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new HitMarkerListener(visualsConfig), this);
         getServer().getPluginManager().registerEvents(
                 new MobHealthBarListener(this, visualsConfig), this);
+
+        // Round 6 polish — loot beams, low-HP vignette, combo counter,
+        // damage direction indicator. All stateless enough to wire here;
+        // the two that need a repeating task keep their own references.
+        lootBeamListener = new LootBeamListener(this, visualsConfig);
+        getServer().getPluginManager().registerEvents(lootBeamListener, this);
+
+        lowHpVignetteTask = new LowHpVignetteTask(this, visualsConfig);
+        lowHpVignetteTask.start();
+
+        getServer().getPluginManager().registerEvents(
+                new ComboCounterListener(visualsConfig), this);
+        getServer().getPluginManager().registerEvents(
+                new DamageDirectionListener(visualsConfig), this);
 
         // Spell VFX: cast + projectile trails + impact effects.
         SpellVfxRegistry spellVfx = new SpellVfxRegistry();
@@ -172,6 +192,14 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (lowHpVignetteTask != null) {
+            lowHpVignetteTask.stop();
+            lowHpVignetteTask = null;
+        }
+        if (lootBeamListener != null) {
+            lootBeamListener.shutdown();
+            lootBeamListener = null;
+        }
         if (actionBar != null) {
             actionBar.shutdown();
             actionBar = null;

@@ -130,6 +130,30 @@ public final class VisualsConfig {
     public static final boolean DEFAULT_CRIT_IMPACT_LIFT      = true;
     public static final double  DEFAULT_CRIT_IMPACT_LIFT_Y    = 0.18D;
 
+    // Loot beam — vertical particle pillar over dropped rare items so they pop
+    // out of grass and are visible from a distance. Purely cosmetic.
+    public static final boolean DEFAULT_LOOT_BEAM_ENABLED       = true;
+    public static final long    DEFAULT_LOOT_BEAM_INTERVAL_TICKS = 6L;
+    public static final double  DEFAULT_LOOT_BEAM_HEIGHT        = 3.5D; // blocks
+    public static final int     DEFAULT_LOOT_BEAM_PARTICLES_PER_METER = 6;
+
+    // Low-HP vignette — pulsing red dust ring at the player's eyeline when
+    // health drops under the threshold. Only visible to the player themself.
+    public static final boolean DEFAULT_LOW_HP_VIGNETTE_ENABLED  = true;
+    public static final double  DEFAULT_LOW_HP_VIGNETTE_THRESHOLD = 0.30D;
+    public static final long    DEFAULT_LOW_HP_VIGNETTE_INTERVAL_TICKS = 8L;
+
+    // Combo counter — "x3 COMBO!" title pop after N consecutive hits inside a
+    // rolling window. Resets when the window elapses without a new hit.
+    public static final boolean DEFAULT_COMBO_COUNTER_ENABLED = true;
+    public static final long    DEFAULT_COMBO_COUNTER_WINDOW_MS = 2000L;
+    public static final int     DEFAULT_COMBO_COUNTER_MIN_HITS = 3;
+
+    // Damage direction arrow — short red dust streak originating at the victim
+    // and pointing toward the attacker, so the player feels "where it came from".
+    public static final boolean DEFAULT_DAMAGE_DIRECTION_ENABLED = true;
+    public static final int     DEFAULT_DAMAGE_DIRECTION_PARTICLES = 6;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -217,6 +241,22 @@ public final class VisualsConfig {
     private volatile boolean critImpactShockwave = DEFAULT_CRIT_IMPACT_SHOCKWAVE;
     private volatile boolean critImpactLift      = DEFAULT_CRIT_IMPACT_LIFT;
     private volatile double  critImpactLiftY     = DEFAULT_CRIT_IMPACT_LIFT_Y;
+
+    private volatile boolean lootBeamEnabled        = DEFAULT_LOOT_BEAM_ENABLED;
+    private volatile long    lootBeamIntervalTicks  = DEFAULT_LOOT_BEAM_INTERVAL_TICKS;
+    private volatile double  lootBeamHeight         = DEFAULT_LOOT_BEAM_HEIGHT;
+    private volatile int     lootBeamParticlesPerMeter = DEFAULT_LOOT_BEAM_PARTICLES_PER_METER;
+
+    private volatile boolean lowHpVignetteEnabled   = DEFAULT_LOW_HP_VIGNETTE_ENABLED;
+    private volatile double  lowHpVignetteThreshold = DEFAULT_LOW_HP_VIGNETTE_THRESHOLD;
+    private volatile long    lowHpVignetteIntervalTicks = DEFAULT_LOW_HP_VIGNETTE_INTERVAL_TICKS;
+
+    private volatile boolean comboCounterEnabled = DEFAULT_COMBO_COUNTER_ENABLED;
+    private volatile long    comboCounterWindowMs = DEFAULT_COMBO_COUNTER_WINDOW_MS;
+    private volatile int     comboCounterMinHits  = DEFAULT_COMBO_COUNTER_MIN_HITS;
+
+    private volatile boolean damageDirectionEnabled   = DEFAULT_DAMAGE_DIRECTION_ENABLED;
+    private volatile int     damageDirectionParticles = DEFAULT_DAMAGE_DIRECTION_PARTICLES;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -376,6 +416,38 @@ public final class VisualsConfig {
             critImpactLiftY     = clamp(
                     yaml.getDouble("crit_impact.lift_y", DEFAULT_CRIT_IMPACT_LIFT_Y), 0.0D, 0.5D);
 
+            // Loot beam
+            lootBeamEnabled       = yaml.getBoolean(
+                    "loot_beam.enabled", DEFAULT_LOOT_BEAM_ENABLED);
+            lootBeamIntervalTicks = Math.max(1L,
+                    yaml.getLong("loot_beam.interval_ticks", DEFAULT_LOOT_BEAM_INTERVAL_TICKS));
+            lootBeamHeight        = clamp(
+                    yaml.getDouble("loot_beam.height_blocks", DEFAULT_LOOT_BEAM_HEIGHT), 1.0D, 8.0D);
+            lootBeamParticlesPerMeter = Math.max(1,
+                    yaml.getInt("loot_beam.particles_per_meter", DEFAULT_LOOT_BEAM_PARTICLES_PER_METER));
+
+            // Low-HP vignette
+            lowHpVignetteEnabled       = yaml.getBoolean(
+                    "low_hp_vignette.enabled", DEFAULT_LOW_HP_VIGNETTE_ENABLED);
+            lowHpVignetteThreshold     = clamp(
+                    yaml.getDouble("low_hp_vignette.threshold", DEFAULT_LOW_HP_VIGNETTE_THRESHOLD), 0.0D, 1.0D);
+            lowHpVignetteIntervalTicks = Math.max(1L,
+                    yaml.getLong("low_hp_vignette.interval_ticks", DEFAULT_LOW_HP_VIGNETTE_INTERVAL_TICKS));
+
+            // Combo counter
+            comboCounterEnabled  = yaml.getBoolean(
+                    "combo_counter.enabled", DEFAULT_COMBO_COUNTER_ENABLED);
+            comboCounterWindowMs = Math.max(100L,
+                    yaml.getLong("combo_counter.window_ms", DEFAULT_COMBO_COUNTER_WINDOW_MS));
+            comboCounterMinHits  = Math.max(2,
+                    yaml.getInt("combo_counter.min_hits_to_show", DEFAULT_COMBO_COUNTER_MIN_HITS));
+
+            // Damage direction arrow
+            damageDirectionEnabled   = yaml.getBoolean(
+                    "damage_direction.enabled", DEFAULT_DAMAGE_DIRECTION_ENABLED);
+            damageDirectionParticles = Math.max(1,
+                    yaml.getInt("damage_direction.particles", DEFAULT_DAMAGE_DIRECTION_PARTICLES));
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -485,6 +557,26 @@ public final class VisualsConfig {
     public boolean critImpactShockwave() { return critImpactShockwave; }
     public boolean critImpactLift()      { return critImpactLift; }
     public double  critImpactLiftY()     { return critImpactLiftY; }
+
+    // Loot beam
+    public boolean lootBeamEnabled()          { return lootBeamEnabled; }
+    public long    lootBeamIntervalTicks()    { return lootBeamIntervalTicks; }
+    public double  lootBeamHeight()           { return lootBeamHeight; }
+    public int     lootBeamParticlesPerMeter(){ return lootBeamParticlesPerMeter; }
+
+    // Low-HP vignette
+    public boolean lowHpVignetteEnabled()       { return lowHpVignetteEnabled; }
+    public double  lowHpVignetteThreshold()     { return lowHpVignetteThreshold; }
+    public long    lowHpVignetteIntervalTicks() { return lowHpVignetteIntervalTicks; }
+
+    // Combo counter
+    public boolean comboCounterEnabled()  { return comboCounterEnabled; }
+    public long    comboCounterWindowMs() { return comboCounterWindowMs; }
+    public int     comboCounterMinHits()  { return comboCounterMinHits; }
+
+    // Damage direction arrow
+    public boolean damageDirectionEnabled()   { return damageDirectionEnabled; }
+    public int     damageDirectionParticles() { return damageDirectionParticles; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

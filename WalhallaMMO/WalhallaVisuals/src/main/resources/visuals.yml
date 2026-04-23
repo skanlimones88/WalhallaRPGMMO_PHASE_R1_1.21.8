@@ -225,3 +225,53 @@ crit_impact:
   shockwave: true
   lift:      true
   lift_y:    0.18
+
+# ---------------------------------------------------------------------------
+# Loot beam — vertical particle pillar over dropped "rare" items so they pop
+# out of grass and are visible from a distance. Any item with CustomModelData
+# set counts (every Walhalla weapon/mod/relic does). Colour follows the CMD
+# quality bucket: white < blue < purple < gold.
+#   interval_ticks        — how often the beam redraws (6 = 0.3 s)
+#   height_blocks         — vertical column height (1.0 .. 8.0)
+#   particles_per_meter   — density of dust points along the column
+# ---------------------------------------------------------------------------
+loot_beam:
+  enabled: true
+  interval_ticks: 6
+  height_blocks: 3.5
+  particles_per_meter: 6
+
+# ---------------------------------------------------------------------------
+# Low-HP vignette — pulsing red dust ring at the player's eye-line when their
+# health drops below the threshold. Only visible to the player themself so the
+# battlefield doesn't light up red for spectators. Scales with severity: the
+# lower the HP, the wider and more insistent the ring pulses.
+#   threshold        — 0.0 .. 1.0 — HP fraction below which the ring shows
+#   interval_ticks   — refresh rate; keep low for a smooth pulse (8 = 0.4 s)
+# ---------------------------------------------------------------------------
+low_hp_vignette:
+  enabled: true
+  threshold: 0.30
+  interval_ticks: 8
+
+# ---------------------------------------------------------------------------
+# Combo counter — pops a "x{N} COMBO!" title after N consecutive hits inside
+# a rolling window. Resets the instant the window elapses without a fresh hit.
+# Colour tiers (yellow → gold → red) and audio pitch scale with the count.
+#   window_ms          — rolling window between hits (default 2.0 s)
+#   min_hits_to_show   — first N hits before the title starts popping
+# ---------------------------------------------------------------------------
+combo_counter:
+  enabled: true
+  window_ms: 2000
+  min_hits_to_show: 3
+
+# ---------------------------------------------------------------------------
+# Damage direction arrow — short red dust streak from the victim toward the
+# attacker's location so the victim gets a clear "hit came from there" cue.
+# Visible only to the victim themselves.
+#   particles — number of dust points along the streak (higher = denser)
+# ---------------------------------------------------------------------------
+damage_direction:
+  enabled: true
+  particles: 6
