@@ -143,14 +143,32 @@ Disponibles en zonas de alto riesgo. Bonus enorme + penalización enorme:
 
 ## 4. SISTEMA DE ZONAS Y PVP
 
-### Las 4 zonas
+### Las 5 zonas
 
 | Zona | PvP | Riesgo al morir | Fame | Loot |
 |------|-----|----------------|------|------|
 | **SAFE** | No | Ninguno | ×1 | ×1 |
+| **INTRAMUROS** | Consentimiento | Ninguno | ×1.2 | ×0.8 |
 | **CONTESTED** | Opt-in (flag) | Inventario parcial cae + gear deteriora | ×2.4 | ×1.5 |
 | **DANGEROUS** | Siempre activo | Inventario completo cae + gear deteriora fuerte | ×3.3 | ×2.5 |
 | **BLACK** | Siempre activo | Inventario cae + gear deteriora crítico | ×4.2 | ×3.5 |
+
+**INTRAMUROS** es una zona urbana segura dentro de las ciudades. PvP solo con consentimiento mutuo. No hay spawns hostiles. Waypoints habilitados. Loot reducido como compensación por seguridad.
+
+### Protección de Nivel en PvP
+
+Si el atacante tiene **más de 10 niveles sobre la víctima**, el daño se reduce un **50%**:
+
+```
+Daño ajustado = Daño base × 0.5  (si atacante nivel - víctima nivel > 10)
+```
+
+**Excepciones (protección NO aplica):**
+- Guerra de gremios declarada
+- Arenas (combates 1v1 / grupo vs grupo)
+- Zonas de PvP obligatorio (BLACK, DANGEROUS en ciertas instancias)
+
+Esto previene smurfing extremo sin eliminar la ventaja del nivel superior.
 
 ### Resolución de la contradicción: Full-loot vs Deterioro
 
@@ -173,6 +191,21 @@ Grupos de 15+ jugadores reciben debuff acumulativo:
 - 31+ jugadores: -3% por jugador extra
 
 Fuerza estrategia y composición en lugar de números brutos.
+
+### Sistema de Combo (melee)
+
+Los ataques consecutivos dentro de **1.5 segundos** forman un combo:
+- **2-hit combo:** +5% daño
+- **3-hit combo:** +10% daño
+- **4-hit combo:** +15% daño
+- **5+ hit combo:** +20% daño
+
+**El combo se rompe si:**
+- El ataque falla (miss)
+- Cambias de target
+- El timer de 1.5s expira sin nuevo ataque
+
+Los bonuses se aplican al daño total del último ataque del combo.
 
 ---
 
@@ -242,7 +275,7 @@ El gear se deteriora → necesita reparación → vuelven al artesano
 |--------|------------|
 | HERRERO | MINERO (minerales) + LEÑADOR (mangos/madera) |
 | Pociones | DON_HIERBAS (hierbas) + PESCADOR (componentes acuáticos) |
-| Gear de cuero | CAZADOR (pieles) + HERRERO (grapas metálicas) |
+| Gear de cuero | SKINNING (pieles) + HERRERO (grapas metálicas) |
 
 ### Reparación como core del loop
 
@@ -268,6 +301,40 @@ Al completar toda la progresión normal, el jugador puede:
 1. Desbloquear una **5ª rama** (requiere niveles máximos en sus 4 ramas + quest endgame)
 2. Acceder a **gear T8** (solo farmeable/crafteables con materiales de territorios Black)
 3. Participar en **eventos de servidor** (bosses mundiales, invasiones, guerras de territorios)
+
+### Progresión de Gremios
+
+| Nivel | GEXP requerida | Miembros máx | Desbloquea |
+|-------|----------------|--------------|-----------|
+| L1 | — | 5 | Fundación de guild |
+| L2 | 500 | 15 | Banco de guild (3 cofres) |
+| L3 | 500 | 20 | Crafting station en hideout |
+| L4 | 900 | 25 | Mejoras de territorio |
+| L5 | 1500 | 30 | Primer territorio conquistable |
+
+La progresión de gremios se acelera con actividad del equipo: dungeons Dangerous (+50 GEXP), world bosses (+100 GEXP), conquista territorial (+500 GEXP), crafteo T6+ (+20 GEXP por item).
+
+### Sistema de Prestigio
+
+**Prestigio** es una opción de endgame disponible tras alcanzar el **nivel máximo (80)** en una rama de combate.
+
+**Cómo funciona:**
+- El jugador resetea la rama a nivel 1 a cambio de un **bono permanente del +2%**
+- El bono se elige entre: daño, defensa, o utilidad (velocidad de casteo / ataque / cooldown reduction)
+- **Una sola vez por rama** — cada rama puede hacer Prestigio 1 vez máximo
+- Los bonuses de Prestigio se **acumulan entre ramas** — si prestige 2 ramas de combate, obtienes +4% total
+
+**Ejemplo:**
+```
+GUERRERO nivel 80 → Prestigio → reset a GUERRERO nivel 1 + bono +2% daño (permanente)
+        (después de varios meses)
+GUERRERO nivel 80 (de nuevo) → NO puede prestigiar otra vez (límite 1/rama)
+
+MAGO nivel 80 → Prestigio → reset a MAGO nivel 1 + bono +2% velocidad de casteo
+        (ahora tiene +2% de GUERRERO y +2% de MAGO = +4% efectivo combinado)
+```
+
+Prestigio es **completamente opcional** — los jugadores que no lo usan siguen siendo viables competitivamente.
 
 ---
 
