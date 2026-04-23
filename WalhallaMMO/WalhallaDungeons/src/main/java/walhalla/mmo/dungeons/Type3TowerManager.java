@@ -518,11 +518,14 @@ public final class Type3TowerManager {
         }
         Location origin = preparedOrigin.clone();
 
+        String previousStageWorldName = run.activeStageWorldName;
+        String nextStageWorldName = run.preparedStageWorldNames.get(normalizedStage);
         run.currentStageIndex = normalizedStage;
         run.currentStageOrigin = origin;
         run.currentStageSpawn = resolveSafeStageSpawn(run, stage, origin);
         run.currentBossSpawn = offsetLocation(origin, stage.bossOffsetX, stage.bossOffsetY, stage.bossOffsetZ, stage.spawnYaw, stage.spawnPitch);
         run.currentDoorAnchor = offsetLocation(origin, stage.doorOffsetX, stage.doorOffsetY, stage.doorOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        run.activeStageWorldName = nextStageWorldName;
         run.currentStageRadius = clamp(stage.spawnRadius, MIN_STAGE_SPAWN_RADIUS, MAX_STAGE_SPAWN_RADIUS);
         run.currentStageMobNodes.clear();
         for (RelativeLocation rel : stage.mobSpawnOffsets) {
@@ -557,6 +560,19 @@ public final class Type3TowerManager {
             online.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 60, 0, false, false, false));
             run.alivePlayers.add(playerId);
             giveAbandonItem(online);
+        }
+        if (templateRuntimeManager.isEnabled()
+            && previousStageWorldName != null
+            && nextStageWorldName != null
+            && !previousStageWorldName.equalsIgnoreCase(nextStageWorldName)) {
+            templateRuntimeManager.unloadAndDeleteRunWorld(previousStageWorldName)
+                .exceptionally(ex -> {
+                    plugin.getLogger().log(Level.WARNING,
+                        "[WalhallaDungeons] Could not unload previous Type3 stage world " + previousStageWorldName
+                            + " for run " + run.runId,
+                        ex);
+                    return null;
+                });
         }
 
         int stageNumber = run.currentStageIndex + 1;
@@ -625,6 +641,65 @@ public final class Type3TowerManager {
     }
 
     private void ensureStagePreparedAsync(TowerRun run, int stageIndex, StageConfig stage, Runnable onSuccess, Runnable onFailure) {
+        if (templateRuntimeManager.isEnabled()) {
+            ensureStagePreparedTemplateAsync(run, stageIndex, stage, onSuccess, onFailure);
+            return;
+        }
+        ensureStagePreparedLegacyAsync(run, stageIndex, stage, onSuccess, onFailure);
+    }
+
+    private void ensureStagePreparedTemplateAsync(TowerRun run, int stageIndex, StageConfig stage, Runnable onSuccess, Runnable onFailure) {
+        if (run == null || stage == null || run.tower == null || run.tower.stages.isEmpty() || !runs.containsKey(run.runId)) {
+            onFailure.run();
+            return;
+        }
+        if (run.preparedStageOrigins.containsKey(stageIndex) && run.preparedStageWorldNames.containsKey(stageIndex)) {
+            onSuccess.run();
+            return;
+        }
+        if (run.preparingStages.contains(stageIndex)) {
+            plugin.getLogger().info("[WalhallaDungeons] Type3 stage prep already running for " + run.tower.id + " stage "
+                + (stageIndex + 1) + "; attaching callback.");
+            run.pendingStagePrepareCallbacks.computeIfAbsent(stageIndex, ignored -> new ArrayList<>())
+                .add(new StagePrepareCallback(onSuccess, onFailure));
+            return;
+        }
+        run.preparingStages.add(stageIndex);
+        run.stagePrepareStartedAtMs.put(stageIndex, System.currentTimeMillis());
+        run.pendingStagePrepareCallbacks.computeIfAbsent(stageIndex, ignored -> new ArrayList<>())
+            .add(new StagePrepareCallback(onSuccess, onFailure));
+
+        String stageTemplateId = stageTemplateId(stage, stageIndex);
+        plugin.getLogger().info("[WalhallaDungeons] Type3 template stage prep started for " + run.tower.id
+            + " stage " + (stageIndex + 1) + " template=" + run.tower.id + "/" + stageTemplateId);
+
+        templateRuntimeManager
+            .createRunWorldFromTemplate(run.tower.id, stageTemplateId, run.runId)
+            .whenComplete((world, throwable) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!runs.containsKey(run.runId)) {
+                    if (world != null) {
+                        templateRuntimeManager.unloadAndDeleteRunWorld(world.getName());
+                    }
+                    return;
+                }
+                if (throwable != null || world == null) {
+                    plugin.getLogger().log(
+                        Level.WARNING,
+                        "[WalhallaDungeons] Type3 template stage prep failed for " + run.tower.id
+                            + " stage " + (stageIndex + 1) + " template=" + run.tower.id + "/" + stageTemplateId,
+                        throwable
+                    );
+                    completeStagePreparation(run, stageIndex, false);
+                    return;
+                }
+                Location origin = resolveTemplateStageOrigin(world, stage);
+                run.preparedStageOrigins.put(stageIndex, origin);
+                run.preparedStageWorldNames.put(stageIndex, world.getName());
+                completeStagePreparation(run, stageIndex, true);
+            }));
+    }
+
+    private void ensureStagePreparedLegacyAsync(TowerRun run, int stageIndex, StageConfig stage, Runnable onSuccess, Runnable onFailure) {
         if (run == null || stage == null || run.tower == null || run.tower.stages.isEmpty() || !runs.containsKey(run.runId)) {
             onFailure.run();
             return;
@@ -733,7 +808,7 @@ public final class Type3TowerManager {
             + ", run=" + run.runId
             + ", fromStage=" + (run.currentStageIndex + 1)
             + ", targetStage=" + (normalizedStage + 1)
-            + ", world=" + (run.instanceWorld == null ? "null" : run.instanceWorld.getName())
+            + ", world=" + activeRunWorldName(run)
             + ", templatesEnabled=" + templateRuntimeManager.isEnabled());
         run.phase = Phase.LOADING;
         run.nextPhaseAt = Long.MAX_VALUE;
@@ -776,6 +851,37 @@ public final class Type3TowerManager {
             origin.add(0.0, autoDuplicateStageYOffset(duplicateOrdinal), 0.0);
         }
         return origin;
+    }
+
+    private Location resolveTemplateStageOrigin(World world, StageConfig stage) {
+        boolean explicitOrigin = Math.abs(stage.originOffsetX) > 1.0
+            || Math.abs(stage.originOffsetZ) > 1.0
+            || Math.abs(stage.originOffsetY) > 2.0;
+        if (explicitOrigin) {
+            return new Location(
+                world,
+                stage.originOffsetX,
+                stage.originOffsetY,
+                stage.originOffsetZ,
+                stage.spawnYaw,
+                stage.spawnPitch
+            );
+        }
+        Location spawn = world == null ? null : world.getSpawnLocation();
+        if (spawn == null) {
+            spawn = new Location(world, 0.5, 80.0, 0.5, stage.spawnYaw, stage.spawnPitch);
+        } else {
+            spawn.setYaw(stage.spawnYaw);
+            spawn.setPitch(stage.spawnPitch);
+        }
+        return spawn;
+    }
+
+    private String stageTemplateId(StageConfig stage, int stageIndex) {
+        if (stage == null || stage.id == null || stage.id.isBlank()) {
+            return String.valueOf(stageIndex + 1);
+        }
+        return stage.id.trim().toLowerCase(Locale.ROOT);
     }
 
     private int duplicateOriginOrdinal(List<StageConfig> stages, int stageIndex) {
@@ -1085,7 +1191,7 @@ public final class Type3TowerManager {
             + ", run=" + run.runId
             + ", fromStage=" + (run.currentStageIndex + 1)
             + ", toStage=" + (nextStage + 1)
-            + ", world=" + (run.instanceWorld == null ? "null" : run.instanceWorld.getName())
+            + ", world=" + activeRunWorldName(run)
             + ", templatesEnabled=" + templateRuntimeManager.isEnabled());
         loadStageAsync(
             run,
@@ -1454,6 +1560,28 @@ public final class Type3TowerManager {
         despawnTracked(run.waveMobs);
         despawnEntity(run.bossEntityId);
         unregisterRunExitPortal(run.runId);
+        if (templateRuntimeManager.isEnabled()) {
+            Set<String> worldsToCleanup = new HashSet<>(run.preparedStageWorldNames.values());
+            if (run.activeStageWorldName != null && !run.activeStageWorldName.isBlank()) {
+                worldsToCleanup.add(run.activeStageWorldName);
+            }
+            for (String worldName : worldsToCleanup) {
+                if (worldName == null || worldName.isBlank()) {
+                    continue;
+                }
+                templateRuntimeManager.unloadAndDeleteRunWorld(worldName)
+                    .exceptionally(ex -> {
+                        plugin.getLogger().log(
+                            Level.WARNING,
+                            "[WalhallaDungeons] Could not cleanup Type3 run world " + worldName + " for run " + run.runId,
+                            ex
+                        );
+                        return null;
+                    });
+            }
+            run.preparedStageWorldNames.clear();
+            run.activeStageWorldName = null;
+        }
         runs.remove(run.runId);
         if (run.slot >= 0) {
             slotRun.remove(run.slot, run.runId);
@@ -1510,8 +1638,27 @@ public final class Type3TowerManager {
         return runId == null ? null : runs.get(runId);
     }
 
+    private String activeRunWorldName(TowerRun run) {
+        if (run == null) {
+            return "null";
+        }
+        if (run.currentStageSpawn != null && run.currentStageSpawn.getWorld() != null) {
+            return run.currentStageSpawn.getWorld().getName();
+        }
+        if (run.activeStageWorldName != null && !run.activeStageWorldName.isBlank()) {
+            return run.activeStageWorldName;
+        }
+        if (run.instanceWorld != null) {
+            return run.instanceWorld.getName();
+        }
+        return "null";
+    }
+
     private LivingEntity spawnMob(TowerRun run, EntityType type, boolean boss) {
-        World world = run.instanceWorld;
+        World world = run.currentStageSpawn == null ? null : run.currentStageSpawn.getWorld();
+        if (world == null) {
+            world = run.instanceWorld;
+        }
         if (world == null) {
             return null;
         }
@@ -2633,11 +2780,13 @@ public final class Type3TowerManager {
         private final int slot;
         private final Location slotOrigin;
         private final Map<Integer, Location> preparedStageOrigins = new HashMap<>();
+        private final Map<Integer, String> preparedStageWorldNames = new HashMap<>();
         private final Set<Integer> preparingStages = new HashSet<>();
         private final Map<Integer, List<StagePrepareCallback>> pendingStagePrepareCallbacks = new HashMap<>();
         private final Map<Integer, BukkitRunnable> activeStagePasteTasks = new HashMap<>();
         private final Map<Integer, Long> stagePrepareStartedAtMs = new HashMap<>();
         private int currentStageIndex = 0;
+        private String activeStageWorldName;
         private Location currentStageOrigin;
         private Location currentStageSpawn;
         private Location currentBossSpawn;

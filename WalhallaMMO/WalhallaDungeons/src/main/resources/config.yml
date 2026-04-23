@@ -161,6 +161,12 @@ type3:
     template-root: "templates/type3"
     run-world-prefix: "walhalla_t3_run_"
     orphan-ttl-minutes: 60
+    # Expected folder layout when enabled:
+    # plugins/WalhallaDungeons/templates/type3/<tower_id>/<stage_id>/world/
+    # Example for tower sangre_y_oro:
+    # templates/type3/sangre_y_oro/1/world/
+    # templates/type3/sangre_y_oro/2/world/
+    # templates/type3/sangre_y_oro/3/world/
   # Keep false in production to avoid long watchdog stalls with huge schematics.
   # Use /dungeon tower pastemap <tower_id> manually only when needed for admin previews.
   paste-on-reload: false
