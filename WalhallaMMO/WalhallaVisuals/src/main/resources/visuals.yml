@@ -153,3 +153,16 @@ boss_intro:
   enabled: true
   radius: 48.0
   duration_ticks: 80
+
+# ---------------------------------------------------------------------------
+# Hit marker — attacker-only audio + tiny particle flash the instant your
+# damage connects. Runs alongside floating damage numbers; doesn't replace
+# them. Set enabled:false to silence the hit-marker ping entirely.
+#   volume        — 0.0 .. 2.0 (UI category — honours /gamerule voice sliders)
+#   pitch         — 0.5 .. 2.0 (arrow-hit base; >1 = higher, <1 = lower)
+# ---------------------------------------------------------------------------
+hit_marker:
+  enabled: true
+  volume: 0.6
+  pitch:  1.8
+  particle_enabled: true

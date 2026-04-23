@@ -101,6 +101,12 @@ public final class VisualsConfig {
     public static final double  DEFAULT_BOSS_INTRO_RADIUS = 48.0D;
     public static final int     DEFAULT_BOSS_INTRO_DURATION_TICKS = 80;
 
+    // Hit marker (attacker-only audio + particle on confirmed hit)
+    public static final boolean DEFAULT_HIT_MARKER_ENABLED = true;
+    public static final double  DEFAULT_HIT_MARKER_VOLUME  = 0.6D;
+    public static final double  DEFAULT_HIT_MARKER_PITCH   = 1.8D;
+    public static final boolean DEFAULT_HIT_MARKER_PARTICLE_ENABLED = true;
+
     // ─────────────────────────────────────────────────────────────────────────
     // State
     // ─────────────────────────────────────────────────────────────────────────
@@ -164,6 +170,11 @@ public final class VisualsConfig {
     private volatile boolean bossIntroEnabled = DEFAULT_BOSS_INTRO_ENABLED;
     private volatile double  bossIntroRadius  = DEFAULT_BOSS_INTRO_RADIUS;
     private volatile int     bossIntroDurationTicks = DEFAULT_BOSS_INTRO_DURATION_TICKS;
+
+    private volatile boolean hitMarkerEnabled = DEFAULT_HIT_MARKER_ENABLED;
+    private volatile double  hitMarkerVolume  = DEFAULT_HIT_MARKER_VOLUME;
+    private volatile double  hitMarkerPitch   = DEFAULT_HIT_MARKER_PITCH;
+    private volatile boolean hitMarkerParticleEnabled = DEFAULT_HIT_MARKER_PARTICLE_ENABLED;
 
     public VisualsConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -276,6 +287,15 @@ public final class VisualsConfig {
             bossIntroRadius        = yaml.getDouble("boss_intro.radius", DEFAULT_BOSS_INTRO_RADIUS);
             bossIntroDurationTicks = yaml.getInt("boss_intro.duration_ticks", DEFAULT_BOSS_INTRO_DURATION_TICKS);
 
+            // Hit marker
+            hitMarkerEnabled = yaml.getBoolean("hit_marker.enabled", DEFAULT_HIT_MARKER_ENABLED);
+            hitMarkerVolume  = clamp(
+                    yaml.getDouble("hit_marker.volume", DEFAULT_HIT_MARKER_VOLUME), 0.0D, 2.0D);
+            hitMarkerPitch   = clamp(
+                    yaml.getDouble("hit_marker.pitch",  DEFAULT_HIT_MARKER_PITCH),  0.5D, 2.0D);
+            hitMarkerParticleEnabled = yaml.getBoolean(
+                    "hit_marker.particle_enabled", DEFAULT_HIT_MARKER_PARTICLE_ENABLED);
+
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Failed to parse visuals.yml cleanly; falling back to defaults for any broken keys.", t);
@@ -356,6 +376,12 @@ public final class VisualsConfig {
     public boolean bossIntroEnabled()      { return bossIntroEnabled; }
     public double bossIntroRadius()        { return bossIntroRadius; }
     public int bossIntroDurationTicks()    { return bossIntroDurationTicks; }
+
+    // Hit marker
+    public boolean hitMarkerEnabled()      { return hitMarkerEnabled; }
+    public double  hitMarkerVolume()       { return hitMarkerVolume; }
+    public double  hitMarkerPitch()        { return hitMarkerPitch; }
+    public boolean hitMarkerParticleEnabled() { return hitMarkerParticleEnabled; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers

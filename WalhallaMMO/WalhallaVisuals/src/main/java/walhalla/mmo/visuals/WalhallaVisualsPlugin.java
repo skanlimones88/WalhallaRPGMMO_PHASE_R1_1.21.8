@@ -4,6 +4,7 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 import walhalla.mmo.visuals.combat.CombatFeedbackListener;
 import walhalla.mmo.visuals.combat.DamageNumberRenderer;
+import walhalla.mmo.visuals.combat.HitMarkerListener;
 import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.visuals.config.VisualsReloadCommand;
 import walhalla.mmo.visuals.hud.ActionBarCoordinator;
@@ -66,6 +67,7 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         // existing two-arg constructors untouched so we don't stomp that work.
         DamageNumberRenderer numberRenderer = new DamageNumberRenderer(this);
         getServer().getPluginManager().registerEvents(new CombatFeedbackListener(this, numberRenderer), this);
+        getServer().getPluginManager().registerEvents(new HitMarkerListener(visualsConfig), this);
 
         // Spell VFX: cast + projectile trails + impact effects.
         SpellVfxRegistry spellVfx = new SpellVfxRegistry();
