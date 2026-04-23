@@ -33,6 +33,8 @@ public final class WalhallaAPI {
     private SkillRegistrationApi skillRegistrationApi;
     /** Registered by WalhallaProfessions on enable. Null if Professions not loaded. */
     private ProfessionsAPI professionsAPI;
+    /** Registered by WalhallaGuilds on enable. Null if Guilds not loaded. */
+    private GuildsAPI guildsAPI;
 
     private final CombatStatsProvider combatStatsProvider = new CombatStatsProvider();
 
@@ -93,4 +95,8 @@ public final class WalhallaAPI {
     public void registerProfessions(ProfessionsAPI api) { this.professionsAPI = api; }
     /** May be null if WalhallaProfessions is not loaded — always null-check. */
     public ProfessionsAPI getProfessions() { return professionsAPI; }
+
+    public void registerGuilds(GuildsAPI api) { this.guildsAPI = api; }
+    /** May be null if WalhallaGuilds is not loaded — always null-check. */
+    public GuildsAPI getGuilds() { return guildsAPI; }
 }

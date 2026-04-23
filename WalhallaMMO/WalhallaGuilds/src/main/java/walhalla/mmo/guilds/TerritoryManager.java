@@ -115,6 +115,20 @@ public class TerritoryManager {
     }
 
     /**
+     * Returns the guild ID that owns the territory the given player is currently in,
+     * based on the zone-presence snapshot (updated every 10 s).
+     * Returns {@code -1} if the player is not in any owned territory.
+     */
+    public int getTerritoryOwnerGuildIdAt(UUID playerUuid) {
+        if (playerUuid == null) return -1;
+        PresenceState state = zonePresence.get(playerUuid);
+        if (state == null) return -1;
+        GuildTerritory territory = territories.get(state.zoneId());
+        if (territory == null) return -1;
+        return territory.getOwnerGuildId(); // -1 if unowned
+    }
+
+    /**
      * Returns market tax reduction (basis points) granted by the guild territory
      * currently owned by this member's guild.
      */

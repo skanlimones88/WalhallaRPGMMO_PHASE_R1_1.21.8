@@ -188,6 +188,11 @@ public class DamageCalculator {
             if (newbieProtectionEnabled) {
                 damage *= newbieProtectionMultiplier(defPlayer);
             }
+
+            // 5b. Home-territory defender advantage: +20% PvP damage when the attacker is
+            //     a member of the guild that owns the territory they are both fighting in.
+            //     Does not apply between guildmates (friendly fire scenario).
+            damage *= territoryDefenderBonus(attacker, defPlayer);
         }
         final double afterDefense = damage;
 
@@ -283,6 +288,11 @@ public class DamageCalculator {
             if (newbieProtectionEnabled) {
                 damage *= newbieProtectionMultiplier(defPlayer);
             }
+
+            // 5b. Home-territory defender advantage: +20% PvP damage when the attacker is
+            //     a member of the guild that owns the territory they are both fighting in.
+            //     Does not apply between guildmates (friendly fire scenario).
+            damage *= territoryDefenderBonus(attacker, defPlayer);
         }
 
         // 6. Combo bonus (tracked in real time by ComboTracker).
@@ -336,6 +346,29 @@ public class DamageCalculator {
             max = Math.max(max, xpManager.getBranchLevel(profile, branch));
         }
         return max;
+    }
+
+    /**
+     * Returns 1.20 when the attacker is fighting in their guild's owned territory against
+     * a player who is not a member of the same guild. Returns 1.0 in all other cases.
+     *
+     * <p>Uses {@link walhalla.mmo.core.api.GuildsAPI} which is null when WalhallaGuilds is
+     * not loaded — the multiplier is safely skipped in that case.</p>
+     */
+    private double territoryDefenderBonus(Player attacker, Player victim) {
+        var guildsAPI = WalhallaAPI.get().getGuilds();
+        if (guildsAPI == null) return 1.0D;
+
+        int attackerGuildId = guildsAPI.getPlayerGuildId(attacker.getUniqueId());
+        if (attackerGuildId < 0) return 1.0D; // attacker has no guild
+
+        int territoryOwner = guildsAPI.getTerritoryOwnerGuildIdAt(attacker.getUniqueId());
+        if (territoryOwner != attackerGuildId) return 1.0D; // not in own guild's territory
+
+        int victimGuildId = guildsAPI.getPlayerGuildId(victim.getUniqueId());
+        if (victimGuildId == attackerGuildId) return 1.0D; // guildmates — no bonus
+
+        return 1.20D;
     }
 
     private double newbieProtectionMultiplier(Player defender) {

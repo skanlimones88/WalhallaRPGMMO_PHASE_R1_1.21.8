@@ -1,5 +1,6 @@
 package walhalla.mmo.guilds;
 
+import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.guilds.db.GuildDatabase;
 import walhalla.mmo.guilds.listeners.GuildXPListener;
 import walhalla.mmo.guilds.managers.GuildXPManager;
@@ -43,6 +44,13 @@ public class WalhallaGuildsPlugin extends JavaPlugin {
         getCommand("guild").setTabCompleter(guildCommand);
 
         getServer().getPluginManager().registerEvents(new GuildListener(guildManager), this);
+
+        // Register cross-module API so WalhallaCombat (and others) can look up guild/territory data.
+        try {
+            WalhallaAPI.get().registerGuilds(new GuildsAPIImpl(guildManager, territoryManager));
+        } catch (IllegalStateException e) {
+            getLogger().warning("WalhallaCore not ready — GuildsAPI not registered: " + e.getMessage());
+        }
 
         getLogger().info("WalhallaGuilds enabled — " + guildManager.getAllGuilds().size() + " guilds loaded.");
     }
