@@ -26,6 +26,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class TerritoryManager {
 
+    private static final long ATTACK_COST_ZERO_TERRITORIES = 500L;
+    private static final long ATTACK_COST_ONE_TERRITORY = 2_000L;
+    private static final long ATTACK_COST_TWO_TERRITORIES = 5_000L;
+    private static final long ATTACK_COST_THREE_PLUS_TERRITORIES = 10_000L;
+    private static final long SUCCESS_REFUND_PERCENT = 80L;
+
     private final GuildDatabase db;
     private final GuildManager guildManager;
     private final Plugin plugin;
@@ -53,8 +59,7 @@ public class TerritoryManager {
             Math.max(1_000L, config.getLong("conquest.min-presence-ms", 300_000L)),
             Math.max(10_000L, config.getLong("conquest.cooldown-ms", 86_400_000L)),
             Math.max(0L, config.getLong("conquest.gloria-bonus", 500L)),
-            Math.max(0L, config.getLong("conquest.wcoin-bonus", 5_000L)),
-            Math.max(0L, config.getLong("conquest.attack-cost-wcoin", 1_000L))
+            Math.max(0L, config.getLong("conquest.wcoin-bonus", 5_000L))
         );
         this.territoryDefaults = new TerritoryDefaults(
             clamp(config.getDouble("territory-bonuses.xp-bonus", 0.10D), 0.0D, 1.0D),
@@ -186,8 +191,9 @@ public class TerritoryManager {
             return ConquestResult.NOT_ENOUGH_PRESENT_MEMBERS;
         }
 
-        if (conquestConfig.attackCostWcoin() > 0
-            && !guildManager.withdraw(attackerGuildId, conquestConfig.attackCostWcoin())) {
+        int ownedTerritories = countTerritoriesOwnedBy(attackerGuildId);
+        long attackCost = attackCostForOwnedTerritories(ownedTerritories);
+        if (attackCost > 0 && !guildManager.withdraw(attackerGuildId, attackCost)) {
             return ConquestResult.INSUFFICIENT_GUILD_BANK;
         }
 
@@ -204,6 +210,10 @@ public class TerritoryManager {
         guildManager.setGuildTerritory(attackerGuildId, territoryId);
         territoryLastConquest.put(territoryId, now);
 
+        long attackRefund = (attackCost * SUCCESS_REFUND_PERCENT) / 100L;
+        if (attackRefund > 0) {
+            guildManager.deposit(attackerGuildId, attackRefund);
+        }
         if (conquestConfig.wcoinBonus() > 0) {
             guildManager.deposit(attackerGuildId, conquestConfig.wcoinBonus());
         }
@@ -323,13 +333,29 @@ public class TerritoryManager {
         return Math.max(min, Math.min(max, value));
     }
 
+    private int countTerritoriesOwnedBy(int guildId) {
+        int count = 0;
+        for (GuildTerritory territory : territories.values()) {
+            if (territory.getOwnerGuildId() == guildId) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private long attackCostForOwnedTerritories(int ownedTerritories) {
+        if (ownedTerritories <= 0) return ATTACK_COST_ZERO_TERRITORIES;
+        if (ownedTerritories == 1) return ATTACK_COST_ONE_TERRITORY;
+        if (ownedTerritories == 2) return ATTACK_COST_TWO_TERRITORIES;
+        return ATTACK_COST_THREE_PLUS_TERRITORIES;
+    }
+
     private record ConquestConfig(
         int minMembers,
         long minPresenceMs,
         long cooldownMs,
         long gloriaBonus,
-        long wcoinBonus,
-        long attackCostWcoin
+        long wcoinBonus
     ) {}
 
     private record TerritoryDefaults(
