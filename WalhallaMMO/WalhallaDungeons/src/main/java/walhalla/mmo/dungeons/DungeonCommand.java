@@ -18,7 +18,6 @@ import walhalla.mmo.dungeons.model.DungeonKey;
 import walhalla.mmo.dungeons.model.DungeonSession;
 import walhalla.mmo.dungeons.model.DungeonType;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -1175,7 +1174,7 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         String action = args[1].toLowerCase(Locale.ROOT);
         if (switch (action) {
-            case "list", "install", "autoinstall", "autoconfig", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
+            case "list", "install", "uninstall", "pastemap", "setentry", "setarena", "setorigin", "setmap", "setplayers", "setwaves",
                  "setrewards", "settimers", "setradius", "setzone", "setinstanced",
                  "stagelist", "stagesetmap", "stagesetorigin", "stagesetspawn", "stagesetboss", "stagesetdoor", "stagesetradius", "stagemobspawn", "adminnext",
                  "enable", "reload", "reset" -> true;
@@ -1188,8 +1187,6 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             switch (action) {
                 case "list" -> cmdTowerList(player);
                 case "install" -> cmdTowerInstall(player, args);
-                case "autoinstall" -> cmdTowerAutoinstall(player, args);
-                case "autoconfig" -> cmdTowerAutoconfig(player, args);
                 case "uninstall", "delete", "remove" -> cmdTowerUninstall(player, args);
                 case "pastemap" -> cmdTowerPasteMap(player, args);
                 case "setentry" -> cmdTowerSetEntry(player, args);
@@ -1358,15 +1355,11 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set(towerRoot + ".timers.start-delay-seconds", 8);
         plugin.getConfig().set(towerRoot + ".timers.vote-seconds", 60);
         String mapPath;
-        String rawInput;
         if (args.length >= 5) {
-            rawInput = args[4];
             mapPath = resolveTowerMapPath(args[4]);
         } else {
-            rawInput = "marduk5";
             mapPath = "blueprints/type3/marduk5.schem";
         }
-        warnIfTowerMapMissing(player, mapPath, rawInput);
         plugin.getConfig().set(towerRoot + ".map.schematic", mapPath);
         plugin.getConfig().set(towerRoot + ".stages.1.map.schematic", mapPath);
         plugin.getConfig().set(towerRoot + ".stages.1.origin-offset.x", 0.0);
@@ -1398,172 +1391,6 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         ));
 
         saveAndReloadTower(player, dungeonId, "\u00A7aTower installed: \u00A7e" + towerId + "\u00A7a -> dungeon \u00A7e" + dungeonId + "\u00A7a.");
-    }
-
-    private void cmdTowerAutoinstall(Player player, String[] args) {
-        if (args.length < 5) {
-            player.sendMessage("\u00A7eUsage: /dungeon tower autoinstall <tower_id> <dungeon_id> <map1[,map2,map3,...]>");
-            player.sendMessage("\u00A77Map keys: \u00A7f" + String.join(", ", towerMapKeys()));
-            return;
-        }
-        String towerId = args[2].toLowerCase(Locale.ROOT);
-        String dungeonId = args[3];
-        String[] mapTokens = args[4].split(",");
-        Location entry = player.getLocation();
-        Location arena = entry.clone().add(0.0, 0.0, 8.0);
-        Location origin = entry.clone().add(-24.0, -8.0, -24.0);
-        String towerRoot = "type3.towers." + towerId;
-
-        plugin.getConfig().set(towerRoot + ".enabled", true);
-        plugin.getConfig().set(towerRoot + ".dungeon-id", dungeonId);
-        plugin.getConfig().set(towerRoot + ".world", entry.getWorld().getName());
-        writeLocation(towerRoot + ".entry", entry);
-        writeLocation(towerRoot + ".arena-spawn", arena);
-        writeLocation(towerRoot + ".map.origin", origin);
-        plugin.getConfig().set(towerRoot + ".min-players", 1);
-        plugin.getConfig().set(towerRoot + ".max-players", 5);
-        plugin.getConfig().set(towerRoot + ".arena-radius", 24);
-        plugin.getConfig().set(towerRoot + ".zone-mode", "safe_pve");
-        plugin.getConfig().set(towerRoot + ".instanced-runs", true);
-        plugin.getConfig().set(towerRoot + ".corpse-duration-seconds", 1200);
-        plugin.getConfig().set(towerRoot + ".waves.base-mobs", 10);
-        plugin.getConfig().set(towerRoot + ".waves.mobs-per-wave", 3);
-        plugin.getConfig().set(towerRoot + ".waves.max-mobs", 100);
-        plugin.getConfig().set(towerRoot + ".rewards.base-wcoin", 30);
-        plugin.getConfig().set(towerRoot + ".rewards.wcoin-per-wave", 100);
-        plugin.getConfig().set(towerRoot + ".timers.start-delay-seconds", 8);
-        plugin.getConfig().set(towerRoot + ".timers.vote-seconds", 10);
-
-        String firstMap = autoLayoutStages(player, towerRoot, mapTokens);
-        if (firstMap != null) {
-            plugin.getConfig().set(towerRoot + ".map.schematic", firstMap);
-        }
-
-        String dungeonRoot = "dungeons." + dungeonId;
-        plugin.getConfig().set(dungeonRoot + ".display-name", "Tower " + towerId.replace('_', ' '));
-        plugin.getConfig().set(dungeonRoot + ".type", "DANGEROUS");
-        plugin.getConfig().set(dungeonRoot + ".world", entry.getWorld().getName());
-        writeLocation(dungeonRoot + ".entry", entry);
-        plugin.getConfig().set(dungeonRoot + ".encounter.boss-id", "tower_guardian");
-        plugin.getConfig().set(dungeonRoot + ".encounter.mobs", List.of(
-            Map.of("type", "HUSK", "count", 8),
-            Map.of("type", "SPIDER", "count", 6)
-        ));
-
-        saveAndReloadTower(player, dungeonId, "\u00A7aTower \u00A7e" + towerId + "\u00A7a autoinstalled with auto-layout stages.");
-    }
-
-    private void cmdTowerAutoconfig(Player player, String[] args) {
-        if (args.length < 4) {
-            player.sendMessage("\u00A7eUsage: /dungeon tower autoconfig <tower_id> <map1[,map2,...]>");
-            player.sendMessage("\u00A77Map keys: \u00A7f" + String.join(", ", towerMapKeys()));
-            return;
-        }
-        String towerId = args[2].toLowerCase(Locale.ROOT);
-        String towerRoot = "type3.towers." + towerId;
-        if (!plugin.getConfig().contains(towerRoot)) {
-            player.sendMessage("\u00A7cUnknown tower: " + towerId);
-            return;
-        }
-        String[] mapTokens = args[3].split(",");
-        String firstMap = autoLayoutStages(player, towerRoot, mapTokens);
-        if (firstMap != null) {
-            plugin.getConfig().set(towerRoot + ".map.schematic", firstMap);
-        }
-        saveTowerConfigOnly(player, "\u00A7aTower \u00A7e" + towerId + "\u00A7a stages regenerated with auto-layout.");
-    }
-
-    private String autoLayoutStages(Player player, String towerRoot, String[] mapTokens) {
-        plugin.getConfig().set(towerRoot + ".stages", null);
-        int currentX = 0;
-        int padding = 32;
-        int stageNumber = 0;
-        String firstResolved = null;
-        for (String raw : mapTokens) {
-            String token = raw == null ? "" : raw.trim();
-            if (token.isEmpty()) continue;
-            stageNumber++;
-            String resolved = resolveTowerMapPath(token);
-            if (firstResolved == null) firstResolved = resolved;
-            File file = new File(resolved).isAbsolute() ? new File(resolved) : new File(plugin.getDataFolder(), resolved);
-            if (!file.isFile()) {
-                player.sendMessage("\u00A7c[!] Stage " + stageNumber + " schematic not found: \u00A7f" + resolved);
-                continue;
-            }
-            int[] dims;
-            try {
-                dims = readSchemDimensions(file);
-            } catch (java.io.IOException ex) {
-                player.sendMessage("\u00A7c[!] Could not parse \u00A7f" + resolved + "\u00A7c: " + ex.getMessage());
-                continue;
-            }
-            if (dims[0] <= 0 || dims[2] <= 0) {
-                player.sendMessage("\u00A7c[!] Invalid dims for \u00A7f" + resolved + "\u00A7c: " + dims[0] + "x" + dims[1] + "x" + dims[2]);
-                continue;
-            }
-            int w = dims[0], h = dims[1], l = dims[2];
-            String stageRoot = towerRoot + ".stages." + stageNumber;
-            plugin.getConfig().set(stageRoot + ".map.schematic", resolved);
-            plugin.getConfig().set(stageRoot + ".origin-offset.x", (double) currentX);
-            plugin.getConfig().set(stageRoot + ".origin-offset.y", 0.0);
-            plugin.getConfig().set(stageRoot + ".origin-offset.z", 0.0);
-            double cx = w / 2.0;
-            double spawnZ = Math.max(8.0, Math.min(24.0, l / 10.0));
-            double bossZ = Math.max(cx, l - 16.0);
-            plugin.getConfig().set(stageRoot + ".spawn-offset.x", cx);
-            plugin.getConfig().set(stageRoot + ".spawn-offset.y", 2.0);
-            plugin.getConfig().set(stageRoot + ".spawn-offset.z", spawnZ);
-            plugin.getConfig().set(stageRoot + ".spawn-offset.yaw", 0.0);
-            plugin.getConfig().set(stageRoot + ".spawn-offset.pitch", 0.0);
-            plugin.getConfig().set(stageRoot + ".boss-offset.x", cx);
-            plugin.getConfig().set(stageRoot + ".boss-offset.y", 2.0);
-            plugin.getConfig().set(stageRoot + ".boss-offset.z", bossZ);
-            plugin.getConfig().set(stageRoot + ".door-offset.x", cx);
-            plugin.getConfig().set(stageRoot + ".door-offset.y", 2.0);
-            plugin.getConfig().set(stageRoot + ".door-offset.z", 0.0);
-            int radius = Math.max(24, Math.min(64, Math.max(w, l) / 10));
-            plugin.getConfig().set(stageRoot + ".spawn-radius", radius);
-            plugin.getConfig().set(stageRoot + ".mob-spawns", List.of());
-            player.sendMessage("\u00A7a- Stage " + stageNumber + " \u00A77" + w + "x" + h + "x" + l
-                + " \u00A77@ originX=\u00A7f" + currentX + "\u00A77 spawn=\u00A7f(" + (int) cx + ",2," + (int) spawnZ
-                + ")\u00A77 boss=\u00A7f(" + (int) cx + ",2," + (int) bossZ + ")\u00A77 radius=\u00A7f" + radius);
-            currentX += w + padding;
-        }
-        if (stageNumber == 0) {
-            player.sendMessage("\u00A7cNo valid stages produced.");
-        }
-        return firstResolved;
-    }
-
-    private int[] readSchemDimensions(java.io.File file) throws java.io.IOException {
-        byte[] data;
-        try (java.util.zip.GZIPInputStream gz = new java.util.zip.GZIPInputStream(new java.io.FileInputStream(file));
-             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
-            gz.transferTo(bos);
-            data = bos.toByteArray();
-        }
-        int w = findShortTag(data, "Width");
-        int h = findShortTag(data, "Height");
-        int l = findShortTag(data, "Length");
-        return new int[]{w, h, l};
-    }
-
-    private int findShortTag(byte[] data, String name) {
-        byte[] nameBytes = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int max = data.length - 3 - nameBytes.length - 2;
-        for (int i = 0; i <= max; i++) {
-            if (data[i] != 0x02) continue;
-            int len = ((data[i + 1] & 0xFF) << 8) | (data[i + 2] & 0xFF);
-            if (len != nameBytes.length) continue;
-            boolean match = true;
-            for (int k = 0; k < nameBytes.length; k++) {
-                if (data[i + 3 + k] != nameBytes[k]) { match = false; break; }
-            }
-            if (!match) continue;
-            int off = i + 3 + nameBytes.length;
-            return (short) (((data[off] & 0xFF) << 8) | (data[off + 1] & 0xFF));
-        }
-        return -1;
     }
 
     private void cmdTowerSetEntry(Player player, String[] args) {
@@ -1864,10 +1691,8 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         }
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
-        String resolvedPath = resolveTowerMapPath(args[4]);
-        plugin.getConfig().set(stageRoot + ".map.schematic", resolvedPath);
-        warnIfTowerMapMissing(player, resolvedPath, args[4]);
-        saveTowerConfigOnly(player, "\u00A7aTower stage map updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a \u00A77(\u00A7f" + resolvedPath + "\u00A77).");
+        plugin.getConfig().set(stageRoot + ".map.schematic", resolveTowerMapPath(args[4]));
+        saveTowerConfigOnly(player, "\u00A7aTower stage map updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
     private void cmdTowerStageSetOrigin(Player player, String[] args) {
@@ -2318,28 +2143,6 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private String resolveTowerMapPath(String mapKeyOrPath) {
         String keyPath = plugin.getConfig().getString("type3.map-library." + mapKeyOrPath + ".schematic");
         return (keyPath == null || keyPath.isBlank()) ? mapKeyOrPath : keyPath;
-    }
-
-    private boolean towerMapPathExists(String relativeOrAbsolute) {
-        if (relativeOrAbsolute == null || relativeOrAbsolute.isBlank()) return false;
-        File configured = new File(relativeOrAbsolute);
-        if (configured.isAbsolute()) return configured.isFile();
-        File resolved = new File(plugin.getDataFolder(), relativeOrAbsolute);
-        if (resolved.isFile()) return true;
-        return plugin.getResource(relativeOrAbsolute.replace('\\', '/')) != null;
-    }
-
-    private void warnIfTowerMapMissing(Player player, String resolvedPath, String rawInput) {
-        if (towerMapPathExists(resolvedPath)) return;
-        player.sendMessage("§c[!] Schematic not found on disk or in JAR: §f" + resolvedPath);
-        if (!resolvedPath.equals(rawInput)) {
-            player.sendMessage("§7  (input §f" + rawInput + "§7 resolved via map-library)");
-        }
-        List<String> keys = towerMapKeys();
-        if (!keys.isEmpty()) {
-            player.sendMessage("§7  Available map keys: §f" + String.join(", ", keys));
-        }
-        player.sendMessage("§7  Hint: paths are relative to §fplugins/WalhallaDungeons/§7 (e.g. §fblueprints/type3/dungeon1.schem§7).");
     }
 
     private List<String> towerMapKeys() {
