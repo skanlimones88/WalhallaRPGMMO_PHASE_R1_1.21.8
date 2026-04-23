@@ -63,11 +63,19 @@ public final class SidebarHudTask extends BukkitRunnable implements Listener {
     // uuid -> true if the player has disabled the sidebar
     private final Map<UUID, Boolean> hidden = new HashMap<>();
 
+    /** Optional — only wired if WalhallaQuests is present on enable. */
+    private QuestTrackerProvider questTracker;
+
     private BukkitTask task;
 
     public SidebarHudTask(JavaPlugin plugin, VisualsConfig config) {
         this.plugin = plugin;
         this.config = config;
+    }
+
+    /** Called from the plugin wire-up once WalhallaQuests has been detected. */
+    public void setQuestTracker(QuestTrackerProvider provider) {
+        this.questTracker = provider;
     }
 
     public void start() {
@@ -250,6 +258,18 @@ public final class SidebarHudTask extends BukkitRunnable implements Listener {
         // WCOIN (always — even on fresh profile it reads 0)
         long wcoin = profile != null ? profile.getWcoin() : 0L;
         lines.add("§6✺ §f" + formatNumber(wcoin) + " §6WCOIN");
+
+        // Quest tracker block — appended only when enabled and there is at
+        // least one incomplete objective cached for this player.
+        if (questTracker != null
+                && (config == null || config.sidebarQuestTrackerEnabled())) {
+            java.util.List<String> questLines = questTracker.linesFor(player.getUniqueId());
+            if (!questLines.isEmpty()) {
+                lines.add("§7");
+                lines.add("§e§lQUESTS");
+                lines.addAll(questLines);
+            }
+        }
 
         lines.add("§r");
 

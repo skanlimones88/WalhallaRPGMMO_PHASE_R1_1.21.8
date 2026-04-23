@@ -9,6 +9,7 @@ import walhalla.mmo.visuals.config.VisualsConfig;
 import walhalla.mmo.visuals.config.VisualsReloadCommand;
 import walhalla.mmo.visuals.hud.ActionBarCoordinator;
 import walhalla.mmo.visuals.hud.KillFeedListener;
+import walhalla.mmo.visuals.hud.QuestTrackerProvider;
 import walhalla.mmo.visuals.hud.SidebarHudTask;
 import walhalla.mmo.visuals.hud.SidebarToggleCommand;
 import walhalla.mmo.visuals.hud.StatusHudTask;
@@ -98,6 +99,18 @@ public class WalhallaVisualsPlugin extends JavaPlugin {
         // Sidebar HUD — per-player right-side scoreboard, toggle with /walhallahud.
         sidebarHudTask = new SidebarHudTask(this, visualsConfig);
         getServer().getPluginManager().registerEvents(sidebarHudTask, this);
+
+        // Quest tracker — only wired if WalhallaQuests is actually present,
+        // so the quests-package classes never have to resolve on servers that
+        // don't run the quests module.
+        var questsPlugin = getServer().getPluginManager().getPlugin("WalhallaQuests");
+        if (questsPlugin instanceof walhalla.mmo.quests.WalhallaQuestsPlugin wqp) {
+            QuestTrackerProvider tracker = new QuestTrackerProvider(this, wqp);
+            tracker.setMaxQuests(visualsConfig.sidebarQuestTrackerMax());
+            getServer().getPluginManager().registerEvents(tracker, this);
+            sidebarHudTask.setQuestTracker(tracker);
+        }
+
         sidebarHudTask.start();
         PluginCommand hudCmd = getCommand("walhallahud");
         if (hudCmd != null) {
