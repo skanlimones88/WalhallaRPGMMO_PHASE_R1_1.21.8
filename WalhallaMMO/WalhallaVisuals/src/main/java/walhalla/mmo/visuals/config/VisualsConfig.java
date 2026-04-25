@@ -93,8 +93,8 @@ public final class VisualsConfig {
     // Sidebar HUD
     public static final boolean DEFAULT_SIDEBAR_ENABLED = true;
     public static final long    DEFAULT_SIDEBAR_TICK_INTERVAL = 20L;
-    public static final String  DEFAULT_SIDEBAR_TITLE = "§6§l≡ §f§lWALHALLA §6§l≡";
-    public static final String  DEFAULT_SIDEBAR_FOOTER = "§7§owalhalla mmo";
+    public static final String  DEFAULT_SIDEBAR_TITLE = "§6§lWALHALLA";
+    public static final String  DEFAULT_SIDEBAR_FOOTER = "";
     public static final boolean DEFAULT_SIDEBAR_QUEST_TRACKER_ENABLED = true;
     public static final int     DEFAULT_SIDEBAR_QUEST_TRACKER_MAX = 2;
 

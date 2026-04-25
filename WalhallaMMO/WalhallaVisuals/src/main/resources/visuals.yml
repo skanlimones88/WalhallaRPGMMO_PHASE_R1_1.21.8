@@ -139,8 +139,8 @@ xp_ticker:
 sidebar:
   enabled: true
   tick_interval: 20
-  title:  "§6§l≡ §f§lWALHALLA §6§l≡"
-  footer: "§7§owalhalla mmo"
+  title:  "§6§lWALHALLA"
+  footer: ""
   # Inline active-quest tracker: shows up to N incomplete objectives
   # below the player stats. Requires WalhallaQuests to be installed.
   quest_tracker:

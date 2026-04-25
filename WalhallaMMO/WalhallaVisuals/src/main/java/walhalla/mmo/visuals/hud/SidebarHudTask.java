@@ -44,8 +44,8 @@ import java.util.UUID;
 public final class SidebarHudTask extends BukkitRunnable implements Listener {
 
     private static final String OBJECTIVE_NAME = "whsidebar";
-    private static final String HEADER_DEFAULT = "§6§l≡ §f§lWALHALLA §6§l≡";
-    private static final String FOOTER_DEFAULT = "§7§owalhalla mmo";
+    private static final String HEADER_DEFAULT = "§6§lWALHALLA";
+    private static final String FOOTER_DEFAULT = "";
 
     // Invisible per-line anchors — each char slot guarantees unique Team entries.
     private static final String[] LINE_ANCHORS = {

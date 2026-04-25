@@ -7,7 +7,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
-import walhalla.mmo.core.api.ManaProvider;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.core.api.player.Branch;
 import walhalla.mmo.core.api.player.PlayerProfile;
@@ -15,13 +14,15 @@ import walhalla.mmo.core.managers.XPManager;
 import walhalla.mmo.visuals.config.VisualsConfig;
 
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Persistent action-bar HUD refreshed every 10 ticks (0.5s) for all online players.
  *
- * <p>Format:
- * {@code §c❤ HP §f<hp>§7/§f<maxhp>  §9✦ MP §f<mp>§7/§f<maxmp>  §6⚡ Lv §f<lvl> §7[§e<xpbar>§7] §f<xpPct>%}
+ * <p>Format: {@code §6⚡ Lv §f<lvl> §7[§e<xpbar>§7] §f<xpPct>%}
+ *
+ * <p>HP and MP live in the right-side sidebar ({@link SidebarHudTask}); the action
+ * bar is reserved for the active branch's level and XP progress so transient
+ * combat / spell / zone messages have a clean idle baseline to override.</p>
  *
  * <p>Posts to {@link ActionBarCoordinator} at {@link ActionBarCoordinator.Priority#IDLE},
  * so combat / spell / zone / XP / level-up action bars naturally override the HUD without
@@ -75,7 +76,6 @@ public final class StatusHudTask extends BukkitRunnable {
             return; // Core still initialising — skip this tick.
         }
 
-        ManaProvider manaProvider = api.getManaProvider();
         XPManager xpManager = api.getXP();
 
         long period = config != null ? config.statusHudTickInterval() : DEFAULT_PERIOD_TICKS;
@@ -83,7 +83,7 @@ public final class StatusHudTask extends BukkitRunnable {
         int ttlTicks = (int) (period + 5L);
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            String line = buildHudLine(player, api, xpManager, manaProvider);
+            String line = buildHudLine(player, api, xpManager);
             if (line == null) continue;
 
             Component message = legacy.deserialize(line);
@@ -97,54 +97,26 @@ public final class StatusHudTask extends BukkitRunnable {
 
     private String buildHudLine(Player player,
                                 WalhallaAPI api,
-                                XPManager xpManager,
-                                ManaProvider manaProvider) {
+                                XPManager xpManager) {
         if (player == null || !player.isOnline()) return null;
-
-        int hp = (int) Math.ceil(Math.max(0.0, player.getHealth()));
-        int maxHp = (int) Math.ceil(Math.max(1.0, player.getMaxHealth()));
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("§c❤ HP §f").append(hp)
-          .append("§7/§f").append(maxHp);
-
-        if (manaProvider != null) {
-            UUID uuid = player.getUniqueId();
-            int mp;
-            int maxMp;
-            try {
-                mp = manaProvider.getMana(uuid);
-                maxMp = manaProvider.getMaxMana(uuid);
-            } catch (Throwable t) {
-                mp = -1;
-                maxMp = -1;
-            }
-            if (maxMp > 0) {
-                sb.append("  §9✦ MP §f").append(Math.max(0, mp))
-                  .append("§7/§f").append(maxMp);
-            }
-        }
 
         PlayerProfile profile = api.getPlayerData() != null
                 ? api.getPlayerData().get(player)
                 : null;
+        if (profile == null || xpManager == null) return null;
 
-        if (profile != null && xpManager != null) {
-            Branch branch = pickDisplayBranch(profile, xpManager);
-            if (branch != null) {
-                int level = xpManager.getBranchLevel(profile, branch);
-                double pct = progressPctToNext(profile, branch, level, xpManager);
-                String bar = renderBar(pct);
-                int pctInt = (int) Math.floor(pct * 100.0 + 0.0001);
-                if (pctInt > 100) pctInt = 100;
+        Branch branch = pickDisplayBranch(profile, xpManager);
+        if (branch == null) return null;
 
-                sb.append("  §6⚡ Lv §f").append(level)
-                  .append(" §7[").append(bar).append("§7] §f")
-                  .append(pctInt).append('%');
-            }
-        }
+        int level = xpManager.getBranchLevel(profile, branch);
+        double pct = progressPctToNext(profile, branch, level, xpManager);
+        String bar = renderBar(pct);
+        int pctInt = (int) Math.floor(pct * 100.0 + 0.0001);
+        if (pctInt > 100) pctInt = 100;
 
-        return sb.toString();
+        return "§6⚡ Lv §f" + level
+                + " §7[" + bar + "§7] §f"
+                + pctInt + '%';
     }
 
     /** Pick the highest-level branch owned by the player; tie-break by enum order. */
