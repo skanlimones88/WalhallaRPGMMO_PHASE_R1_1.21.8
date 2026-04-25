@@ -91,3 +91,9 @@ COMPLETE_SERVER_README.txt
 # Old ZIPs (keep only latest)
 WALHALLA_MMO_v*.zip
 !WALHALLA_MMO_COMPLETE_SERVER_v1.5.0.zip
+
+# === API Keys (DO NOT COMMIT) ===
+tools/.gemini_key
+tools/.gemini_keys
+tools/.gemini_keys.*
+tools/yt_research.log
