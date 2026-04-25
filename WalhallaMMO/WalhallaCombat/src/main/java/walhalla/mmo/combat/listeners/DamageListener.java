@@ -185,6 +185,30 @@ public class DamageListener implements Listener {
         double statsBonus = StatsDamageHook.extraFlatDamage(attacker);
         if (statsBonus > 0.0D) finalDamage += statsBonus;
 
+        // ── Victim-side defenses: DODGE → PARRY → BLOCK_POWER ─────────────────
+        if (victim instanceof LivingEntity living) {
+            StatsDamageHook.DefenseResult def =
+                StatsDamageHook.victimDefenseRoll(living, finalDamage);
+
+            if (def.dodged()) {
+                event.setCancelled(true);
+                spawnDodgeFeedback(attacker, living);
+                return;
+            }
+            if (def.parried()) {
+                event.setCancelled(true);
+                spawnParryFeedback(attacker, living);
+                if (def.reflectedDamage() > 0.0D) {
+                    attacker.damage(def.reflectedDamage(), living);
+                }
+                return;
+            }
+            if (def.blocked()) {
+                spawnBlockFeedback(living);
+            }
+            finalDamage = def.finalDamage();
+        }
+
         // ── Fire WalhallaDamageEvent ──────────────────────────────────────────
         WalhallaDamageEvent walhallaEvent = new WalhallaDamageEvent(
             attacker, victim, damageType, elements, combined, finalDamage
@@ -232,6 +256,33 @@ public class DamageListener implements Listener {
     }
 
     // ── Visual + Audio Feedback ───────────────────────────────────────────────
+
+    private void spawnDodgeFeedback(Player attacker, LivingEntity victim) {
+        Location loc = victim.getLocation().add(0, victim.getHeight() * 0.7, 0);
+        var world = victim.getWorld();
+        world.spawnParticle(Particle.CLOUD, loc, 12, 0.35, 0.35, 0.35, 0.02);
+        world.playSound(loc, Sound.ENTITY_ENDERMAN_TELEPORT, 0.5f, 1.6f);
+        if (victim instanceof Player vp) {
+            postActionBar(vp, ActionBarCoordinator.Priority.STATUS, "§b§l¡Esquiva!", 30);
+        }
+        postActionBar(attacker, ActionBarCoordinator.Priority.STATUS, "§7§oTu golpe falló…", 30);
+    }
+
+    private void spawnParryFeedback(Player attacker, LivingEntity victim) {
+        Location loc = victim.getLocation().add(0, victim.getHeight() * 0.7, 0);
+        var world = victim.getWorld();
+        world.spawnParticle(Particle.CRIT, loc, 18, 0.3, 0.3, 0.3, 0.4);
+        world.playSound(loc, Sound.ITEM_SHIELD_BLOCK, 1.0f, 0.7f);
+        if (victim instanceof Player vp) {
+            postActionBar(vp, ActionBarCoordinator.Priority.STATUS, "§e§l¡Parada!", 30);
+        }
+        postActionBar(attacker, ActionBarCoordinator.Priority.STATUS, "§e§oFuiste contraatacado.", 30);
+    }
+
+    private void spawnBlockFeedback(LivingEntity victim) {
+        Location loc = victim.getLocation().add(0, victim.getHeight() * 0.6, 0);
+        victim.getWorld().playSound(loc, Sound.ITEM_SHIELD_BLOCK, 0.7f, 1.1f);
+    }
 
     private void spawnHitEffects(Entity victim, Set<Element> elements,
                                  DamageType damageType, boolean isCrit) {
