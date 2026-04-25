@@ -103,8 +103,8 @@ public class GrimoireListener implements Listener {
             return;
         }
 
-        // Set cooldown only after successful cast.
-        setCooldown(uuid, spellId, spell.cooldownTicks);
+        // Set cooldown only after successful cast — scaled by caster's CDR stat.
+        cooldownManager.setCooldown(uuid, spellId, spell.cooldownTicks, p);
         p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(grimorio)"));
     }
 
@@ -125,7 +125,4 @@ public class GrimoireListener implements Listener {
         return cooldownManager.remainingMs(uuid, spellId);
     }
 
-    private void setCooldown(UUID uuid, String spellId, int ticks) {
-        cooldownManager.setCooldown(uuid, spellId, ticks);
-    }
 }

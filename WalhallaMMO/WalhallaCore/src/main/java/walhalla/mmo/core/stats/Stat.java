@@ -32,9 +32,14 @@ public enum Stat {
     // ── Defense ────────────────────────────────────────────────────────────
     ARMOR          ("Armadura",           0.0D,     0.0D,    10_000.0D, "%.0f"),
     MAGIC_RESIST   ("Resist. mágica",     0.0D,     0.0D,     100.0D, "%.1f%%"),
+    DODGE_CHANCE   ("Prob. esquiva",      0.0D,     0.0D,      75.0D, "%.1f%%"),
+    PARRY_CHANCE   ("Prob. parada",       0.0D,     0.0D,      75.0D, "%.1f%%"),
+    BLOCK_POWER    ("Poder de bloqueo",   0.0D,     0.0D,      90.0D, "%.1f%%"),
+    KNOCKBACK_RESIST("Resist. empuje",    0.0D,     0.0D,     100.0D, "%.1f%%"),
 
     // ── Mobility / utility ─────────────────────────────────────────────────
     MOVEMENT_SPEED ("Velocidad",          0.1D,     0.0D,       2.0D, "%.3f"),
+    COOLDOWN_REDUCTION("Reduc. enfriamiento", 0.0D, 0.0D,      80.0D, "%.1f%%"),
     XP_GAIN_MULT   ("Mult. XP",           1.0D,     0.0D,      10.0D, "x%.2f"),
     COIN_GAIN_MULT ("Mult. monedas",      1.0D,     0.0D,      10.0D, "x%.2f"),
 

@@ -1,5 +1,10 @@
 package walhalla.mmo.spells;
 
+import org.bukkit.entity.LivingEntity;
+
+import walhalla.mmo.core.api.WalhallaAPI;
+import walhalla.mmo.core.stats.Stat;
+
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +33,28 @@ public final class SpellCooldownManager {
     public void setCooldown(UUID uuid, String spellId, int ticks) {
         cooldowns.computeIfAbsent(uuid, ignored -> new ConcurrentHashMap<>())
             .put(spellId, System.currentTimeMillis() + ticks * 50L);
+    }
+
+    /**
+     * Sets the cooldown after applying the caster's {@link Stat#COOLDOWN_REDUCTION} (0..80%).
+     * Bukkit API is read via the stat manager — call from main thread.
+     */
+    public void setCooldown(UUID uuid, String spellId, int ticks, LivingEntity caster) {
+        int effective = applyCdr(ticks, caster);
+        cooldowns.computeIfAbsent(uuid, ignored -> new ConcurrentHashMap<>())
+            .put(spellId, System.currentTimeMillis() + effective * 50L);
+    }
+
+    private static int applyCdr(int ticks, LivingEntity caster) {
+        if (caster == null || ticks <= 0) return ticks;
+        try {
+            double cdr = WalhallaAPI.get().stats().get(Stat.COOLDOWN_REDUCTION, caster);
+            if (cdr <= 0.0D) return ticks;
+            double scaled = ticks * (1.0D - Math.min(cdr, 80.0D) / 100.0D);
+            return (int) Math.max(1.0D, Math.round(scaled));
+        } catch (Throwable ignored) {
+            return ticks;
+        }
     }
 
     public void clear(UUID uuid) {

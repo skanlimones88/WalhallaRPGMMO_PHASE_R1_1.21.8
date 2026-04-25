@@ -192,7 +192,7 @@ public class SpellListener implements Listener {
             return;
         }
         currentMain.setAmount(currentMain.getAmount() - 1);
-        setScrollCooldown(uuid, spellId, spell.cooldownTicks);
+        cooldownManager.setCooldown(uuid, spellId, spell.cooldownTicks, p);
         p.sendActionBar(Component.text(spell.school.color + spell.displayName + " §7(pergamino)"));
     }
 
@@ -655,7 +655,4 @@ public class SpellListener implements Listener {
         return cooldownManager.remainingMs(uuid, spellId);
     }
 
-    private void setScrollCooldown(UUID uuid, String spellId, int ticks) {
-        cooldownManager.setCooldown(uuid, spellId, ticks);
-    }
 }
