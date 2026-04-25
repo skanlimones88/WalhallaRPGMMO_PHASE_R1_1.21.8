@@ -33,7 +33,12 @@ import java.util.random.RandomGenerator;
  */
 public class WeaponItem {
 
+    /** Bump when any weapon definition stats or lore change. */
+    public static final int REVISION = 1;
+
     // ── Shared keys — readable by WeaponPathManager in WalhallaCore ─────────
+    private static final NamespacedKey KEY_REVISION =
+        new NamespacedKey("walhalla", "weapon_revision");
     private static final NamespacedKey KEY_WEAPON_KEY =
         new NamespacedKey("walhalla", "weapon_key");
     private static final NamespacedKey KEY_ITEM_LEVEL =
@@ -98,6 +103,7 @@ public class WeaponItem {
         pdc.set(KEY_ITEM_LEVEL,   PersistentDataType.INTEGER, def.itemLevel);
         pdc.set(KEY_ITEM_QUALITY, PersistentDataType.STRING,  quality.name());
         pdc.set(KEY_ITEM_GRADE,   PersistentDataType.INTEGER, 0);
+        pdc.set(KEY_REVISION,     PersistentDataType.INTEGER, REVISION);
         // Authoritative damage for ranged listeners — ATTACK_DAMAGE is melee-only.
         pdc.set(KEY_BASE_DAMAGE,  PersistentDataType.DOUBLE,  def.effectiveDamage(quality));
 
@@ -126,7 +132,7 @@ public class WeaponItem {
         }
 
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-        item.setItemMeta(meta);
+        if (!item.setItemMeta(meta)) return item;
         return item;
     }
 
@@ -152,6 +158,65 @@ public class WeaponItem {
         return Optional.ofNullable(
             item.getItemMeta().getPersistentDataContainer()
                 .get(KEY_WEAPON_ID, PersistentDataType.STRING));
+    }
+
+    /**
+     * Rebuild lore + attribute modifiers + KEY_BASE_DAMAGE from the canonical
+     * WeaponDefinition if the stamped revision on the item is older than
+     * {@link #REVISION}. Preserves quality and grade from the PDC. Returns
+     * true if the item was refreshed, false if it was already current or not
+     * a custom weapon.
+     *
+     * Main thread only.
+     */
+    public boolean refreshIfStale(ItemStack item) {
+        if (!isCustomWeapon(item)) return false;
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+
+        var pdc = meta.getPersistentDataContainer();
+        Integer stampedRevision = pdc.get(KEY_REVISION, PersistentDataType.INTEGER);
+        if (stampedRevision != null && stampedRevision >= REVISION) return false;
+
+        String weaponId = pdc.get(KEY_WEAPON_ID, PersistentDataType.STRING);
+        if (weaponId == null) return false;
+
+        var plugin = WalhallaWeaponsPlugin.getInstance();
+        if (plugin == null || plugin.getRegistry() == null) return false;
+
+        var defOpt = plugin.getRegistry().get(weaponId);
+        if (defOpt.isEmpty()) return false;
+
+        WeaponDefinition def = defOpt.get();
+        WeaponQuality quality = getQuality(item);
+        int grade = getGrade(item);
+
+        List<String> lore = buildLore(def, quality, grade);
+        String elements = pdc.get(KEY_GLOBAL_ELEMENTS, PersistentDataType.STRING);
+        if (elements != null && !elements.isEmpty()) {
+            lore = new ArrayList<>(lore);
+            lore.add("\u00A77Elemento base: \u00A72" + elements);
+        }
+        meta.setLore(lore);
+        pdc.set(KEY_BASE_DAMAGE, PersistentDataType.DOUBLE, def.effectiveDamage(quality));
+
+        boolean isRanged = "BOW".equals(def.weaponKey) || "CROSSBOW".equals(def.weaponKey);
+        if (!isRanged) {
+            replaceAttributeModifier(meta, Attribute.ATTACK_DAMAGE, KEY_DAMAGE_MOD,
+                def.effectiveDamage(quality));
+            removeAttributeModifier(meta, Attribute.ATTACK_SPEED, KEY_SPEED_MOD);
+            if (def.baseSpeed != 0) {
+                meta.addAttributeModifier(Attribute.ATTACK_SPEED,
+                    new AttributeModifier(KEY_SPEED_MOD,
+                        def.baseSpeed, AttributeModifier.Operation.ADD_NUMBER,
+                        EquipmentSlotGroup.MAINHAND));
+            }
+            meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        }
+
+        pdc.set(KEY_REVISION, PersistentDataType.INTEGER, REVISION);
+        return item.setItemMeta(meta);
     }
 
     // ── Static PDC readers (usable from any module) ───────────────────────────
@@ -210,18 +275,18 @@ public class WeaponItem {
         // new grade (otherwise the lore lies about the weapon's real stats).
         var plugin = WalhallaWeaponsPlugin.getInstance();
         if (plugin == null || plugin.getWeaponItem() == null || plugin.getRegistry() == null) {
-            item.setItemMeta(meta);
+            if (!item.setItemMeta(meta)) return;
             return;
         }
         WeaponItem wi = plugin.getWeaponItem();
         String weaponId = meta.getPersistentDataContainer().get(wi.KEY_WEAPON_ID, PersistentDataType.STRING);
         if (weaponId == null) {
-            item.setItemMeta(meta);
+            if (!item.setItemMeta(meta)) return;
             return;
         }
         var defOpt = plugin.getRegistry().get(weaponId);
         if (defOpt.isEmpty()) {
-            item.setItemMeta(meta);
+            if (!item.setItemMeta(meta)) return;
             return;
         }
         WeaponDefinition def = defOpt.get();
@@ -232,11 +297,12 @@ public class WeaponItem {
         String elements = meta.getPersistentDataContainer()
             .get(KEY_GLOBAL_ELEMENTS, PersistentDataType.STRING);
         if (elements != null && !elements.isEmpty()) {
-            List<String> l = meta.getLore() != null ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+            List<String> currentLore = meta.getLore();
+            List<String> l = currentLore != null ? new ArrayList<>(currentLore) : new ArrayList<>();
             l.add("§7Elemento base: §2" + elements);
             meta.setLore(l);
         }
-        item.setItemMeta(meta);
+        if (!item.setItemMeta(meta)) return;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -251,11 +317,31 @@ public class WeaponItem {
         meta.getPersistentDataContainer().set(KEY_COMBAT_ELEMENTS, PersistentDataType.STRING, defaultElements);
         meta.getPersistentDataContainer().set(KEY_GLOBAL_ELEMENTS, PersistentDataType.STRING, defaultElements);
 
-        List<String> lore = meta.hasLore() && meta.getLore() != null
-            ? new ArrayList<>(meta.getLore())
+        List<String> currentLore = meta.getLore();
+        List<String> lore = meta.hasLore() && currentLore != null
+            ? new ArrayList<>(currentLore)
             : new ArrayList<>();
         lore.add("\u00A77Elemento base: \u00A72" + defaultElements);
         meta.setLore(lore);
+    }
+
+    private void replaceAttributeModifier(ItemMeta meta, Attribute attribute,
+                                          NamespacedKey key, double amount) {
+        removeAttributeModifier(meta, attribute, key);
+        meta.addAttributeModifier(attribute,
+            new AttributeModifier(key, amount, AttributeModifier.Operation.ADD_NUMBER,
+                EquipmentSlotGroup.MAINHAND));
+    }
+
+    private void removeAttributeModifier(ItemMeta meta, Attribute attribute, NamespacedKey key) {
+        var modifiers = meta.getAttributeModifiers(attribute);
+        if (modifiers == null) return;
+
+        for (AttributeModifier modifier : List.copyOf(modifiers)) {
+            if (key.equals(modifier.getKey())) {
+                meta.removeAttributeModifier(attribute, modifier);
+            }
+        }
     }
 
     // ── Lore builder ─────────────────────────────────────────────────────────

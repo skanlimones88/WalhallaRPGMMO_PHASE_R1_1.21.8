@@ -3,6 +3,8 @@ package walhalla.mmo.weapons;
 import walhalla.mmo.weapons.model.WeaponDefinition;
 import walhalla.mmo.weapons.model.WeaponQuality;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -23,6 +25,8 @@ public class WeaponCommand implements CommandExecutor, TabCompleter {
     private final WeaponRegistry registry;
     private final WeaponItem     weaponItem;
 
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+        justification = "Command handlers share plugin-owned services for the plugin lifetime.")
     public WeaponCommand(WeaponRegistry registry, WeaponItem weaponItem) {
         this.registry   = registry;
         this.weaponItem = weaponItem;

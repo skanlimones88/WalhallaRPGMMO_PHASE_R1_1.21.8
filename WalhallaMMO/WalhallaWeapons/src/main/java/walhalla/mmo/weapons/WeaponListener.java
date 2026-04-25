@@ -3,6 +3,8 @@ package walhalla.mmo.weapons;
 import walhalla.mmo.core.api.WalhallaAPI;
 import walhalla.mmo.weapons.model.WeaponDefinition;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -19,6 +21,8 @@ public class WeaponListener implements Listener {
     private final WeaponItem      weaponItem;
     private final WeaponDropTable dropTable;
 
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+        justification = "Listeners share plugin-owned services for the plugin lifetime.")
     public WeaponListener(WeaponRegistry registry, WeaponItem weaponItem, WeaponDropTable dropTable) {
         this.registry  = registry;
         this.weaponItem = weaponItem;
