@@ -156,7 +156,33 @@ public final class Type3TowerManager {
 
     public void reload(FileConfiguration config) {
         shutdown();
+        applyRuntimeSettings(config);
         towersByDungeon.clear();
+        towersByDungeon.putAll(loadTowerConfigs(config));
+        scheduleTickIfNeeded();
+    }
+
+    public void refreshRuntimeConfig(FileConfiguration config) {
+        applyRuntimeSettings(config);
+        towersByDungeon.clear();
+        towersByDungeon.putAll(loadTowerConfigs(config));
+
+        for (TowerRun run : new ArrayList<>(runs.values())) {
+            if (run == null || run.tower == null) {
+                continue;
+            }
+            TowerConfig refreshedTower = towersByDungeon.get(run.tower.dungeonId);
+            if (refreshedTower == null) {
+                closeRun(run, true, "Tower configuration changed. Run closed.");
+                continue;
+            }
+            run.tower = refreshedTower;
+        }
+
+        scheduleTickIfNeeded();
+    }
+
+    private void applyRuntimeSettings(FileConfiguration config) {
         templateRuntimeManager.reload(config);
         activeInstanceWorldName = config.getString("type3.instance-world", DEFAULT_INSTANCE_WORLD);
         if (activeInstanceWorldName == null || activeInstanceWorldName.isBlank()) {
@@ -167,10 +193,13 @@ public final class Type3TowerManager {
         stagePasteBlocksPerTick = Math.max(250, config.getInt("type3.stage-paste-blocks-per-tick", DEFAULT_STAGE_PASTE_BLOCKS_PER_TICK));
         stagePasteMaxMillisPerTick = Math.max(1L, config.getLong("type3.stage-paste-max-millis-per-tick", DEFAULT_STAGE_PASTE_MAX_MILLIS_PER_TICK));
         preloadStagesOnEntry = Math.max(1, config.getInt("type3.preload-stages-on-entry", DEFAULT_PRELOAD_STAGES_ON_ENTRY));
+    }
 
+    private Map<String, TowerConfig> loadTowerConfigs(FileConfiguration config) {
+        Map<String, TowerConfig> loaded = new HashMap<>();
         ConfigurationSection root = config.getConfigurationSection(ROOT);
         if (root == null) {
-            return;
+            return loaded;
         }
 
         for (String key : root.getKeys(false)) {
@@ -237,9 +266,16 @@ public final class Type3TowerManager {
                 arenaRadius,
                 stages
             );
-            towersByDungeon.put(dungeonId, tower);
+            loaded.put(dungeonId, tower);
         }
+        return loaded;
+    }
 
+    private void scheduleTickIfNeeded() {
+        if (tickTaskId != -1) {
+            Bukkit.getScheduler().cancelTask(tickTaskId);
+            tickTaskId = -1;
+        }
         if (!towersByDungeon.isEmpty()) {
             tickTaskId = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, this::tick, 20L, 20L);
             plugin.getLogger().info("[WalhallaDungeons] Type3 tower dungeons enabled: " + towersByDungeon.size());
@@ -2770,7 +2806,7 @@ public final class Type3TowerManager {
 
     private static final class TowerRun {
         private final UUID runId = UUID.randomUUID();
-        private final TowerConfig tower;
+        private TowerConfig tower;
         private final Set<UUID> players = new HashSet<>();
         private final Set<UUID> alivePlayers = new HashSet<>();
         private final Set<UUID> votedExit = new HashSet<>();

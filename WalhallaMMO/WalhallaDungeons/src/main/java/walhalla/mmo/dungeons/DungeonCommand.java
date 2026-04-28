@@ -1335,6 +1335,10 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         Location origin = entry.clone().add(-24.0, -8.0, -24.0);
 
         String towerRoot = "type3.towers." + towerId;
+        String dungeonRoot = "dungeons." + dungeonId;
+        // Reinstall should always start from a clean subtree to avoid stale stage leftovers.
+        plugin.getConfig().set(towerRoot, null);
+        plugin.getConfig().set(dungeonRoot, null);
         plugin.getConfig().set(towerRoot + ".enabled", true);
         plugin.getConfig().set(towerRoot + ".dungeon-id", dungeonId);
         plugin.getConfig().set(towerRoot + ".world", entry.getWorld().getName());
@@ -1379,7 +1383,6 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
         plugin.getConfig().set(towerRoot + ".stages.1.spawn-radius", 24);
         plugin.getConfig().set(towerRoot + ".stages.1.mob-spawns", List.of());
 
-        String dungeonRoot = "dungeons." + dungeonId;
         plugin.getConfig().set(dungeonRoot + ".display-name", "Tower " + towerId.replace('_', ' '));
         plugin.getConfig().set(dungeonRoot + ".type", "DANGEROUS");
         plugin.getConfig().set(dungeonRoot + ".world", entry.getWorld().getName());
@@ -2123,6 +2126,10 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
 
     private void saveTowerConfigOnly(Player player, String message) {
         plugin.saveConfig();
+        dungeonManager.loadDefinitions(plugin.getConfig());
+        if (towerManager != null) {
+            towerManager.refreshRuntimeConfig(plugin.getConfig());
+        }
         player.sendMessage(message);
         player.sendMessage("\u00A77Saved without full reload (you stay inside the instance).");
     }
