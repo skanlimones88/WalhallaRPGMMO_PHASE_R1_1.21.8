@@ -571,6 +571,8 @@ public final class Type3TowerManager {
         if (resetWaveCounter) {
             run.wave = 0;
         }
+        run.bossSpawnWave = -1;
+        run.voteOpenedWave = -1;
         run.phase = Phase.PREPARING;
         run.nextPhaseAt = System.currentTimeMillis() + run.tower.startDelayMs;
         run.votedExit.clear();
@@ -591,7 +593,16 @@ public final class Type3TowerManager {
             if (online.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
                 online.setGameMode(org.bukkit.GameMode.SURVIVAL);
             }
-            online.teleport(run.currentStageSpawn.clone());
+            if (online.isInsideVehicle()) {
+                online.leaveVehicle();
+            }
+            boolean teleported = online.teleport(run.currentStageSpawn.clone());
+            if (!teleported) {
+                plugin.getLogger().warning("[WalhallaDungeons] Type3 stage teleport failed for player " + online.getName()
+                    + " in run " + run.runId + " stage " + (run.currentStageIndex + 1) + ".");
+                closeRun(run, true, "§cCould not teleport to tower stage. Run cancelled safely.");
+                return false;
+            }
             online.setFallDistance(0.0f);
             online.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 60, 0, false, false, false));
             run.alivePlayers.add(playerId);
@@ -1444,6 +1455,8 @@ public final class Type3TowerManager {
 
     private void startWave(TowerRun run) {
         run.wave++;
+        run.bossSpawnWave = -1;
+        run.voteOpenedWave = -1;
         run.phase = Phase.WAVE;
         int targetMobs = clamp(run.tower.baseMobs + (run.wave - 1) * run.tower.mobsPerWave, run.tower.baseMobs, run.tower.maxMobs);
         int spawned = 0;
@@ -1463,16 +1476,26 @@ public final class Type3TowerManager {
 
         broadcast(run, "§6Wave " + run.wave + " started! §7Enemies: §f" + spawned);
         if (spawned == 0) {
-            spawnBoss(run);
+            run.wave = Math.max(0, run.wave - 1);
+            run.phase = Phase.PREPARING;
+            run.nextPhaseAt = System.currentTimeMillis() + 2500L;
+            broadcast(run, "§cNo enemies could spawn in this room. Retrying wave start...");
         }
     }
 
     private void spawnBoss(TowerRun run) {
+        if (run == null || run.phase != Phase.WAVE) {
+            return;
+        }
+        if (run.bossEntityId != null || run.bossSpawnWave == run.wave) {
+            return;
+        }
         LivingEntity boss = spawnMob(run, randomBossType(run.wave), true);
         if (boss == null) {
             onWaveBossDefeated(run);
             return;
         }
+        run.bossSpawnWave = run.wave;
         run.phase = Phase.BOSS;
         run.bossEntityId = boss.getUniqueId();
         scaleMob(boss, 2.6 + run.wave * 0.35, 1.5 + run.wave * 0.20);
@@ -1487,12 +1510,17 @@ public final class Type3TowerManager {
         if (!runs.containsKey(run.runId)) {
             return;
         }
+        if (run.phase == Phase.VOTING && run.voteOpenedWave == run.wave) {
+            return;
+        }
         int reward = run.tower.rewardBaseWcoin + Math.max(0, run.wave - 1) * run.tower.rewardPerWave;
         for (UUID playerId : run.players) {
             run.wcoinBank.merge(playerId, reward, Integer::sum);
         }
 
         run.phase = Phase.VOTING;
+        run.bossEntityId = null;
+        run.voteOpenedWave = run.wave;
         run.votedExit.clear();
         run.nextPhaseAt = System.currentTimeMillis() + run.tower.voteDurationMs;
         buildRunExitPortal(run);
@@ -1743,9 +1771,21 @@ public final class Type3TowerManager {
 
     private Location resolveSafeStageSpawn(TowerRun run, StageConfig stage, Location origin) {
         Location preferred = offsetLocation(origin, stage.spawnOffsetX, stage.spawnOffsetY, stage.spawnOffsetZ, stage.spawnYaw, stage.spawnPitch);
+        if (!isChunkLoaded(preferred)) {
+            plugin.getLogger().warning("[WalhallaDungeons] Stage spawn chunk not loaded for " + run.tower.id
+                + " stage " + stage.id + ". Using configured spawn without safety scan to avoid main-thread stall.");
+            return clampWorldY(preferred.clone());
+        }
         Location safe = findSafeStandingLocation(preferred.clone());
         if (isSafeStandingPosition(safe)) {
             return safe;
+        }
+
+        Location originProbe = origin.clone().add(0.5, 1.0, 0.5);
+        if (!isChunkLoaded(originProbe)) {
+            plugin.getLogger().warning("[WalhallaDungeons] Stage origin chunk not loaded for " + run.tower.id
+                + " stage " + stage.id + ". Using configured spawn fallback.");
+            return clampWorldY(preferred.clone());
         }
 
         Location fallback = findSafeStandingLocation(origin.clone().add(0.5, 1.0, 0.5));
@@ -1764,17 +1804,19 @@ public final class Type3TowerManager {
             int maxY = world.getMaxHeight() - 2;
             emergency.setY(Math.max(minY, Math.min(maxY, emergency.getY())));
 
-            Block floor = emergency.clone().add(0.0, -1.0, 0.0).getBlock();
-            if (!floor.getType().isSolid()) {
-                floor.setType(Material.BARRIER, false);
-            }
-            Block feet = emergency.getBlock();
-            if (!feet.isPassable()) {
-                feet.setType(Material.AIR, false);
-            }
-            Block head = emergency.clone().add(0.0, 1.0, 0.0).getBlock();
-            if (!head.isPassable()) {
-                head.setType(Material.AIR, false);
+            if (isChunkLoaded(emergency)) {
+                Block floor = emergency.clone().add(0.0, -1.0, 0.0).getBlock();
+                if (!floor.getType().isSolid()) {
+                    floor.setType(Material.BARRIER, false);
+                }
+                Block feet = emergency.getBlock();
+                if (!feet.isPassable()) {
+                    feet.setType(Material.AIR, false);
+                }
+                Block head = emergency.clone().add(0.0, 1.0, 0.0).getBlock();
+                if (!head.isPassable()) {
+                    head.setType(Material.AIR, false);
+                }
             }
         }
         emergency.setYaw(preferred.getYaw());
@@ -1812,10 +1854,34 @@ public final class Type3TowerManager {
         if (location == null || location.getWorld() == null) {
             return false;
         }
+        if (!isChunkLoaded(location)) {
+            return false;
+        }
         Block feet = location.getBlock();
         Block head = location.clone().add(0.0, 1.0, 0.0).getBlock();
         Block floor = location.clone().add(0.0, -1.0, 0.0).getBlock();
         return feet.isPassable() && head.isPassable() && floor.getType().isSolid();
+    }
+
+    private boolean isChunkLoaded(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return false;
+        }
+        World world = location.getWorld();
+        int chunkX = location.getBlockX() >> 4;
+        int chunkZ = location.getBlockZ() >> 4;
+        return world.isChunkLoaded(chunkX, chunkZ);
+    }
+
+    private Location clampWorldY(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return location;
+        }
+        World world = location.getWorld();
+        int minY = world.getMinHeight() + 2;
+        int maxY = world.getMaxHeight() - 2;
+        location.setY(Math.max(minY, Math.min(maxY, location.getY())));
+        return location;
     }
 
     private boolean isEntityInvalid(UUID entityId) {
@@ -2833,6 +2899,8 @@ public final class Type3TowerManager {
         private Phase phase = Phase.PREPARING;
         private long nextPhaseAt = 0L;
         private UUID bossEntityId;
+        private int bossSpawnWave = -1;
+        private int voteOpenedWave = -1;
 
         private TowerRun(TowerConfig tower) {
             this(tower, tower.entry.getWorld(), -1, tower.entry);

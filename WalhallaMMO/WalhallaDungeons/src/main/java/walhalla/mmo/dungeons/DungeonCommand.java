@@ -1,5 +1,7 @@
 package walhalla.mmo.dungeons;
 
+import java.io.File;
+import java.io.InputStream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -1645,7 +1647,12 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7cUnknown tower: " + towerId);
             return;
         }
-        boolean value = Boolean.parseBoolean(args[3]);
+        String raw = args[3].toLowerCase(Locale.ROOT);
+        if (!"true".equals(raw) && !"false".equals(raw)) {
+            player.sendMessage("§cInvalid value: " + args[3] + ". Use true or false.");
+            return;
+        }
+        boolean value = Boolean.parseBoolean(raw);
         plugin.getConfig().set(towerRoot + ".instanced-runs", value);
         String dungeonId = plugin.getConfig().getString(towerRoot + ".dungeon-id", towerId);
         saveAndReloadTower(player, dungeonId, "\u00A7aTower instanced-runs updated for \u00A7e" + towerId + "\u00A7a -> \u00A7f" + value);
@@ -1692,9 +1699,15 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
             player.sendMessage("\u00A7cUnknown tower: " + towerId);
             return;
         }
+        String resolvedPath = resolveTowerMapPath(args[4]);
+        String validationError = validateTowerStageMapPath(resolvedPath);
+        if (validationError != null) {
+            player.sendMessage("§c" + validationError);
+            return;
+        }
         String stageRoot = towerRoot + ".stages." + stageKey;
         ensureStageDefaults(stageRoot);
-        plugin.getConfig().set(stageRoot + ".map.schematic", resolveTowerMapPath(args[4]));
+        plugin.getConfig().set(stageRoot + ".map.schematic", resolvedPath);
         saveTowerConfigOnly(player, "\u00A7aTower stage map updated for \u00A7e" + towerId + "\u00A7a stage \u00A7f" + stageKey + "\u00A7a.");
     }
 
@@ -2150,6 +2163,37 @@ public class DungeonCommand implements CommandExecutor, TabCompleter {
     private String resolveTowerMapPath(String mapKeyOrPath) {
         String keyPath = plugin.getConfig().getString("type3.map-library." + mapKeyOrPath + ".schematic");
         return (keyPath == null || keyPath.isBlank()) ? mapKeyOrPath : keyPath;
+    }
+
+    private String validateTowerStageMapPath(String schematicPath) {
+        if (schematicPath == null || schematicPath.isBlank()) {
+            return "Stage map path is empty.";
+        }
+        String normalized = schematicPath.trim().replace('\\', '/');
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        if (!(lower.endsWith(".schem") || lower.endsWith(".schematic"))) {
+            return "Unsupported stage map format. Use .schem or .schematic.";
+        }
+
+        File configured = new File(normalized);
+        if (configured.isAbsolute() && configured.isFile()) {
+            return null;
+        }
+
+        File relativeToPlugin = new File(plugin.getDataFolder(), normalized);
+        if (relativeToPlugin.isFile()) {
+            return null;
+        }
+
+        try (InputStream resource = plugin.getResource(normalized)) {
+            if (resource != null) {
+                return null;
+            }
+        } catch (Exception ignored) {
+            // ignore and return validation error below
+        }
+
+        return "Stage map not found: " + normalized + " (expected under plugins/WalhallaDungeons or as absolute path).";
     }
 
     private List<String> towerMapKeys() {
